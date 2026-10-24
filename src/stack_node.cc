@@ -29,7 +29,8 @@ constexpr int kMaxLiveMidiBytes =
     MidiInputQueue::kCapacity * kMidiBufferEventBytes;
 }  // namespace
 
-StackNode::StackNode(juce::String node_name) : AudioNode(std::move(node_name)) {
+StackNode::StackNode(juce::String node_name, bool island_root)
+    : AudioNode(std::move(node_name)), island_root_(island_root) {
   mix_buffer.setSize(kMaxExpectedChannels, kMaxBlockSamples);
   fx_accum_.setSize(kMaxExpectedChannels, kMaxBlockSamples);
   midi_slice_.ensureSize(kMaxLiveMidiBytes);
@@ -90,6 +91,9 @@ juce::var StackNode::getMetadata() const {
     }
     so->setProperty("steps", steps);
     so->setProperty("seed", (double)s->seed);
+    // While the island has no Q: the samples per Q the lengths are
+    // written in (Sequence::grid).
+    if (s->grid > 0) so->setProperty("grid", (double)s->grid);
     juce::Array<juce::var> program;
     for (int k = 0; k < s->visit_count; ++k) program.add(s->visit_step[k]);
     so->setProperty("program", program);
@@ -131,6 +135,8 @@ int64_t StackNode::getIntrinsicDuration() const {
 int64_t AudioNode::getEffectivePeriod() const {
   return period_law::ownPeriodOf(*this);
 }
+
+int64_t AudioNode::mapDomain() const { return period_law::mapDomainOf(*this); }
 
 StackNode::ScopeFacts StackNode::scopeFacts(
     const ProcessContext& context) const {

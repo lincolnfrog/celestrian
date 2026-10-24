@@ -429,6 +429,99 @@ journey('window/sole-definer-retrim', async s => {
     await s.advance(Q);
 });
 
+// A group's map selects from what the group PLAYS: OUTER ⊃ BAND, whose
+// 2Q | 4Q | 2Q song arranges a 2Q take — OUTER over the arrangement's
+// first half, BAND over its verse; cells past the song refused, a window
+// clamped; the verse window suspended with the song and back with it; a
+// window drawn over the song while it plays.
+journey('window/group-over-what-it-plays', async s => {
+    await s.take('@A', Q);
+    await s.create('@OUTER', 'stack');
+    await s.create('@BAND', 'stack', '@OUTER');
+    await s.take('@X', 2 * Q, '@BAND');
+    await s.call('setSequence', '@BAND', { steps: steps(2 * Q, 4 * Q, 2 * Q), gates: {} });
+    await s.call('setLoopPoints', '@OUTER', 0, 4 * Q);
+    await s.advance(700);
+    await s.call('setSegments', '@OUTER', [0, Q, 4 * Q, 5 * Q]);
+    await s.call('setSegments', '@OUTER', [0, Q, 8 * Q, 9 * Q]);
+    await s.call('setLoopPoints', '@OUTER', 0, 0);
+    await s.call('setLoopPoints', '@BAND', 2 * Q, 6 * Q);
+    await s.advance(700);
+    await s.call('toggleSequence', '@BAND');
+    await s.advance(700);
+    await s.call('toggleSequence', '@BAND');
+    await s.call('setLoopPoints', '@BAND', 6 * Q, 12 * Q);
+    await s.call('setLoopPoints', '@BAND', 0, 0);
+    // BAND (origin 6Q from the zero) at song position 3.5Q, a pass later.
+    await s.toPhase(1.5 * Q, 8 * Q);
+    await s.advance(8 * Q);
+    await s.call('setLoopPoints', '@BAND', 2 * Q, 5 * Q);
+    await s.advance(Q);
+});
+
+// A group whose one member plays a 1Q window of its 4Q take selects over
+// that 1Q: cells past it refused, a drag past it clamped to it.
+journey('window/group-over-a-windowed-member', async s => {
+    await s.take('@A', Q);
+    await s.create('@KIT', 'stack');
+    await s.take('@MIC', 4 * Q, '@KIT');
+    await s.call('setLoopPoints', '@MIC', 0, Q);
+    await s.call('setSegments', '@KIT', [0, Q / 4, Q / 2, 3 * Q / 4]);
+    await s.call('setSegments', '@KIT', [0, Q, 2 * Q, 3 * Q]);
+    await s.call('setLoopPoints', '@KIT', Q / 2, 4 * Q);
+    await s.advance(700);
+});
+
+// A take recorded through a group's window commits what the group plays
+// (its domain): through OUTER [4Q, 8Q) over BAND's 8Q song, a dense 8Q
+// take, silent where the pass did not play once OUTER plays whole.
+journey('take/through-a-group-over-a-song', async s => {
+    await s.take('@A', Q);
+    await s.create('@OUTER', 'stack');
+    await s.create('@BAND', 'stack', '@OUTER');
+    await s.take('@X', 2 * Q, '@BAND');
+    await s.call('setSequence', '@BAND', { steps: steps(2 * Q, 4 * Q, 2 * Q), gates: {} });
+    await s.call('setLoopPoints', '@OUTER', 4 * Q, 8 * Q);
+    await s.advance(700);
+    await s.take('@T', 4 * Q, '@OUTER');
+    await s.call('setLoopPoints', '@OUTER', 0, 0);
+    await s.advance(Q);
+});
+
+// A group's ↺ with no map is kept anywhere in what the group plays: past
+// BAND's 2Q take, over its 8Q song — and OUTER's over that song; past the
+// song it is refused; with the song off, the 2Q take masks it.
+journey('timing/top-over-what-a-group-plays', async s => {
+    await s.take('@A', Q);
+    await s.create('@OUTER', 'stack');
+    await s.create('@BAND', 'stack', '@OUTER');
+    await s.take('@X', 2 * Q, '@BAND');
+    await s.call('setSequence', '@BAND', { steps: steps(2 * Q, 4 * Q, 2 * Q), gates: {} });
+    await s.call('setTiming', '@OUTER', 0, 5 * Q);
+    await s.call('setTiming', '@BAND', 0, 7 * Q);
+    await s.call('setTiming', '@BAND', 0, 8 * Q);
+    await s.call('toggleSequence', '@BAND');
+    await s.call('toggleSequence', '@BAND');
+    await s.advance(700);
+});
+
+// A group's window bypassed, Q moved under it by the take's trim, then
+// switched on again: it plays as stored and drifts; its next edit is
+// judged on the new grid.
+journey('window/bypassed-on-after-q-moved', async s => {
+    await s.create('@G', 'stack');
+    await s.take('@A', 4000, '@G');
+    await s.call('setLoopPoints', '@G', 0, 2000);
+    await s.call('toggleLoopWindow', '@G');
+    await s.call('setLoopPoints', '@A', 0, 1500);
+    await s.advance(700);
+    await s.call('toggleLoopWindow', '@G');
+    await s.advance(2300);
+    await s.call('setLoopPoints', '@G', 0, 1000);
+    await s.call('setLoopPoints', '@G', 0, 1500);
+    await s.advance(700);
+});
+
 // S9: the definer's trim, the lock-collapse at the second arm, the
 // re-open on delete, and its undo.
 journey('window/definer-collapse-reopen', async s => {
@@ -639,6 +732,26 @@ journey('cuts/definer-with-cells-then-arm', async s => {
     await s.advance(3 * Q);
 });
 
+// A sole take re-trimmed to a map that REMOVES the sounding sample: it
+// goes on at its content fold, one law for cells and for a window, with
+// a map in force or none (27648 → 23648; 27680 under [Q, 3Q) → 23680).
+journey('cuts/sole-definer-retrim-removes', async s => {
+    await soleFour(s);
+    await s.toTakePosition('@A', 27648);
+    await s.call('setSegments', '@A', [12000, 16000, 20000, 24000]);
+    await s.advance(700);
+    await s.call('setLoopPoints', '@A', 0, 0);
+    await s.toTakePosition('@A', 27000);
+    await s.call('setLoopPoints', '@A', Q, 3 * Q);
+    await s.advance(680);
+    await s.call('setSegments', '@A', [12000, 16000, 20000, 24000]);
+    await s.advance(700);
+    await s.call('setLoopPoints', '@A', 0, 0);
+    await s.toTakePosition('@A', 27648);
+    await s.call('setLoopPoints', '@A', 12000, 20000);
+    await s.advance(Q);
+});
+
 // A BYPASSED multi-segment map elsewhere, and who the definer is.
 journey('cuts/bypassed-cells-and-the-definer', async s => {
     await s.take('@A', Q);
@@ -734,6 +847,23 @@ journey('timing/sole-definer', async s => {
     await s.toTakePosition('@A', Q);
     await s.call('setLoopPoints', '@A', Q, 2 * Q);
     await s.call('setTiming', '@A', 0, 1.5 * Q);
+    await s.advance(600);
+});
+
+// An identity re-time: the top a take (or a group) shows, named while no
+// top was ever stored, records nothing and keeps the redo branch; another
+// top applies, and naming that one again is the identity.
+journey('timing/identity-top', async s => {
+    await oneAndFour(s);
+    await s.call('renameNode', '@B', 'probe');
+    await s.call('undo');
+    await s.call('setTiming', '@B', 0, 0);
+    await s.call('redo');
+    await s.call('setTiming', '@B', 0, Q);
+    await s.call('setTiming', '@B', 0, Q);
+    await s.create('@G', 'stack');
+    await s.call('reorderNode', '@B', '@G', 0);
+    await s.call('setTiming', '@G', 0, 0);
     await s.advance(600);
 });
 
@@ -900,6 +1030,25 @@ journey('takes/comp-rides-the-collapse', async s => {
     await s.advance(BLOCK);
     await s.call('deleteNode', '@B');                       // @A re-opens
     await s.call('setComp', '@A', []);
+});
+
+// The comp a lock-collapse slid reloads where its first cell starts.
+journey('takes/comp-offset-survives-a-reload', async s => {
+    await soleFourTwice(s);
+    await s.call('setLoopPoints', '@A', Q, 3 * Q);          // Q := 2 of this file's Q
+    await s.call('setComp', '@A', [1, 0]);
+    await s.advance(700);
+    await s.create('@B');
+    await s.call('startRecordingInNode', '@B');            // the collapse slides the comp
+    await s.advance(BLOCK);
+    await s.until('@B capturing', s.capturingIn('@B'));
+    await s.advance(Q);
+    await s.call('stopRecordingInNode', '@B');
+    await s.until('@B settled', st => !s.hotIn('@B')(st));
+    await s.advance(BLOCK);
+    await s.callLive('saveSession', s.scratch('comp-offset'));
+    await s.callLive('loadSession', s.scratch('comp-offset'));
+    await s.advance(700);
 });
 
 // A splice at the lock consumes the comp.
@@ -1750,6 +1899,30 @@ journey('templates/save-and-insert', async s => {
     await s.call('createFromTrackTemplate', 'diff-track', '@A');
 });
 
+// A template carries its group's song in Q counts. Inserted on an island
+// with no Q it lands in the song grid, written in it; captured there it
+// keeps the Q counts it is written in; the island saves and loads as
+// held, and the first take re-lands every song on its Q.
+journey('templates/song-on-an-island-with-no-q', async s => {
+    await s.take('@A', Q);
+    await s.create('@G', 'stack');
+    await s.create('@M1', 'clip', '@G');
+    await s.create('@M2', 'clip', '@G');
+    await s.call('setSequence', '@G', { steps: steps(Q, 2 * Q), gates: { '@M1': [1, 0] } });
+    await s.call('saveTrackTemplate', '@G', 'diff-song');
+    await s.call('deleteNode', '@A');
+    await s.callBinding(['@T', '@T1', '@T2'], 'createFromTrackTemplate', 'diff-song', '');
+    await s.call('saveTrackTemplate', '@T', 'diff-song-kept');
+    await s.callBinding(['@U', '@U1', '@U2'], 'createFromTrackTemplate', 'diff-song-kept', '@T');
+    await s.callLive('saveSession', s.scratch('template-song'));
+    await s.callLive('loadSession', s.scratch('template-song'));
+    await s.advance(700);
+    await s.take('@C', 1.5 * Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
 // An insert while a take is live.
 journey('templates/insert-under-a-take', async s => {
     await s.take('@A', Q);
@@ -1784,6 +1957,117 @@ journey('project/answers', async s => {
 // ------------------------------------------------------------- the session
 
 // Save and load: the facts survive a round trip.
+// The last content deleted keeps every song and the root's map, as songs
+// authored before any take: the root's anchor goes, so the song lands on
+// the next take's zero; each song is written in the Q the island leaves
+// (`grid`), and the root's map plays nothing while there is no Q. An
+// emptied island saves and loads what it holds as held, in samples — the
+// songs with their grid, the root's map, a group's window and top; a new
+// first take of another length lands where it is played and re-lands the
+// songs on its Q.
+journey('song/kept-over-an-emptied-island', async s => {
+    await oneAndFour(s);
+    await s.create('@G', 'stack');
+    await s.take('@M', 2 * Q, '@G');
+    await s.call('setSequence', '@G', { steps: steps(Q, Q), gates: {} });
+    await s.call('setLoopPoints', '@G', 0, Q);
+    await s.call('setTiming', '@G', 0, Q / 2);
+    await s.call('setSequence', '@ROOT', { steps: steps(4 * Q, 4 * Q), gates: { '@B': [1, 0] } });
+    await s.call('setLoopPoints', '@ROOT', 0, 4 * Q);
+    await s.call('deleteNode', '@M');
+    await s.call('deleteNode', '@A');
+    await s.call('deleteNode', '@B');
+    await s.advance(700);
+    await s.callLive('saveSession', s.scratch('kept-songs'));
+    await s.callLive('loadSession', s.scratch('kept-songs'));
+    await s.advance(700);
+    await s.take('@C', 1.5 * Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+// The root's map a delete keeps plays nothing while the island has no Q:
+// the clock runs on unfolded past it, and the next first take lands where
+// it is played. That take's Q brings the map back into use when it fits;
+// a 3Q window does not fit a 2Q take, so the settle scrubs it — and a
+// take folded by whole 3Q passes would show in every phase.
+journey('window/root-kept-over-an-emptied-island', async s => {
+    await oneAndFour(s);
+    await s.call('setLoopPoints', '@ROOT', Q, 4 * Q);
+    await s.call('deleteNode', '@A');
+    await s.call('deleteNode', '@B');
+    await s.advance(5 * Q + 700);
+    await s.take('@C', 2 * Q);
+    await s.advance(3 * Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+// …and a take whose Q fits the kept map: the map is in use again.
+journey('window/root-kept-back-in-use', async s => {
+    await oneAndFour(s);
+    await s.call('setLoopPoints', '@ROOT', Q, 4 * Q);
+    await s.call('deleteNode', '@A');
+    await s.call('deleteNode', '@B');
+    await s.advance(5 * Q + 700);
+    await s.take('@C', Q);
+    await s.advance(3 * Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+// A song authored before any take is written in the song grid (one
+// second of samples per Q with no Q): the first take's Q re-lands it as
+// written; the last content deleted keeps it, written in that Q; the next
+// first take, of another length, re-lands it on its own Q, and that
+// take's undo gives back the song as it was kept.
+journey('song/pre-q-song-follows-q-through-a-delete', async s => {
+    const G = s.rate;
+    await s.create('@K', 'stack');
+    await s.call('setSequence', '@ROOT', { steps: steps(2 * G, 4 * G, 2 * G), gates: {} });
+    await s.call('setSequence', '@K', { steps: steps(G, 3 * G), gates: {} });
+    await s.take('@A', Q);
+    await s.call('deleteNode', '@A');
+    await s.advance(700);
+    await s.take('@B', 1.5 * Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+// A window drawn over a song on an island with no Q is written in the
+// song's units: the first take re-lands it with its song — over steps
+// two and three before, over them after — and a window that lands off
+// the take's grid (1.5 of its Q) is scrubbed by the same settle.
+journey('song/window-over-a-pre-q-song-follows-q', async s => {
+    const G = s.rate;
+    await s.create('@K', 'stack');
+    await s.call('setSequence', '@K', { steps: steps(2 * G, 2 * G, 4 * G), gates: {} });
+    await s.call('setLoopPoints', '@K', 2 * G, 4 * G);
+    await s.create('@L', 'stack');
+    await s.call('setSequence', '@L', { steps: steps(2 * G, 2 * G), gates: {} });
+    await s.call('setLoopPoints', '@L', 0, 1.5 * G);
+    await s.take('@A', 1.5 * Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+// …and by undoing the first take: the song comes back as authored, in
+// the song grid it was written in, and the next first take re-lands it.
+journey('song/pre-q-song-follows-q-through-an-undo', async s => {
+    const G = s.rate;
+    await s.call('setSequence', '@ROOT', { steps: steps(2 * G, 4 * G, 2 * G), gates: {} });
+    await s.take('@A', Q);
+    await s.call('undo');
+    await s.advance(700);
+    await s.take('@B', 1.5 * Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
 journey('session/save-load', async s => {
     await oneAndFour(s);
     await s.call('setLoopPoints', '@B', Q, 3 * Q);
@@ -1798,4 +2082,5 @@ journey('session/save-load', async s => {
     await s.callLive('loadSession', s.scratch('no-such-session'));
 });
 
+journeys.push(...(await import('./journeys_graft.mjs')).graftJourneys(Q));
 export const JOURNEYS = journeys;

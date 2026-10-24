@@ -115,6 +115,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/edit_structure.cc
     src/engine/edit_geometry.cc
     src/engine/edit_takes.cc
+    src/engine/edit_graft.cc
     src/engine/edit_facts.cc
     src/engine/take_service.cc
     src/engine/transport.cc
@@ -289,6 +290,7 @@ target_sources(CelestrianTests PRIVATE
     tests/one_shot_tests.cc
     tests/callback_edge_tests.cc
     tests/group_arm_tests.cc
+    tests/graft_tests.cc
     tests/take_undo_tests.cc
     tests/take_lifecycle_tests.cc
     tests/rack_rate_tests.cc

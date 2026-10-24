@@ -9,6 +9,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "clip_node.h"
 #include "dsp/vst3_slot.h"
@@ -32,30 +33,56 @@ QTime qread(const juce::var& v) {
   return {0, 1};
 }
 
+// A POSITION'S TWO SPELLINGS: on an island with Q, a QTime of Q under the
+// key with the Q suffix (`windowStartQ`); on one with no Q, the samples as
+// held under the bare key (`windowStart`) — there is no Q to write them
+// in. A song's lengths are spelled the same way (Sequence::kSampleKeys).
+juce::Identifier positionKey(const char* key, int64_t q) {
+  return q > 0 ? juce::Identifier(juce::String(key) + "Q") : juce::Identifier(key);
+}
+void writePosition(juce::DynamicObject& o, const char* key, int64_t samples,
+                   int64_t q) {
+  o.setProperty(positionKey(key, q),
+                q > 0 ? qvar(timing::fromSamples(samples, q)) : juce::var((double)samples));
+}
+int64_t readPosition(const juce::var& record, const char* key, int64_t q) {
+  const juce::var v = record.getProperty(positionKey(key, q), {});
+  return q > 0 ? timing::toSamples(qread(v), q) : (int64_t)(double)v;
+}
+bool hasPosition(const juce::var& record, const char* key, int64_t q) {
+  auto* o = record.getDynamicObject();
+  return o != nullptr && o->hasProperty(positionKey(key, q));
+}
+
 // A stack's SEQUENCE block (docs/sequencer.md): steps as QTime lengths
 // with cue, successors and fades, the seed, gates keyed by child uuid,
-// the bypass flag. Void when the stack has none.
+// the bypass flag. Void when the stack has none. On an island with no Q
+// (`q` 0) the lengths are written as held, in samples (Sequence::
+// kSampleKeys), with the `grid` they are written in (Sequence::grid).
 juce::var sequenceVar(const StackNode& stack, int64_t q) {
   const Sequence* s = stack.sequencePtr();
   if (s == nullptr) return juce::var();
   auto* so = new juce::DynamicObject();
   so->setProperty("bypassed", stack.isSequenceBypassed());
+  const auto& keys = q > 0 ? Sequence::kQKeys : Sequence::kSampleKeys;
+  const auto length = [q](int64_t samples) {
+    return q > 0 ? qvar(timing::fromSamples(samples, q)) : juce::var((double)samples);
+  };
   juce::Array<juce::var> steps;
   for (const auto& st : s->steps) {
     auto* stepo = new juce::DynamicObject();
     stepo->setProperty("name", st.name);
-    stepo->setProperty("lenQ", qvar(timing::fromSamples(st.len, q)));
+    stepo->setProperty(keys.len, length(st.len));
     if (st.cue) stepo->setProperty("cue", true);
     if (!st.next.empty())
       stepo->setProperty("next", Sequence::successorsVar(st));
-    // Per-step fades (S13): musical lengths, QTime like lenQ.
-    if (st.fade_in > 0)
-      stepo->setProperty("fadeInQ", qvar(timing::fromSamples(st.fade_in, q)));
-    if (st.fade_out > 0)
-      stepo->setProperty("fadeOutQ", qvar(timing::fromSamples(st.fade_out, q)));
+    // Per-step fades (S13): musical lengths, written like the step's.
+    if (st.fade_in > 0) stepo->setProperty(keys.fade_in, length(st.fade_in));
+    if (st.fade_out > 0) stepo->setProperty(keys.fade_out, length(st.fade_out));
     steps.add(juce::var(stepo));
   }
   so->setProperty("steps", steps);
+  if (q <= 0 && s->grid > 0) so->setProperty("grid", (double)s->grid);
   if (s->seed != 0) so->setProperty("seed", (double)s->seed);
   auto* gateso = new juce::DynamicObject();
   for (const auto& row : s->gates) {
@@ -268,19 +295,32 @@ void applyEffects(AudioNode& node, const juce::var& blob, double rack_rate,
 }
 
 /** `stack`'s song from its record's `sequence` block (sequenceVar's
- * shape), materialized against `q`. A LENIENT read (Sequence::fromVar):
- * what the block spells wrong is left out and the rest loads; no block,
- * or one that keeps no step, is no song. The bypass flag is the block's
- * either way. A NESTED block that unrolls to a radio keeps its steps and
- * gates and loses its successors (SequenceScope). */
+ * shape), materialized against `q` — or, on an island with no Q, read as
+ * held, in samples, in its `grid` (a block without one reads as written
+ * in `no_q_grid`, the grid a song set now is written in). A LENIENT read
+ * (Sequence::fromVar): what the block spells wrong is left out and the
+ * rest loads; no block, or one that keeps no step, is no song. The
+ * bypass flag is the block's either way. A NESTED block that unrolls to
+ * a radio keeps its steps and gates and loses its successors
+ * (SequenceScope). */
 void applySequenceVar(StackNode& stack, const juce::var& block, int64_t q,
-                      SequenceScope scope,
+                      int64_t no_q_grid, SequenceScope scope,
                       const std::function<void(const Sequence*)>& retire) {
   Sequence::Dropped dropped;
-  auto seq = Sequence::fromVar(
-      block, Sequence::kQKeys,
-      [q](const juce::var& v) { return timing::toSamples(qread(v), q); },
-      dropped);
+  auto seq = q > 0 ? Sequence::fromVar(
+                         block, Sequence::kQKeys,
+                         [q](const juce::var& v) {
+                           return timing::toSamples(qread(v), q);
+                         },
+                         dropped)
+                   : Sequence::fromVar(
+                         block, Sequence::kSampleKeys,
+                         [](const juce::var& v) { return (int64_t)(double)v; },
+                         dropped);
+  if (seq != nullptr && q <= 0) {
+    const int64_t grid = (int64_t)(double)block.getProperty("grid", 0);
+    seq->grid = grid > 0 ? grid : no_q_grid;
+  }
   if (dropped.any()) {
     juce::Logger::writeToLog("session_io: the song of '" + stack.getName() +
                              "' loaded in part - " + dropped.what());
@@ -313,10 +353,11 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
     o->setProperty("periodSource", "context");
 
   // THE PERFORMANCE FACTS every node has, which a template strips: the
-  // window (or the multi-segment map — `segmentsQ`, two or more
-  // {startQ, endQ} pairs), its bypass, a stack's window domain (S16,
+  // window (or the multi-segment map — `segments`, two or more
+  // {start, end} pairs), its bypass, a stack's window domain (S16,
   // docs/sequencer.md §11.8; absent = intrinsic), the top and the
-  // re-time.
+  // re-time. Each position in Q, or as held on an island with none
+  // (writePosition).
   o->setProperty("loopBypassed",
                  opts.strip_performances ? false : node.isLoopWindowBypassed());
   if (!opts.strip_performances && node.getNodeType() == NodeType::Stack) {
@@ -326,27 +367,26 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
   }
   const int64_t ws = opts.strip_performances ? 0 : node.getLoopStart();
   const int64_t we = opts.strip_performances ? 0 : node.getLoopEnd();
-  o->setProperty("windowStartQ", qvar(timing::fromSamples(ws, q)));
-  o->setProperty("windowEndQ", qvar(timing::fromSamples(we, q)));
+  writePosition(*o, "windowStart", ws, q);
+  writePosition(*o, "windowEnd", we, q);
   if (!opts.strip_performances) {
     if (const timing::TimeMap m = node.storedMap(); m.n >= 2) {
       juce::Array<juce::var> segs;
       for (int i = 0; i < m.n; ++i) {
         auto* so = new juce::DynamicObject();
-        so->setProperty("startQ",
-                        qvar(timing::fromSamples(m.segs[i].start, q)));
-        so->setProperty("endQ", qvar(timing::fromSamples(m.segs[i].end, q)));
+        writePosition(*so, "start", m.segs[i].start, q);
+        writePosition(*so, "end", m.segs[i].end, q);
         segs.add(juce::var(so));
       }
-      o->setProperty("segmentsQ", segs);
+      o->setProperty(positionKey("segments", q), segs);
     }
     // The top and the re-time (loop_selection.md §9): the top a raw
     // inner position, the re-time a signed offset of the origin. An
     // unset top and a node as played write nothing.
     if (const int64_t top = node.storedTop(); top != timing::kNoTop)
-      o->setProperty("loopTopQ", qvar(timing::fromSamples(top, q)));
+      writePosition(*o, "loopTop", top, q);
     if (const int64_t retime = node.retime(); retime != 0)
-      o->setProperty("retimeQ", qvar(timing::fromSamples(retime, q)));
+      writePosition(*o, "retime", retime, q);
   }
   o->setProperty("effects", effectsBlob(node));
 
@@ -404,6 +444,10 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
         o->setProperty("midiTakes", midi_takes);
       }
     }
+    // The comp: its cells, their length and — when a lock-collapse slid
+    // it off the take's zero — where cell 0 starts (an inner position:
+    // the take is written from its base, so it means the same after a
+    // load).
     if (const std::vector<int> cells = clip.compCells();
         sDur > 0 && !cells.empty()) {
       juce::Array<juce::var> comp;
@@ -411,18 +455,20 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
       o->setProperty("comp", comp);
       o->setProperty("compCellQ",
                      qvar(timing::fromSamples(clip.compCellLength(), q)));
+      if (const int64_t off = clip.compCellOffset(); off != 0)
+        o->setProperty("compOffsetQ", qvar(timing::fromSamples(off, q)));
     }
   } else {
     const auto& stack = static_cast<const StackNode&>(node);
-    // The stack's origin (Q18, composition.md §1): absent = unanchored,
-    // and the engine's settleAnchors derives one from content on load.
+    // The stack's origin (Q18, composition.md §1) as an offset from the
+    // zero: absent = unanchored, and the engine's settleAnchors derives
+    // one from content on load.
     if (!opts.strip_performances && node.isAnchored()) {
       o->setProperty("anchored", true);
-      o->setProperty("originQ", qvar(timing::originQ(node.origin_samples.load(),
-                                                     zero, q)));
+      writePosition(*o, "origin", node.origin_samples.load() - zero, q);
     }
-    // The song: its steps are lengths in Q, meaningless pre-Q.
-    if (!opts.strip_performances && q > 0) {
+    // The song: its steps in Q, or as held on an island with none.
+    if (!opts.strip_performances) {
       const juce::var so = sequenceVar(stack, q);
       if (!so.isVoid()) o->setProperty("sequence", so);
     }
@@ -458,9 +504,7 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
           stack->addChild(std::move(ch));
     }
     if ((bool)stack->isAnchored() == false && (bool)o->getProperty("anchored")) {
-      stack->setAnchor(
-          true, zero + timing::toSamples(qread(o->getProperty("originQ")), q),
-          0);
+      stack->setAnchor(true, zero + readPosition(v, "origin", q), 0);
     }
     node = std::move(stack);
   } else {
@@ -522,7 +566,9 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
       for (const auto& c : *comp) cells.push_back((int)c);
       const int64_t cell_len =
           timing::toSamples(qread(o->getProperty("compCellQ")), q);
-      if (cell_len > 0) clip->setCompCells(cells, cell_len);
+      const int64_t cell_off =
+          timing::toSamples(qread(o->getProperty("compOffsetQ")), q);
+      if (cell_len > 0) clip->setCompCells(cells, cell_len, cell_off);
     }
     node = std::move(clip);
   }
@@ -568,9 +614,8 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
       o->hasProperty("gain") ? (float)(double)o->getProperty("gain") : 1.0f);
   node.period_from_context_.store(o->getProperty("periodSource").toString() ==
                                   "context");
-  node.setLoopPoints(
-      timing::toSamples(qread(o->getProperty("windowStartQ")), q),
-      timing::toSamples(qread(o->getProperty("windowEndQ")), q));
+  node.setLoopPoints(readPosition(record, "windowStart", q),
+                     readPosition(record, "windowEnd", q));
   // A clip's window over its whole content restricts nothing (some
   // bundles carry one on every committed clip): it loads as no window,
   // so in memory a take is its whole content unless trimmed.
@@ -582,25 +627,21 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
     }
   }
   // Two or more segments are the map; fewer leave the window above.
-  if (auto* segs = o->getProperty("segmentsQ").getArray();
+  if (auto* segs = o->getProperty(positionKey("segments", q)).getArray();
       segs != nullptr && segs->size() >= 2) {
     timing::TimeMap m;
     for (const auto& sv : *segs) {
       if (m.n >= timing::TimeMap::kMaxSegments) break;
-      m.segs[m.n++] = {
-          timing::toSamples(qread(sv.getProperty("startQ", {})), q),
-          timing::toSamples(qread(sv.getProperty("endQ", {})), q)};
+      m.segs[m.n++] = {readPosition(sv, "start", q), readPosition(sv, "end", q)};
     }
     node.setMap(m);
   }
   // The top and the re-time, as saved: a load is not a map edit, so
   // nothing reconciles the top against the map.
-  node.setStoredTop(o->hasProperty("loopTopQ")
-                        ? timing::toSamples(qread(o->getProperty("loopTopQ")), q)
+  node.setStoredTop(hasPosition(record, "loopTop", q)
+                        ? readPosition(record, "loopTop", q)
                         : timing::kNoTop);
-  node.setRetime(o->hasProperty("retimeQ")
-                     ? timing::toSamples(qread(o->getProperty("retimeQ")), q)
-                     : 0);
+  node.setRetime(readPosition(record, "retime", q));
   node.setLoopWindowBypassed((bool)o->getProperty("loopBypassed"));
   if (auto* stack = dynamic_cast<StackNode*>(&node)) {
     stack->setWindowDomain(
@@ -608,7 +649,8 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
             ? StackNode::WindowDomain::Sequence
             : StackNode::WindowDomain::Intrinsic);
     stack->setAuditionStep(-1);
-    applySequenceVar(*stack, o->getProperty("sequence"), q, scope, retire_seq);
+    applySequenceVar(*stack, o->getProperty("sequence"), q,
+                     (int64_t)std::llround(rack_rate), scope, retire_seq);
   }
   applyEffects(node, o->getProperty("effects"), rack_rate, retire_fx);
 }
@@ -698,9 +740,7 @@ LoadedSession load(const juce::File& dir, double device_sample_rate,
   if (auto* r = out.root.getDynamicObject();
       r != nullptr && (bool)r->getProperty("anchored")) {
     out.root_anchored = true;
-    out.root_origin =
-        out.zero + timing::toSamples(qread(r->getProperty("originQ")),
-                                      out.q_samples);
+    out.root_origin = out.zero + readPosition(out.root, "origin", out.q_samples);
   }
 
   const auto audioDir = dir.getChildFile("audio");

@@ -38,7 +38,8 @@ AudioEngine::AudioEngine() {
   // first post() never runs the constructor or its lock.
   celestrian::RtLog::instance();
 
-  root_node = std::make_unique<celestrian::StackNode>("SessionRoot");
+  root_node = std::make_unique<celestrian::StackNode>("SessionRoot",
+                                                      /*island_root=*/true);
   publishGraph();
 
   // Preallocated: the audio thread never resizes the ring, and one drain

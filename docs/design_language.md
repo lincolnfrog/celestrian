@@ -782,10 +782,11 @@ Once you start recording new tracks, Q becomes locked."* Canon:
 - **Q13 FOR GROUPS (owner ruling 2026-08-21 — the fractal twin, from
   the field: "I started with drums" and a first take recorded as a
   group could not be trimmed at all):** a stack whose direct clip
-  children are the island's ONLY committed content and were recorded
-  as ONE take (identical origin and duration, at the group's own
-  origin — N mics, ≥ 2 of them; a
-  single clip keeps the clip path wherever it lives) is the island's
+  children are the island's ONLY committed content and are ONE take —
+  they share the group's length and its start (identical duration, all
+  at the group's own origin — N mics, ≥ 2 of them), whether they were
+  recorded together or grafted in later (below); a
+  single clip keeps the clip path wherever it lives — is the island's
   **definer stack**, and its window re-establishes (Q, zero) exactly
   as a sole clip's does (`AudioEngine definerStack`; mock
   `definerStackNode`; VM `definerStackOf`). Differences forced by the
@@ -802,8 +803,9 @@ Once you start recording new tracks, Q becomes locked."* Canon:
   content by the zero — so `epochViewStep` and the `Edit::origins`
   riders are deleted. time_maps.md §8 keeps the superseded frame). **Lock-collapse (audit 2026-08-30 §3.5,
   reversing the 2026-08-21 "no collapse" line; ONE law since audit
-  D6-1, 2026-09-08):** at the second arm the definer — clip or stack —
-  collapses to its window exactly as composition.md §5's row says
+  D6-1, 2026-09-08):** at an arm that records a SECOND thing the
+  definer — clip or stack — collapses to its window exactly as
+  composition.md §5's row says
   (`Edit::Kind::Collapse`: the leaves keep the window's material, the
   node's subtree moves by the window start, the ancestors anchored on
   it follow (one that holds other content stays), the
@@ -813,9 +815,30 @@ Once you start recording new tracks, Q becomes locked."* Canon:
   composition.md §5 and §8.
   The trim view renders on the
   group lane (the composite, brackets, "sets tempo"); the mics draw
-  whole beneath it in the same buffer frame. Lock remains derived:
-  another take anywhere (a third mic recorded later, a new track)
-  ends the definer state.
+  whole beneath it in the same buffer frame. Lock remains derived: a
+  take of a second thing — a track outside the group, anything recorded
+  beside other content — ends the definer state.
+  - **THE GRAFT (owner ruling 2026-10-22):** *"a second thing only
+    counts if it's actually a second thing — like if I record a new
+    track inside the group, that's still just one thing."* One take is
+    a fact the engine reads off the tracks, never a tag: a perfect new
+    take over the top is indistinguishable from one played in concert,
+    so a track that lines up — the group's length, the group's start —
+    is part of the take. An arm whose every target is an empty track of
+    the defining group (the definer holding all the content; the group
+    with no active song, no one-shot, nothing above it remapping time)
+    is a GRAFT: no lock, a hand-off stands, and each new track records
+    ONE PASS of the group's loop — through its window or cells, else
+    the whole loop — stored in the group's frame (its origin, its
+    length, content at the group's inner positions), silent wherever
+    the pass did not play. The group stays the definer: its window still
+    re-trims Q over every member, and a window widened past the pass is
+    silence in the graft. A SOLE defining track inside a group grafts
+    too: its trim moves up onto the group at the take's settle (the
+    hoist, composition.md §5), so the one region covers both. Not a
+    graft — the lock as before: a target in a nested group or outside
+    the group, a definer beside other content, a group with a song
+    (`engine_internal::graftOf`; tests/graft_tests.cc).
   **Two refinements (fresh audit 2026-08-31, fuzz-found —
   docs/archive/loop_region_audit.md §7):** (1) **ONLY GEOMETRY WINS** — a
   re-establishment moves the grid under every OTHER authored window or
@@ -824,10 +847,10 @@ Once you start recording new tracks, Q becomes locked."* Canon:
   island's only geometry (`hasActiveGeometryOutside`,
   `src/engine/definer.cc`; a BYPASSED window or cell map is not in use
   and is not geometry; a committed
-  clip's full-span [0, D) restricts nothing and is not geometry; since
-  audit D4-7, 2026-09-08, commit writes NO window — a take is its whole
-  content unless trimmed, the only commit-time window being the
-  unsnapped stop's provisional [0, L)). Clear
+  clip's full-span [0, D) restricts nothing and is not geometry; a
+  recorded commit writes NO window — a take is its whole content unless
+  trimmed; only an import whose length falls outside the snap tolerance
+  arrives with a provisional window, docs/import.md). Clear
   the other window and the definer power returns. (2) **the
   Q-ESTABLISHMENT SCRUB** — authoring windows/maps pre-Q is legal
   (parts can be authored before the first take), but a free length
@@ -837,16 +860,12 @@ Once you start recording new tracks, Q becomes locked."* Canon:
   by re-establishing: emptying the definer's window restores Q := the
   whole take and zero := origin (the base facts), instead of leaving
   the trimmed Q under a full-length loop.
-  - **Members whole is an invariant, kept by the engine (2026-08-30,
-    field video/dump 2026-08-29):** a group take committed against a
-    Q the island already held (commitRecording's hysteresis snap puts
-    the sub-region `[0, floor(L/Q)·Q)` — or `[0, Q/2)` — on each
-    clip) is LIFTED at settle: the members' common commit-time region
-    becomes the stack's window and the members go whole
-    (`reconcileTakes → settleCommittedTake → liftGroupWindow`, riding
-    the take's undo entry as `Edit::windows`; an imported take settles
-    through the same function). A definer re-trim carries the same rider for
-    members that still hold a window (pre-lift states). The trim view
+  - **Members whole is an invariant, kept by the engine:** a recorded
+    commit writes no window, so every member of a group take lands
+    whole, and the window that trims the group is the stack's own. A
+    definer re-trim makes whole any member that still holds a window (a
+    state loaded from a bundle), riding its undo entry as
+    `Edit::windows`. The trim view
     draws the RAW mixdown (composite `raw` mode: whole takes from 0,
     no window/zero tiling) — the picture under the selection is
     exactly what the mics show beneath, and it never regenerates on a
@@ -1064,7 +1083,10 @@ template replays it. Canon:
   — Guitar follows you into every project; deliberately distinct from
   projects.md's whole-session templates. A group template ("Drums" →
   5 named, routed tracks) lands as ONE undoable insert-subtree edit;
-  Q7's group ● then gives arm-all-N for free.
+  Q7's group ● then gives arm-all-N for free. A group's SONG rides
+  along (S14, sequencer.md §7): its steps as Q counts, landing in the
+  destination's song grid — on an island with no Q written in it, so
+  the first take re-lands it like any song set there.
 - **The spark stays one gesture, keyboard-shaped.** With an empty
   project, `R` creates + arms the default track — the R canon's
   no-selection case extended down to zero lanes. Launch → R →
@@ -1095,7 +1117,10 @@ the owner and both ruled the same day:
   (`setDefiner`): it becomes THE definer — Q := its loop, the zero :=
   its loop top, nothing sounds different — and trims exactly like a
   first take (the trim view, cyan brackets, sub-Q, "sets tempo").
-  Recording the next track locks it again (the Q13 lock-collapse).
+  Recording the next track locks it again (the Q13 lock-collapse) —
+  unless the track is grafted into it, which is no second thing (Q13
+  for groups: the hand-off stands, and one handed to a sole track
+  inside a group passes to the group with the hoist).
   One undo step. Targets: a committed looping clip, or a group whose
   tracks are one take (Q13 for groups); nothing above it may remap time
   (an active map, a song or a one-shot's fold). A lock-collapsed target

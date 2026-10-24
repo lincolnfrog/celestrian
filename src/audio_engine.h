@@ -85,10 +85,13 @@ class AudioEngine : public juce::AudioIODeviceCallback,
 
   // --- Recording (docs/recording.md) ---
   /** ARM a first take on `uuid`: an empty clip, or every empty clip under
-   * a stack as ONE performance (Q7). True when the take is armed. False
-   * (logged, nothing changed) for an unknown node, while another take is
-   * armed or capturing, with no empty clip there, and where an active
-   * map above a target cannot place the take. */
+   * a stack as ONE performance (Q7). An arm whose every target is an
+   * empty track of the group that defines Q is a GRAFT
+   * (engine_internal::graftOf): no lock, and one pass of the group's loop
+   * in the group's frame. True when the take is armed. False (logged,
+   * nothing changed) for an unknown node, while another take is armed or
+   * capturing, with no empty clip there, and where an active map above a
+   * target cannot place the take. */
   bool startRecordingInNode(const juce::String& uuid);
   /** ASK every live take at or under `uuid` to stop. An armed one
    * cancels here. A capturing one is the audio thread's to end, at a
@@ -252,6 +255,11 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   /** The island frame the root receives (heard_index.h): the zero, the
    * audible island cycle and Q. */
   celestrian::heard::Scope rootScope() const;
+  /** THE SONG GRID, published as `songGrid`: the samples per Q a song
+   * set now is written in — the island's Q, or on an island with none
+   * one second of samples at the device rate (the period law's pre-Q Q).
+   * The view writes every setSequence payload in it (Sequence::grid). */
+  int64_t songGrid() const;
 
   // --- Takes and comping (docs/takes.md) ---
   /**
@@ -289,8 +297,17 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void compactIdleTakes();
   /** Clears any authored window or map whose period is incoherent with
    * the just-established Q. What it clears rides `inv` — the entry of the
-   * take or import that established Q — as window riders. */
+   * take or import that established Q — as window riders (one per node:
+   * a map relandSongs moved already rides it). */
   void scrubIncoherentGeometry(int64_t q, celestrian::Edit& inv);
+  /** RE-LANDS every song written in a grid of its own (Sequence::grid —
+   * the island had no Q) on the just-established Q: each length and fade
+   * × q / grid; a map over the song (its window domain the song's) lands
+   * with it, bounds and stored top where the song puts them
+   * (Sequence::rescalePosition). The songs and maps as they were ride
+   * `inv` — the entry of the take or import that established Q — as
+   * sequence and window riders, so its undo gives each back exactly. */
+  void relandSongs(int64_t q, celestrian::Edit& inv);
   /** Shrink one idle clip's content to an exact heap copy and retire the
    * old buffer with its reserved storage (take_storage.h). */
   void compactClipToHeap(celestrian::ClipNode& clip);
@@ -363,7 +380,8 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * edit: a lock-collapsed node re-opens, a clip's stored top clears, and
    * the grid is read off the node (Q := its own period, zero := its
    * origin + its map's top). Nothing moves; from then on its trims
-   * re-grid the island until the next arm locks it.
+   * re-grid the island until the next arm of a second thing locks it (a
+   * graft keeps the hand-off).
    * Refused (false, logged): under a live take, before Q exists, for an
    * unknown node or the root, for a node that is not a valid definer
    * target (engine_internal::isDefinerTarget) or has no period, and for
@@ -375,8 +393,10 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   /**
    * Install, replace or clear a stack's SEQUENCE. `payload` is the
    * bridge shape { steps: [{name, len, cue, fadeIn, fadeOut, next}],
-   * gates: {uuid: [0/1 per step]}, seed } with lengths in samples; a void
-   * payload, or one with no steps, clears. Undoable.
+   * gates: {uuid: [0/1 per step]}, seed } with lengths in samples,
+   * written in the song grid (songGrid) — on an island with no Q the
+   * song keeps that grid (Sequence::grid); a void payload, or one with
+   * no steps, clears. Undoable.
    * A song authored on the ROOT anchors it at `zero` — the absolute
    * sample the view had seated the frame's zero on, snapped to the Q
    * grid; the island zero when absent — and clearing it un-anchors the
@@ -628,6 +648,8 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   celestrian::Edit applySelectTake(celestrian::Edit e);
   celestrian::Edit applyDeleteTake(celestrian::Edit e);
   celestrian::Edit applyComp(celestrian::Edit e);
+  // A graft's hoist: engine/edit_graft.cc.
+  celestrian::Edit applyHoist(celestrian::Edit e);
   // Node facts, the sequence and the rack: engine/edit_facts.cc.
   celestrian::Edit applyRename(celestrian::Edit e);
   celestrian::Edit applyMute(celestrian::Edit e);
@@ -767,6 +789,10 @@ class AudioEngine : public juce::AudioIODeviceCallback,
     // member i's active take before the arm.
     bool retake = false;
     std::vector<int> prev_active;
+    // A sole defining track's GRAFT: the track and its group, whose
+    // Hoist rides the take's log entry (reconcileTakes); empty
+    // otherwise.
+    juce::String hoist_clip, hoist_group;
   };
   std::vector<PendingTake> pending_takes_;
   void reconcileTakes();
@@ -991,7 +1017,8 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * authored on the node or its leaves since the lock. Returns whether
    * it re-opened. */
   bool reopenCollapsed(celestrian::AudioNode& node);
-  /** THE ARM'S OWN EDITS, each an undo step of its own:
+  /** THE ARM'S OWN EDITS, each an undo step of its own (a graft has none:
+   * it records no second thing):
    *   - the lock-collapse of the island's definer, unless it IS `exclude`
    *     — the node being armed, which only a definer STACK armed through
    *     its own record button can be;
@@ -1029,9 +1056,10 @@ class AudioEngine : public juce::AudioIODeviceCallback,
                        uint32_t generation);
   /** Set the island (Q, zero) and keep every sequence musically true:
    * Q → Q' rescales step lengths; Q → 0 (a delete that empties the
-   * island) clears the sequences, each captured into `inv.seq_riders`.
-   * A take's undo is not such a revert: it sets the bare facts and
-   * leaves the songs it found (applyTake). */
+   * island) keeps every song, written in the Q it leaves (Sequence::grid),
+   * each as it was captured into `inv.seq_riders`, and lets the root's
+   * anchor go. A take's undo sets the bare facts and carries its own
+   * riders (applyTake). */
   void setIslandQuantum(int64_t q, int64_t zero, celestrian::Edit& inv,
                         uint32_t generation = 0);
   /** Reinstall the sequences an edit carries (Edit::seq_riders). */

@@ -34,7 +34,8 @@ rate can resample past the ceiling).
   file's length snaps to the nearest of {the floor multiple of Q, the
   next multiple, Q/2, Q/4, Q/8} when that candidate is within 15 % of Q;
   otherwise the take keeps its free length with its loop end at the
-  floor multiple. The record path's law, unchanged.
+  floor multiple. The import's own law: a recorded stop runs on to its
+  boundary and commits whole (recording.md).
 - **Pre-Q import defines Q.** On an island with no quantum the file's
   length *is* Q and the clock is the origin — the first-take rule,
   whole: geometry authored before Q that does not fit the new grid is

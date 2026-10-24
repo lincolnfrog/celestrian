@@ -4,6 +4,8 @@
 
 #include "engine_internal.h"
 
+#include "../period_law.h"
+
 namespace celestrian::engine_internal {
 
 int countCommittedClips(const AudioNode& node) {
@@ -139,6 +141,42 @@ AudioNode* definer(StackNode& root) {
   }
   StackNode* stack = definerStack(root);
   return stack != nullptr && !stack->auditionActive() ? stack : nullptr;
+}
+
+Graft graftOf(StackNode& root, const std::vector<ClipNode*>& targets) {
+  if (targets.empty()) return {};
+  AudioNode* d = definer(root);
+  if (d == nullptr || !holdsAllCommittedContent(root, *d)) return {};
+  auto* sole = dynamic_cast<ClipNode*>(d);
+  auto* group = sole != nullptr ? dynamic_cast<StackNode*>(sole->getParent())
+                                : dynamic_cast<StackNode*>(d);
+  if (group == nullptr || group == &root) return {};
+  if (group->activeSequence() != nullptr || group->periodFromContext()) return {};
+  for (const auto& child : group->ownedChildren()) {
+    if (child->periodFromContext()) return {};
+  }
+  const auto remaps_time = [](const AudioNode& a) {
+    return a.isLoopWindowActive() || a.activeSequenceLen() > 0 ||
+           a.periodFromContext();
+  };
+  if (nearestAncestor(*group, remaps_time) != nullptr) return {};
+  for (const ClipNode* target : targets) {
+    if (target->getParent() != group) return {};
+  }
+  // THE FRAME: the definer's — a sole clip's is its group's once the
+  // hoist has moved its map and anchored the group at its origin. Its
+  // loop is what it plays with no map (period_law::mapDomainOf), the
+  // length every take recorded through a map commits.
+  const AudioNode& frame = sole != nullptr ? static_cast<AudioNode&>(*sole)
+                                           : static_cast<AudioNode&>(*group);
+  Graft graft;
+  graft.group = group;
+  graft.sole = sole;
+  graft.cycle = period_law::mapDomainOf(frame);
+  graft.origin = frame.origin_samples.load();
+  const timing::TimeMap active = frame.activeTimeMap();
+  graft.map = active.active() ? active : timing::TimeMap::single(0, graft.cycle);
+  return graft;
 }
 
 }  // namespace celestrian::engine_internal

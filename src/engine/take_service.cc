@@ -1,6 +1,7 @@
 // AudioEngine — TAKE LIFECYCLE (message thread only): the arm
-// (startRecordingInNode, newTake), the stop (stopRecordingInNode), the
-// settle that logs a performance (reconcileTakes, settleCommittedTake,
+// (startRecordingInNode — a graft's too — and newTake), the stop
+// (stopRecordingInNode), the settle that logs a performance
+// (reconcileTakes — a graft's hoist rides it —, settleCommittedTake,
 // applyAutoGate), the take-list verbs (selectTake, deleteTake, setComp —
 // docs/takes.md) and take storage upkeep (compactClipToHeap,
 // compactIdleTakes, growLiveTakes).
@@ -19,6 +20,7 @@
 #include "../clip_node.h"
 #include "../dsp/vst3_slot.h"
 #include "../heard_index.h"
+#include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
 #include "engine_internal.h"
@@ -152,10 +154,12 @@ struct ThroughMap {
 /**
  * THROUGH-MAP ARM (time_maps.md phase 2): an ACTIVE map on an ancestor
  * shapes the take — it records THROUGH the nearest one and commits a
- * dense [0, C) buffer. C is the mapping node's full inner cycle; under
- * an active sequence on that node it is the map period alone, a
- * STEP-SIZED part with no silence inserted (S18, docs/sequencer.md
- * §11.4). Refused where the placement would be a multi-segment product,
+ * dense [0, C) buffer. C is the mapping node's DOMAIN, what it plays with
+ * no map (period_law::mapDomainOf: a group over a sequenced member plays
+ * the member's song), silent wherever the pass did not play; under an
+ * active sequence on that node it is the map period alone, a STEP-SIZED
+ * part with no silence inserted (S18, docs/sequencer.md §11.4). Refused
+ * where the placement would be a multi-segment product,
  * outside the single-map scope — composed active maps, or an AUTHORED
  * window over cued steps (the step audition composes fine) — and where
  * C does not fit a dense take buffer. Before Q exists a single map
@@ -182,11 +186,20 @@ ThroughMap throughMapOf(const ClipNode& target, const StepAim& aim,
   const int64_t cycle =
       mapping->activeSequenceLen() > 0
           ? period
-          : std::max(mapping->getIntrinsicDuration(), period);
+          : std::max(period_law::mapDomainOf(*mapping), period);
   if (cycle > ClipNode::kMaxTakeSamples / 2) {
     return {0, "the mapped cycle is too large for a dense take buffer"};
   }
   return {cycle, nullptr};
+}
+
+/** How a GRAFT target records: one pass in the group's frame, committed
+ * as the group's whole loop — a dense buffer like a through-map take's. */
+ThroughMap graftPass(const Graft& graft) {
+  if (graft.cycle > ClipNode::kMaxTakeSamples / 2) {
+    return {0, "the group's loop is too long for a dense take buffer"};
+  }
+  return {graft.cycle, nullptr};
 }
 
 /** The island facts a performance found at its arm. */
@@ -299,49 +312,6 @@ CommittedTake settleRetakes(GraphReclaimer& reclaimer, StackNode& root,
   return take;
 }
 
-/**
- * GROUP-WINDOW LIFT (Q13 for groups). A take committed off the grid of a
- * Q that outlived its content commits whole, with a sub-region loop on
- * each clip (commitRecording's hysteresis snap). On a sole clip that
- * region IS the definer selection; on a group take it belongs to the
- * definer STACK ("children whole"): left on the members, a trim would
- * put a stack window over theirs. So the members' common commit-time
- * region becomes the stack's window and the members go whole.
- */
-void liftGroupWindow(StackNode& root, const std::vector<ClipNode*>& committed,
-                     Edit& inv) {
-  if (committed.size() < 2) return;
-  StackNode* stack = definerStack(root);
-  if (stack == nullptr || stack->isLoopWindowActive()) return;
-  int64_t ls = 0, le = 0;
-  for (size_t i = 0; i < committed.size(); ++i) {
-    ClipNode* clip = committed[i];
-    if (clip->getParent() != stack || clip->hasSegmentMap()) return;
-    const int64_t s = clip->getLoopStart();
-    const int64_t e = std::min(clip->getLoopEnd(), clip->getIntrinsicDuration());
-    if (i == 0) {
-      ls = s;
-      le = e;
-    } else if (s != ls || e != le) {
-      return;  // no common region: not a snap artefact
-    }
-  }
-  if (le <= ls || !storesGeometry(*committed[0])) return;  // whole already
-  // The rider takes the stack back to no window. The members' regions
-  // come back through the Untake payload (stripTake zeroes them,
-  // restoreTake reinstalls what they hold now: whole).
-  Edit::WindowRider back;
-  back.uuid = stack->getUuid();
-  back.start = stack->getLoopStart();
-  back.end = stack->getLoopEnd();
-  inv.windows.push_back(std::move(back));
-  for (ClipNode* clip : committed) clip->setLoopPoints(0, 0);
-  stack->setLoopPoints(ls, le);
-  juce::Logger::writeToLog("AudioEngine: group take window lifted onto " +
-                           stack->getUuid() + " [" + juce::String(ls) + ", " +
-                           juce::String(le) + ") - members whole");
-}
-
 }  // namespace
 
 Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
@@ -373,10 +343,12 @@ Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
   inv.izero = take.zero_before;
   if (!take.new_take) {
     if (take.q_before <= 0 && root.getQuantum() > 0) {
+      // The songs land first, a map over a song with its song: the grid
+      // then judges every map as it now stands.
+      engine.relandSongs(root.getQuantum(), inv);
       engine.scrubIncoherentGeometry(root.getQuantum(), inv);
     }
     settleAnchors(root, inv);
-    liftGroupWindow(root, take.clips, inv);
   }
   for (ClipNode* clip : take.clips) {
     if (clip->reservedStorage() != nullptr) engine.compactClipToHeap(*clip);
@@ -388,6 +360,7 @@ Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
 
 using celestrian::engine_internal::CommittedTake;
 using celestrian::engine_internal::forEachClip;
+using celestrian::engine_internal::Graft;
 using celestrian::engine_internal::IslandBefore;
 using celestrian::engine_internal::nearestAncestor;
 using celestrian::engine_internal::StepAim;
@@ -458,19 +431,27 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
                   "feature)");
   }
 
+  // A GRAFT records no second thing (engine_internal::graftOf): the arm
+  // has no edits of its own, and every target records one pass in the
+  // graft group's frame.
+  const Graft graft = celestrian::engine_internal::graftOf(*root_node, targets);
   // THE ARM'S OWN EDITS (applyArmEdits) go in first, unlogged: the
   // checks below judge the graph the take will record against — a
   // collapsed definer stack is no longer a window above its members, and
   // the song position the auto-target reads follows the collapse's
   // origins. A refusal puts them back. ANY member's refusal refuses the
   // WHOLE group: half a performance armed would be worse than none.
-  ArmEdits arm_edits = applyArmEdits(node, nullptr);
+  ArmEdits arm_edits =
+      graft.group != nullptr ? ArmEdits{} : applyArmEdits(node, nullptr);
   const StepAim aim = celestrian::engine_internal::autoTargetCuedStep(
       *targets[0], global_transport_pos.load(), rootScope());
   std::vector<int64_t> through_map_cycles;
   for (const celestrian::ClipNode* target : targets) {
-    const ThroughMap through = celestrian::engine_internal::throughMapOf(
-        *target, aim, root_node->getQuantum());
+    const ThroughMap through =
+        graft.group != nullptr
+            ? celestrian::engine_internal::graftPass(graft)
+            : celestrian::engine_internal::throughMapOf(
+                  *target, aim, root_node->getQuantum());
     if (through.refusal != nullptr) {
       revertArmEdits(std::move(arm_edits));
       return refuse(through.refusal);
@@ -486,6 +467,7 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
         "AudioEngine: arm inside cued step " + juce::String(aim.step) +
         " - auto-targeting it (S21: record-into-step)");
   }
+  const celestrian::ClipNode::GraftFrame frame{graft.map, graft.origin};
   const IslandBefore before = celestrian::engine_internal::armPerformance(
       *this, *root_node, is_playing_global, targets,
       [&](celestrian::ClipNode& clip, size_t i) {
@@ -493,7 +475,8 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
         // would warp the new take's playback with segments cut for
         // content that is gone.
         if (clip.hasSegmentMap()) clip.setLoopPoints(0, 0);
-        return clip.prepareRecording(through_map_cycles[i]);
+        return clip.prepareRecording(through_map_cycles[i],
+                                     graft.group != nullptr ? &frame : nullptr);
       });
 
   // TAKES ARE UNDOABLE: register the performance; reconcileTakes logs it
@@ -503,6 +486,10 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
   pending.zero_before = before.zero;
   for (const celestrian::ClipNode* clip : targets) {
     pending.uuids.push_back(clip->getUuid());
+  }
+  if (graft.sole != nullptr) {
+    pending.hoist_clip = graft.sole->getUuid();
+    pending.hoist_group = graft.group->getUuid();
   }
   // Aimed at a looping step? The auditioning DIRECT parent of a member
   // names the auto-gate (docs/sequencer.md §11.5).
@@ -700,8 +687,22 @@ void AudioEngine::reconcileTakes() {
     // The settled content is new to the mirror (a stripped-then-
     // re-recorded slot may still have a stale file under the same name).
     for (celestrian::ClipNode* clip : take.clips) clip->markTakeFilesDirty();
-    pushUndo(celestrian::engine_internal::settleCommittedTake(*this, *root_node,
-                                                             take));
+    celestrian::Edit entry =
+        celestrian::engine_internal::settleCommittedTake(*this, *root_node, take);
+    if (!done.retake && done.hoist_clip.isNotEmpty()) {
+      // THE HOIST (a sole track's graft): the track's map moves up onto
+      // its group, covering the graft, and rides the take's entry — one
+      // undo takes both back, and a cancelled graft hoists nothing.
+      celestrian::Edit hoist(celestrian::Edit::Kind::Hoist);
+      hoist.uuid = done.hoist_clip;
+      hoist.uuid2 = done.hoist_group;
+      celestrian::Edit back = applyEdit(std::move(hoist));
+      if (back.kind != celestrian::Edit::Kind::Nop) {
+        back.then = std::make_unique<celestrian::Edit>(std::move(entry));
+        entry = std::move(back);
+      }
+    }
+    pushUndo(std::move(entry));
     juce::Logger::writeToLog(
         juce::String("AudioEngine: ") + (done.retake ? "new take" : "take") +
         " logged (undoable) - " + juce::String((int)take.clips.size()) +

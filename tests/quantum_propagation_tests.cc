@@ -99,28 +99,22 @@ class QuantumPropagationTests : public juce::UnitTest {
                    "nested stack inherits the island quantum");
     }
 
-    beginTest("A stopped take runs on to its boundary and commits whole; an "
-              "unpadded commit keeps its raw length under the one window a "
-              "commit writes");
+    beginTest("A stopped take runs on to its boundary and commits whole: a "
+              "commit writes no window");
     {
-      // Q = 1000 from a first take; the take under test stops (or commits)
-      // `raw` samples in. `run_on` is the block driven after the stop,
-      // long enough to cross the boundary; 0 commits at once, unpadded.
+      // Q = 1000 from a first take; the take under test stops `raw`
+      // samples in. `run_on` is the block driven after the stop, long
+      // enough to cross the boundary.
       struct Row {
         const char* what;
         int raw, run_on;
-        int64_t want_duration, want_loop_end;
+        int64_t want_duration;
       };
       const Row rows[] = {
-          {"stop at 1.1Q: on to 2Q", 1100, 1000, 2000, 0},
-          {"stop at 0.95Q: on to 1Q", 950, 100, 1000, 0},
-          {"stop at 2.5Q: on to 3Q", 2500, 600, 3000, 0},
-          {"stop at 0.7Q, past the Q/2 subdivision: on to 1Q", 700, 400, 1000,
-           0},
-          // 400 past 3Q is outside the snap tolerance: the raw length
-          // stands and the region that sounds is the previous clean
-          // multiple.
-          {"commit at 3.4Q: raw, windowed to [0, 3Q)", 3400, 0, 3400, 3000},
+          {"stop at 1.1Q: on to 2Q", 1100, 1000, 2000},
+          {"stop at 0.95Q: on to 1Q", 950, 100, 1000},
+          {"stop at 2.5Q: on to 3Q", 2500, 600, 3000},
+          {"stop at 0.7Q, past the Q/2 subdivision: on to 1Q", 700, 400, 1000},
       };
       for (const Row& row : rows) {
         const juce::String what(row.what);
@@ -143,25 +137,18 @@ class QuantumPropagationTests : public juce::UnitTest {
         take_ptr->startRecording();
         ctx.num_samples = row.raw;
         take_ptr->process(inputs, nullptr, 1, 0, ctx);
-        if (row.run_on > 0) {
-          take_ptr->stopRecording();
-          expect(take_ptr->isRecording(),
-                 what + ": the stop waits for the boundary");
-          ctx.master_pos = row.raw;
-          ctx.num_samples = row.run_on;
-          take_ptr->process(inputs, nullptr, 1, 0, ctx);
-        } else {
-          take_ptr->commitRecording(ctx);
-        }
+        take_ptr->stopRecording();
+        expect(take_ptr->isRecording(),
+               what + ": the stop waits for the boundary");
+        ctx.master_pos = row.raw;
+        ctx.num_samples = row.run_on;
+        take_ptr->process(inputs, nullptr, 1, 0, ctx);
         expect(!take_ptr->isRecording(), what + ": committed");
         expectEquals(take_ptr->getIntrinsicDuration(), row.want_duration,
                      what + ": duration");
-        expectEquals(take_ptr->getLoopStart(), (int64_t)0,
-                     what + ": loop start");
-        expectEquals(take_ptr->getLoopEnd(), row.want_loop_end,
-                     what + ": loop end (0 = a whole take, no window)");
-        expect(take_ptr->isLoopWindowActive() == (row.want_loop_end > 0),
-               what + ": the window is active exactly when one was written");
+        expect(take_ptr->getLoopStart() == 0 && take_ptr->getLoopEnd() == 0 &&
+                   !take_ptr->isLoopWindowActive(),
+               what + ": a whole take, no window");
       }
     }
   }

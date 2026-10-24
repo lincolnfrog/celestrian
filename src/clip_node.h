@@ -64,7 +64,10 @@ class ClipNode : public AudioNode {
    * re-evaluated every block, so the latency-compensated clock can land
    * back on a boundary the raw clock has passed. A state's parameters
    * (awaiting_start_at, awaiting_stop_at) are written before the state
-   * flips.
+   * flips. The two ways out of Armed race — the message thread's cancel
+   * and the audio thread's capture start — so each is ONE
+   * compare-exchange from Armed, made before any other store: exactly
+   * one wins, and a cancel that loses is a stop request.
    *
    * THE END-OF-TAKE ORDER: the audio thread publishes a take's end (a
    * commit, a new take's cancel) as its facts — the duration, a new
@@ -163,20 +166,34 @@ class ClipNode : public AudioNode {
   /** A first take may arm here: the clip is Idle. (Which clips an arm
    * targets — the empty ones — is the engine's to say.) */
   bool mayRecord() const { return recState() == RecState::Idle; }
+  /** A GRAFT's frame (engine_internal::graftOf): the map whose ONE pass
+   * the take records — its group's active map, else the group's whole
+   * loop — and the group's origin. The take is stored in that frame: its
+   * origin is the group's and content index = the group's inner position
+   * (any other through-map take's content starts where its capture
+   * began). */
+  struct GraftFrame {
+    timing::TimeMap map;
+    int64_t origin = 0;
+  };
   /** The first half, on a clip that may record: the take's storage is
    * reserved and the capture facts start over. `through_map_commit_cycle`
-   * > 0 arms the take THROUGH an enclosing active map (time_maps.md §3):
-   * it is C, the mapping node's full inner cycle, the dense span the
-   * take commits at. Returns what the arm DISPLACED — the content its
-   * storage replaced — for the caller to retire (the class comment). */
-  TakeState prepareRecording(int64_t through_map_commit_cycle = 0);
+   * > 0 arms the take THROUGH an enclosing active map (time_maps.md §3) —
+   * or, with `graft`, through the graft's frame: it is C, the mapping
+   * node's full inner cycle, the dense span the take commits at. Returns
+   * what the arm DISPLACED — the content its storage replaced — for the
+   * caller to retire (the class comment). */
+  TakeState prepareRecording(int64_t through_map_commit_cycle = 0,
+                             const GraftFrame* graft = nullptr);
   /** The second half: Idle → Armed. */
   void publishArm();
   /** Both halves, for one clip; nothing when it may not record. */
   TakeState startRecording(int64_t through_map_commit_cycle = 0);
-  /** ASK a live take to stop. Armed: a cancel, here. Capturing: a
-   * request the audio thread takes up at a block top (RecState) — the
-   * take is still live when this returns. `group_generation` != 0 parks
+  /** ASK a live take to stop. Armed: a cancel, here — unless the capture
+   * starts under the call, and then it is asked like a capturing take.
+   * Capturing: a request the audio thread takes up at a block top
+   * (RecState) — the take is still live when this returns.
+   * `group_generation` != 0 parks
    * the request until the island root publishes that generation, so
    * every member of a group takes it up at one block top. */
   void stopRecording(uint32_t group_generation = 0);
@@ -596,6 +613,11 @@ class ClipNode : public AudioNode {
   bool through_map_capture_ = false;
   timing::TimeMap take_map_{};
   int64_t map_anchor_off_ = 0;
+  // A GRAFT's frame (GraftFrame), written at arm like the channel count:
+  // the Armed store publishes it. Read only while map_commit_cycle_ > 0.
+  bool graft_ = false;
+  timing::TimeMap graft_map_{};
+  int64_t graft_origin_ = 0;
   // A MIDI take: the arrival index of the write head, the next history
   // sequence number to read, the notes held now (the meter and the end
   // seam) and before the window opened (the prelude), and the log
@@ -629,6 +651,11 @@ class ClipNode : public AudioNode {
    * through the take's map. */
   void captureWrite(juce::AudioBuffer<float>& buffer, int dest_ch,
                     int64_t heard_pos, const float* src, int n);
+  /** Where heard sample `heard_pos` of a through-map take lands in its
+   * dense buffer: a graft's at the inner position itself, any other
+   * take's rotated to start where its capture did
+   * (timing::throughMapDest). */
+  int64_t mapDest(int64_t heard_pos) const;
   /** Append one event at heard position `pos`, placed as captureWrite
    * places samples. */
   void captureMidiEvent(int64_t pos, const juce::uint8* bytes, int size,
@@ -657,7 +684,15 @@ class ClipNode : public AudioNode {
   /** Armed, once per block: choose the target; begin capture once it is
    * reached. */
   void armEvaluate(const ProcessContext& context);
-  /** Armed → Capturing: fixes the capture window for `target`. */
+  /** THE CAPTURE START, one exchange Armed → Capturing (the cancel's twin
+   * in stopRecording): false when a cancel won — the take begins nothing,
+   * and the caller stores nothing. Made before any other store of the
+   * start. Audio thread. */
+  bool claimCapture() {
+    int armed = (int)RecState::Armed;
+    return rec_state_.compare_exchange_strong(armed, (int)RecState::Capturing);
+  }
+  /** After claimCapture: fixes the capture window for `target`. */
   void beginCapture(const ProcessContext& context, int64_t target,
                     int64_t compensated_pos);
   /** An arm target is REACHED by the run — `n` samples — that takes the

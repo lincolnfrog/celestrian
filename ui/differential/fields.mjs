@@ -75,6 +75,8 @@ function sequenceRows(on) {
         }, 'the gates: a row of 0/1 per step, keyed by node label'),
         part('bypassed', seq => bool(seq.bypassed), 'the song is stored but not playing'),
         part('seed', seq => int(seq.seed), 'the successor graph\'s seed'),
+        part('grid', seq => int(seq.grid),
+            'while the island has no Q: the samples per Q the song is written in (0: the island Q)'),
         part('program', seq => (seq.program || []).map(int), 'the derived program: a step index per visit'),
         part('radio', seq => bool(seq.radio), 'the program has no period'),
         part('auditionStep', seq => (seq.auditionStep === undefined ? -1 : int(seq.auditionStep)),
@@ -141,6 +143,8 @@ export const FIELDS = [
       note: 'before Q exists: whether the cursor folds on one second. Read while the two absolute clocks still agree (from the reset to the first arm) and stand past one second' },
     { field: 'definerId', on: 'island', read: (st, _s, ctx) => (st.definerId ? ctx.labelOf(st.definerId) || `?${st.definerId}` : ''),
       note: 'the Q-definer, as a node label' },
+    { field: 'songGrid', on: 'island', read: st => int(st.songGrid),
+      note: 'what a song set now is written in: the island Q, or one second of samples with none (the sequencer grid writes its payloads in it)' },
     { field: 'canUndo', on: 'island', read: st => bool(st.canUndo), note: 'the undo log holds a step' },
     { field: 'canRedo', on: 'island', read: st => bool(st.canRedo), note: 'the redo log holds a step' },
     { field: 'islandZero', on: 'island',
@@ -192,13 +196,13 @@ export const FIELDS = [
     { field: 'retime', on: 'node', read: n => int(n.retime), note: 'the cumulative user shift' },
     { field: 'playhead', on: 'node',
       read: (n, st, ctx) => {
-          if (ctx.point !== 'block' || !n.windowActive || hot(n) || ctx.settling(n.id)) return undefined;
+          if (ctx.point !== 'block' || !n.windowActive || hot(n) || ctx.settling(n.id) || ctx.settled) return undefined;
           if (!(st.quantum > 0)) return undefined;
           const period = mapPeriod(n);
           return { at: Math.round((Number(n.playhead) || 0) * period), period };
       },
       equal: phaseEqual,
-      note: 'the window phase the view draws a mapped cursor from: at block points, while a map plays and the island has a Q (before it the phase reads the absolute clock), within one block. Not under a take nor in the block it settles in: the slot is silent, the engine does not advance its phase, and the lane draws the growing take' },
+      note: 'the window phase the view draws a mapped cursor from: at block points, while a map plays and the island has a Q (before it the phase reads the absolute clock), within one block. Not under a take nor in the block it settles in: the slot is silent, the engine does not advance its phase, and the lane draws the growing take — and the settle (a first take re-lands and scrubs maps, a group anchors) runs after that block rendered every phase the engine publishes' },
     { field: 'periodSource', on: 'node', read: n => n.periodSource || 'own', note: 'loop or one-shot' },
     { field: 'hot', on: 'node',
       read: (n, _st, ctx) => (ctx.point === 'block' ? undefined : hot(n)),

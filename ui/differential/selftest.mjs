@@ -19,7 +19,7 @@ const state = (nodes, extra = {}) => ({
 });
 const ctx = (labels, point = 'verb') => ({
     point, labelOf: id => labels[id], viewSettled: true, clockAligned: false, rate: 44100,
-    settling: () => false,
+    settling: () => false, settled: false,
 });
 const keysOf = (a, b) => diff(a, b).map(d => d.key);
 

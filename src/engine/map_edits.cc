@@ -11,6 +11,7 @@
 
 #include "../clip_node.h"
 #include "../heard_index.h"
+#include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
 #include "engine_internal.h"
@@ -33,45 +34,43 @@ bool sameMap(const TimeMap& a, const TimeMap& b) {
   return true;
 }
 
-/** THE ROOT'S MAP IS THE ISLAND'S LOOP REGION (composition.md §4): it
- * selects from the island's own timeline and folds from the island zero.
- * An island with no Q has neither — no content, no zero — so its root
- * has no region to set and none to bypass. (An empty GROUP differs: it is
- * a part authored ahead of its first take, and its geometry meets the
- * scrub when Q is established.) */
-bool isRootOfEmptyIsland(const StackNode& root, const AudioNode& node) {
-  return &node == &root && root.getQuantum() <= 0;
+/** The root of an island with no Q has no loop region to set or bypass
+ * (StackNode::hasNoLoopRegion). An empty GROUP differs: it is a part
+ * authored ahead of its first take, and its geometry meets the scrub when
+ * Q is established. */
+bool isRootOfEmptyIsland(const AudioNode& node) {
+  const auto* stack = dynamic_cast<const StackNode*>(&node);
+  return stack != nullptr && stack->hasNoLoopRegion();
+}
+
+/** THE DOMAIN a map edit on `node` selects over (composition.md §1):
+ * what the node plays with no map of its own (period_law::mapDomainOf).
+ * The definer stack's members go whole with its edit
+ * (attachMembersWholeRiders), so its domain is judged with them whole:
+ * its song, else its take. */
+int64_t editDomain(StackNode& root, const AudioNode& node) {
+  const bool definer_stack =
+      node.getNodeType() == celestrian::NodeType::Stack &&
+      celestrian::engine_internal::definer(root) == &node;
+  if (!definer_stack) return celestrian::period_law::mapDomainOf(node);
+  const int64_t song = node.activeSequenceLen();
+  return song > 0 ? song : node.getIntrinsicDuration();
 }
 
 /** THE SOLE DEFINER'S RE-ANCHOR (Q13): the origin at which the node goes
- * on sounding through a re-trim to `map`. The node's received clock is
- * the frame its origin lives in (heard_index.h).
- *
- * A map that still plays the position sounding now KEEPS IT SOUNDING,
- * whatever its shape and whether or not a map was in force
- * (time_maps.md §5). When the re-trim removed that position the two
- * shapes answer differently, and each keeps its own rule:
- *   - a WINDOW folds the position into itself by where it lies in the
- *     content (heard::foldIntoWindow);
- *   - a CELL MAP folds the old HEARD phase into its period
- *     (heard::originForHeard) — and with no map in force, its pass
- *     starts at this moment. */
+ * on sounding through a re-trim to `map`, one law for every shape and
+ * whether or not a map was in force (time_maps.md §5): a map that still
+ * plays the position sounding now KEEPS IT SOUNDING; one that removes it
+ * goes on at its CONTENT FOLD, so the take keeps its beat
+ * (heard::originForHeard). The node's received clock is the frame its
+ * origin lives in (heard_index.h). */
 int64_t soleDefinerOrigin(const AudioEngine& engine, const AudioNode& node,
                           const TimeMap& map) {
   const heard::Received received =
       heard::receivedAt(node, engine.transportClock(), engine.rootScope());
-  const int64_t sounding =
-      heard::ownInnerAt(node, received.clock, received.scope).inner;
-  if (map.n == 1) {
-    return received.clock -
-           heard::foldIntoWindow(sounding, map.segs[0].start, map.period());
-  }
-  const TimeMap old_map = node.activeTimeMap();
-  const int64_t old_heard_phase =
-      old_map.active() && old_map.period() > 0
-          ? old_map.heardOffsetOf(sounding)
-          : 0;
-  return heard::originForHeard(map, received.clock, sounding, old_heard_phase);
+  return heard::originForHeard(
+      map, received.clock,
+      heard::ownInnerAt(node, received.clock, received.scope).inner);
 }
 
 /** MEMBERS WHOLE: the definer stack's window is the group's one region,
@@ -120,27 +119,17 @@ bool AudioEngine::setLoopPoints(const juce::String& uuid, int64_t start,
   if (!live) openGesture(uuid, Edit::Kind::LoopPoints);
   auto* target = findNodeByUuid(uuid);
   if (target == nullptr) return false;
-  const bool is_clip = target->getNodeType() == celestrian::NodeType::Clip;
-  const int64_t duration = target->getIntrinsicDuration();
-  const bool definer_stack =
-      !is_clip && celestrian::engine_internal::definer(*root_node) == target;
-  // A window selects material, so it is CLAMPED to it: a clip's to its
-  // take, the definer stack's to its inner cycle. Any other stack's
-  // window past its inner cycle is malformed and refused, as setSegments
-  // refuses it.
+  // A window selects from its domain, so it is CLAMPED to it — a clip's
+  // take, a stack's what it plays — and judged (identity, coherence) as
+  // it would be stored: a drag past the end is the window that ends
+  // there. A stack with nothing that loops has no bound: an empty group's
+  // window is a part authored ahead of its first take.
+  const int64_t domain = editDomain(*root_node, *target);
+  const bool clamps =
+      target->getNodeType() == celestrian::NodeType::Clip || domain > 0;
   start = std::max<int64_t>(0, start);
-  if (!is_clip && !definer_stack && duration > 0 && end > duration) {
-    juce::Logger::writeToLog(
-        "AudioEngine::setLoopPoints refused - window end " +
-        juce::String(end) + " is past the stack's inner cycle " +
-        juce::String(duration));
-    return false;
-  }
-  // The window is judged (identity, coherence) as it would be stored: a
-  // drag past the material is the window that ends at it.
-  const bool clamps = is_clip || definer_stack;
   return commitMap(
-      *target, TimeMap::single(start, clamps ? std::min(end, duration) : end),
+      *target, TimeMap::single(start, clamps ? std::min(end, domain) : end),
       live);
 }
 
@@ -149,10 +138,10 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
   if (!live) openGesture(uuid, Edit::Kind::Segments);
   auto* target = findNodeByUuid(uuid);
   if (target == nullptr) return false;
-  const int64_t duration = target->getIntrinsicDuration();
+  const int64_t domain = editDomain(*root_node, *target);
   // An EMPTY clip has no material for cells to select, and no extent for
   // the bound below to judge them by.
-  if (map.n >= 2 && duration <= 0 &&
+  if (map.n >= 2 && domain <= 0 &&
       target->getNodeType() == celestrian::NodeType::Clip) {
     juce::Logger::writeToLog(
         "AudioEngine::setSegments refused - nothing committed here to map "
@@ -160,12 +149,12 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
     return false;
   }
   // WELL-FORMED (time_maps.md §4): ordered, disjoint, each non-empty,
-  // within the node's inner cycle. Never clamped.
+  // within the node's domain. Never clamped.
   int64_t previous_end = 0;
   for (int i = 0; i < map.n; ++i) {
     const auto& segment = map.segs[i];
     if (segment.end <= segment.start || segment.start < previous_end ||
-        (duration > 0 && segment.end > duration)) {
+        (domain > 0 && segment.end > domain)) {
       juce::Logger::writeToLog(
           "AudioEngine::setSegments refused - malformed segment list");
       return false;
@@ -183,7 +172,7 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
 bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live) {
   // A map on the root of an empty island selects nothing. Clearing one a
   // delete left stored there is not refused.
-  if (map.n > 0 && isRootOfEmptyIsland(*root_node, target)) {
+  if (map.n > 0 && isRootOfEmptyIsland(target)) {
     juce::Logger::writeToLog(
         "AudioEngine: map edit refused - the island is empty: its root has "
         "no loop region to set");
@@ -268,7 +257,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live) {
 bool AudioEngine::toggleLoopWindow(const juce::String& uuid) {
   auto* node = findNodeByUuid(uuid);
   if (node == nullptr) return false;
-  if (isRootOfEmptyIsland(*root_node, *node)) {
+  if (isRootOfEmptyIsland(*node)) {
     juce::Logger::writeToLog(
         "AudioEngine::toggleLoopWindow refused - the island is empty: its "
         "root has no loop region to bypass");
@@ -309,8 +298,10 @@ bool AudioEngine::setTiming(const juce::String& uuid, int64_t shift,
   if (top.has_value() && !node->keepsTop(*top)) {
     return refuse("top " + juce::String(*top) + " is outside the kept set");
   }
-  // Identity records nothing (commitMap).
-  if (shift == 0 && (!top.has_value() || *top == node->storedTop())) {
+  // IDENTITY RECORDS NOTHING (commitMap): no shift, and no top or the top
+  // the node already shows — storing a top never stored would pin it
+  // against the next map edit while nothing published moves.
+  if (shift == 0 && (!top.has_value() || *top == node->effectiveTop())) {
     return false;
   }
   // Absolute values (the applier's inverse is the same shape): the origin
@@ -351,6 +342,9 @@ bool AudioEngine::setSequence(const juce::String& uuid,
     return refuse("a radio (stochastic or non-returning successors) has no "
                   "period; root only (S12)");
   }
+  // The payload is written in the song grid (songGrid): with no Q, the
+  // song keeps that grid, so the first take re-lands it (relandSongs).
+  if (e.seq != nullptr && root_node->getQuantum() <= 0) e.seq->grid = songGrid();
   // THE ROOT'S ANCHOR RIDES ITS SONG (docs/frame.md §4; Q18 at depth 0):
   // a song authored on the root anchors it at the zero the view had
   // seated — snapped to the Q grid, the island zero when absent — so

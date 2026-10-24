@@ -135,8 +135,9 @@ by construction.
 
 1. **Bypassed map → plain recording** (full inner timeline).
 2. **Through-map takes commit at the mapping node's full cycle** (e.g.
-   4Q), with **literal silence** in unvisited regions — one dense,
-   zero-initialized buffer, exactly what capture already produces.
+   4Q) — what it plays with no map, its domain — with **literal
+   silence** in unvisited regions — one dense, zero-initialized buffer,
+   exactly what capture already produces.
 3. **Record through the active map**, with a visual cue that a map is
    shaping time.
 
@@ -326,12 +327,19 @@ the mod-Q invariant and that a playing slide keeps the origin.
 While the island's only committed content is the Q-defining clip (or
 definer stack), a segments re-trim re-establishes `Q := period`,
 `zero := origin' + a0`, with the phase-preserving origin re-anchor
-generalized through the map inverse (`heardOffsetOf`). **A re-trim
-that still plays the sounding sample keeps it sounding** — by a window
-or by cells, and whether or not a map was in force before the edit
-(`soleDefinerOrigin`, `src/engine/map_edits.cc`). When the re-trim
-REMOVES the sounding sample a window and a cell map still answer
-differently (tasks.md Tier G).
+generalized through the map inverse (`heardOffsetOf`). One law for
+both verbs, by a window or by cells and whether or not a map was in
+force before the edit (`soleDefinerOrigin`, `src/engine/map_edits.cc`;
+`heard::originForHeard`, golden `origin_for_heard_cases`): **a re-trim
+that still plays the sounding sample keeps it sounding; one that
+REMOVES it goes on at its CONTENT FOLD** — content position `p` sounds
+on as heard phase `(p − a0) mod P` of the new map (`a0` its first
+start, `P` its period), as if the new loop had been repeating along the
+take. For one window that is the window's own fold; for cuts on bar
+lines it keeps the take's beat within the bar. (A 40000 take playing
+27648: the window [12000, 20000) goes on at 19648, the cuts
+[12000, 16000) + [20000, 24000) at 23648 — and at 23680 when playing
+27680 under [10000, 30000).)
 
 Lock-collapse of a multi-segment definer is a **splice copy** — kept
 cells into an exact-size buffer — and the edit inverse owns the
@@ -663,8 +671,13 @@ input).
   `period` / `mapOffset` / `seamDistance`), pinned by the
   `time_map_cases` goldens including multi-segment vectors.
 - **The verb** is `setSegments(uuid, map)`. The engine validates
-  WELL-FORMEDNESS only — ordered, disjoint, non-empty, within the inner
-  cycle, ≤ 8; the editor owns coherence (§4). `n ≤ 1` delegates to
+  WELL-FORMEDNESS only — ordered, disjoint, non-empty, within the node's
+  DOMAIN, ≤ 8; the editor owns coherence (§4). The domain is what the
+  node plays with no map of its own (composition.md §1, owner
+  2026-10-22): a clip's take; a stack's active song, else the LCM of
+  what its children play — never the raw LCM of their takes; a stack
+  with nothing looping has none (an empty group's map is a part
+  authored ahead of its first take). `n ≤ 1` delegates to
   `setLoopPoints`, so there is one single-segment path. Undoable via
   `Edit::Segments`, whose inverse captures the RAW old storage, so
   bypassed geometry survives undo. Drags stream throttled commits and
@@ -672,24 +685,36 @@ input).
   undo step.
 - **One commit for both verbs** (`AudioEngine::commitMap`,
   `src/engine/map_edits.cc`). `setLoopPoints` (which CLAMPS a window to
-  the material: a clip's to its take, the definer stack's to its inner
-  cycle) and `setSegments` (which takes a list literally and refuses a
-  malformed one) are its two entry points; everything after is shared:
+  its domain — live commits too: a clip's take, a stack's what it plays,
+  the definer stack's judged with its members whole as its edit leaves
+  them) and `setSegments` (which takes a list literally and refuses one
+  past the domain, or malformed) are its two entry points; everything
+  after is shared:
   - **The root of an island with no Q takes no map.** The root's map is
     the island's loop region — it selects from the island's own
     timeline and folds from the island zero — and an island with no Q
     has neither. A non-empty map on it is refused, live commits
     included, and so is its bypass toggle (`toggleLoopWindow`). A CLEAR
     is not refused: a delete that empties the island leaves the root's
-    map stored, and it must be removable. With content the root is a
-    stack like any other. An empty GROUP is different — a part authored
-    ahead of its first take — and keeps its pre-Q window.
+    map stored, and it must be removable. That stored map is NOT IN USE
+    until a first take sets Q: the root's `activeTimeMap()` reads none,
+    so nothing folds the clock a first take is captured against, the
+    heard index and the frame read the island's own, and the root
+    publishes `windowActive` false over the stored bounds — one
+    predicate, `StackNode::hasNoLoopRegion`, behind these readers and
+    the refusals above. The first take's settle judges it as any kept
+    geometry (composition.md §5). With content the root is a stack like
+    any other. An empty GROUP is different — a part authored ahead of
+    its first take — and keeps its pre-Q window; a window over its song
+    lands with the song at the first take (sequencer.md §7).
   - **Identity records nothing**: re-committing the stored map logs no
     step, keeps the redo branch and answers false.
   - **A window is judged as CLAMPED**: identity and coherence are
     judged on the map that would be stored. A drag past the end of a
     definer stack's take that lands on the window it already has is an
-    identity — no step, no origin moved — exactly as for a clip.
+    identity — no step, no origin moved — exactly as for a clip. A
+    window stored past the domain (an older session) stays as stored,
+    and is judged at its next edit.
   - **Coherence**, with the definer exempt (its map re-establishes Q);
     the three definer branches (cleared, with company, sole); the
     members-whole riders; the continuity rider.
@@ -699,6 +724,12 @@ input).
   a clip whose bypass is on, undone, comes back bypassed; a live drag
   that clears and re-windows is one undo step that restores the bypass
   the gesture found. A forward clear still drops a stale bypass.
+- **A map switched on again plays as stored** (owner, 2026-10-22). The
+  toggle is no edit of the region: when Q moved while the map was
+  bypassed (the definer re-trimmed under it), the map comes back with
+  its own period, and one that no longer fits Q DRIFTS — the drift
+  clause (composition.md §3), the lane badged ↯ — until its next region
+  edit, which is judged on the new grid.
 - **A live gesture is one undo step that restores what it FOUND**: the
   step a drag's live commits coalesce into keeps the first origin (and
   ancestor lift), island facts and window riders — whichever commit of
@@ -766,8 +797,11 @@ it, beside the origin:
   group no content has anchored), the Q-definer (the published
   `definerId` — its frame top IS the island zero), a top outside the
   kept set, and anything under a live take. An identity — a zero shift
-  with no top, or with the top the node already stores — records
-  nothing.
+  with no top, or with the top the node already SHOWS (its effective
+  top) — records nothing, keeps the redo branch and answers false: a
+  top never stored stays unstored, since storing the one it shows would
+  pin it against the next map edit while nothing published moves. The
+  lane's ↺ drag never sends a top.
 - **The reconcile rule** (owner, 2026-09-24) rides inside every map
   edit's applier, so it is part of that edit's undo state:
   `reconcileTopRider` after LoopPoints / Segments (setLoopPoints,
@@ -826,9 +860,14 @@ it, beside the origin:
   frozen map — bounded seam runs, dense zero-initialized `[0, C)` buffer
   (zeroed at ARM on the message thread; documented D4 deviation),
   literal silence in unvisited regions.
-- **Commit.** `duration = C`, the mapping node's full inner cycle
-  snapshotted at arm; no island fact moves (none does at any commit).
-  Compaction keeps `max(recordedLength, duration)`.
+- **Commit.** `duration = C`, the mapping node's DOMAIN snapshotted at
+  arm — what it plays with no map (`period_law::mapDomainOf`,
+  composition.md §3: a group over a sequenced member plays the member's
+  song), never less
+  than the map's period; under the mapping node's own active song, the
+  map period alone (S18). A graft commits its frame's domain the same
+  way. No island fact moves (none does at any commit). Compaction keeps
+  `max(recordedLength, duration)`.
 - **Seam-exact playback.** `StackNode` and `ClipNode` split blocks into
   runs at `seamDistance` boundaries, so playback through a map is
   sample-exact across mid-block seams.
@@ -871,7 +910,8 @@ map's excluded regions as dims (`parentMapSegs`).
 | The top and the re-time | `top_reconcile_cases` / `effective_top_cases` goldens; `tests/time_map_record_tests.cc` ("setTiming", "the top rides every map edit", "an UNSET top … until the first map edit STORES it", the Q13 re-trim and collapse, the splice); scenario S41; `tests/session_io_tests.cc`; `ui/js/tests/set_timing.test.mjs` (mock parity) |
 | Kernel + capture | `tests/time_map_record_tests.cc` (context plumbing, fold/cap/commit, I1 round trip, I9 degradation round trip, multi-segment node fold, bypassed == plain, gates) |
 | Content frame | `tests/content_frame_tests.cc` (which buffer sample is audible) |
-| Definer + splice | `tests/qtime_lock_tests.cc` |
+| Definer + splice | `tests/qtime_lock_tests.cc`; the re-trim's content fold: `origin_for_heard_cases` golden, `tests/definer_handoff_tests.cc` |
+| A map's domain | `period_law_cases` (`domain`) golden; `tests/undo_tests.cc` (clamp / refuse over what a group plays), `tests/sequencer_tests.cc` (S9 at depth, rendered; the continuity re-anchor over a song); `ui/js/tests/stack_map_domain.test.mjs` (the lanes) |
 | Frame/zero rules | scenarios S2, S32, S34, S41 (`tests/scenario_tests.cc`: no commit and no map edit moves an island fact, playing or stopped), `tests/monotonic_clock_tests.cc`, `ui/e2e_engine/loop_edits.spec.js` |
 | Undo | `tests/undo_symmetry_tests.cc` (every edit kind: edit, undo == found, redo == made, undo == found, over the whole published graph), `tests/undo_tests.cc` (the root of an empty island, the clamped identity, the top under a suspended window, a live gesture's one step) |
 | Persistence | `tests/session_io_tests.cc` |

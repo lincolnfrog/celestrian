@@ -28,9 +28,12 @@ test('through-map record: heard arm, one-period cap, dense C commit', async () =
     // Take B = 4Q → group inner cycle 4000; its commit grows the cycle
     // and moves no island fact (docs/frame.md): the zero is take A's
     // origin, 0. Stop mid-Q, then settle pads forward to the 4000
-    // boundary and commits.
+    // boundary and commits. A track beside the group plays meanwhile:
+    // with A the island's only content, B would be grafted onto it.
+    const kId = await recordTake('', 1000);
     const bId = await recordTake(groupId, 4000, { stopEarly: 100, settle: 200 });
     assert.equal(nodeById(bId).duration, 4000, 'take B committed at 4Q');
+    await callNative('deleteNode', kId);
     const zero = getState().islandZero;
     assert.equal(zero, 0, 'the zero stays at take A\'s origin');
 

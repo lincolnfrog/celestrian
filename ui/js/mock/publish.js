@@ -11,9 +11,11 @@ import { mapPeriod, effectiveTop } from '../time_map.js';
 import { sequenceProgram } from '../sequence_program.js';
 import {
     state, ROOT_ID, storedMap, activeMapOf, windowSuspendedOf, islandDefiner,
-    intrinsicOfNode, takeLength, takesOf, isCommittedClip, someNode,
+    takeLength, takesOf, isCommittedClip, someNode,
 } from './state.js';
 import { auditionMapOf } from './seq_query.js';
+import { mapDomainOfNode } from './cycles.js';
+import { songGrid } from './sequence.js';
 import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
@@ -28,6 +30,7 @@ function publishedSequence(holder) {
         bypassed: !!holder.sequenceBypassed,
         steps: seq.steps.map(s => ({ ...s, ...(s.next ? { next: s.next.map(n => ({ ...n })) } : {}) })),
         seed: (seq.seed || 0) >>> 0,
+        ...(seq.grid > 0 ? { grid: seq.grid } : {}),
         program: program.visits.slice(),
         radio: program.radio,
         gates: Object.fromEntries(Object.entries(seq.gates || {}).map(([k, v]) => [k, [...v]])),
@@ -85,7 +88,7 @@ function publishNode(node) {
         periodSource: node.periodSource || 'own',
         ...(stored.segs.length >= 2 && !audition ? { segments: stored.segs.flat() } : {}),
         loopTop: audition ? window[0]
-            : effectiveTop(stored, windowActive, intrinsicOfNode(node), node.storedTop ?? null),
+            : effectiveTop(stored, windowActive, mapDomainOfNode(node), node.storedTop ?? null),
         retime: node.retime || 0,
         effects: publishedEffects(node),
         effectiveQuantum: Q,
@@ -173,6 +176,7 @@ export function readState() {
         islandPos: state.masterPos - state.islandZero,
         islandZero: state.islandZero,
         definerId: definer ? definer.id : '',
+        songGrid: songGrid(),
         canUndo: canUndo(),
         canRedo: canRedo(),
         perf: {

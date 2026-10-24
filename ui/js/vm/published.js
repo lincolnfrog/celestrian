@@ -5,10 +5,9 @@
  * timeline_model.js re-exports from this file.
  */
 
-import { lcm } from '../math_utils.js';
 import { toSamples } from '../qtime.js';
-import { periodContribution, nodeDrifts, islandCycle, scopeCycleOf }
-    from '../period_law.js';
+import { periodContribution, nodeDrifts, islandCycle, scopeCycleOf,
+         mapDomain as lawMapDomain } from '../period_law.js';
 import { nodeWindowActive, publishedMap, publishedMapPeriod, mapPeriod,
          heardOffsetOf } from '../time_map.js';
 import { activeSequenceSamples, isAuditionWindow }
@@ -273,32 +272,12 @@ export function oneTakeDuration(stack) {
  * it). A ONE-TAKE stack's is that take's duration exactly: a definer's
  * take is no multiple of the Q its own selection sets, so folded through
  * the law its members would drift and hand the stack nothing.
- * Not StackNode::getIntrinsicDuration — that is rawInnerCycle: a lane
- * with no map on it tiles what the group plays, never its raw extent.
+ * Not StackNode::getIntrinsicDuration: a lane with no map on it tiles
+ * what the group plays, never its raw extent.
  */
 export function intrinsicPeriod(node, quantum) {
     if (node.type !== 'stack') return node.duration || 0;
     return oneTakeDuration(node) || calculateStackLCM(node.nodes, quantum);
-}
-
-/**
- * A node's RAW inner cycle in samples — the twin of
- * StackNode::getIntrinsicDuration: a clip's take; a stack's LCM of its
- * looping children's raw cycles, whatever they play (a child's window,
- * song or drift changes nothing here) and unseeded by Q; 0 with nothing
- * looping. It bounds what the engine lets the stack's own map select.
- */
-export function rawInnerCycle(node) {
-    if (node.type !== 'stack') {
-        return node.isRecording ? 0 : Math.round(node.duration || 0);
-    }
-    let composite = 0;
-    for (const child of node.nodes || []) {
-        if (child.periodSource === 'context') continue;
-        const d = rawInnerCycle(child);
-        if (d > 0) composite = composite > 0 ? lcm(composite, d) : d;
-    }
-    return composite;
 }
 
 export function intrinsicPeriodQ(node, quantum) {
@@ -306,21 +285,22 @@ export function intrinsicPeriodQ(node, quantum) {
 }
 
 /**
- * THE DOMAIN a node's map selects over, in samples: a clip's take; a
- * stack's inner cycle — the one it plays or, where that is longer, the
- * raw one the engine bounds its map by (a child's own window shortens
- * what the group plays, not what the group's map may select).
+ * THE DOMAIN a node's map selects over, in samples (composition.md §1;
+ * engine period_law::mapDomainOf, through period_law.js mapDomain): what
+ * it plays with no map of its own — a clip's take; a stack's active
+ * song, else the repeat of what its children play.
  */
 export function mapDomain(node, quantum) {
-    const inner = intrinsicPeriod(node, quantum);
-    return node.type === 'stack' ? Math.max(inner, rawInnerCycle(node)) : inner;
+    return lawMapDomain(node, publishedLaw(quantum));
 }
 
 /**
  * A node's MAP as a lane reads it, in Q — or null when there is none
  * worth showing: no map, or one window spanning its whole domain
  * (mapDomain: it restricts nothing, and brackets on it would read as a
- * misalignment at the lane's edge).
+ * misalignment at the lane's edge). A stack's window LONGER than its
+ * domain (stored before the domain bounded it) is shown: it sets the
+ * group's period.
  *
  * @returns {?Object} { segs, periodQ, multi, startQ, endQ, bypassed,
  *     active, suspended } — `segs` the stored map
@@ -334,8 +314,10 @@ export function mapOf(node, quantum) {
     const map = publishedMap(node);
     if (!map.segs.length) return null;
     const multi = map.segs.length > 1;
-    if (!multi && map.segs[0][0] <= 0 &&
-        map.segs[0][1] >= mapDomain(node, quantum)) {
+    const domain = mapDomain(node, quantum);
+    const end = map.segs[0][1];
+    if (!multi && map.segs[0][0] <= 0 && end >= domain &&
+        (node.type !== 'stack' || end <= domain)) {
         return null;
     }
     const segs = map.segs.map(([s, e]) => [s / quantum, e / quantum]);
@@ -389,9 +371,10 @@ export function displayPeriodQ(node, quantum) {
  *   origin + a0 + heardOffset(kept, T)        a0 = kept.segs[0][0]
  *
  * where `kept` is what the node plays: its authored map, else its whole
- * take (a group's: its inner cycle). `T` is the published effective top
- * (`loopTop`); a state without one, or a top the kept set does not play
- * (a preview the reconcile has not seen), reads as the region start a0.
+ * take (a group's: its domain, mapDomain — the engine's kept set,
+ * AudioNode::keepsTop). `T` is the published effective top (`loopTop`);
+ * a state without one, or a top the kept set does not play (a preview
+ * the reconcile has not seen), reads as the region start a0.
  *
  * @param {boolean} authored  mapAuthored(n, mapOf(n, quantum))
  * @returns {{kept: {segs: Array<[number, number]>}, a0: number,
@@ -399,8 +382,8 @@ export function displayPeriodQ(node, quantum) {
  *     as read, `heard` its heard offset, `periodS` the kept set's length
  */
 export function topOf(n, authored, quantum) {
-    const kept = authored ? publishedMap(n)
-                          : { segs: [[0, intrinsicPeriod(n, quantum)]] };
+    const span = n.type === 'stack' ? mapDomain(n, quantum) : intrinsicPeriod(n, quantum);
+    const kept = authored ? publishedMap(n) : { segs: [[0, span]] };
     const a0 = kept.segs.length ? kept.segs[0][0] : 0;
     const periodS = mapPeriod(kept);
     const T = n.loopTop;

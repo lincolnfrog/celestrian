@@ -7,7 +7,7 @@
 import { test, expect } from '@playwright/test';
 import {
     boot, call, root, node, seqOf, quantum, setLoop, laneOf, centreOf, undo,
-    redo, consoleDrained, recordDefinerAndTake,
+    redo, consoleDrained, recordDefinerAndTake, recordDefiner, sampleRate,
 } from './helpers.js';
 
 const STACK = 'stack-1';
@@ -162,6 +162,27 @@ test.describe('Sequencer (docs/sequencer.md)', () => {
             await expect(grid.locator('.seq-start')).toHaveCount(1);
             await expect(chip).toHaveText('seq');
         });
+    });
+
+    test('a song started before any take is written in the song grid; the first take re-lands it on its Q', async ({ page }) => {
+        // Engine twin: tests/sequencer_tests.cc, "a song authored on an
+        // island with no Q is written in the island's pre-Q grid".
+        await boot(page);
+        const g = await call(page, 'createNode', 'stack', '');
+        await call(page, 'createNode', 'clip', g);
+        const rate = await sampleRate(page);
+        const lens = async () => JSON.stringify(((await seqOf(page, g)) || { steps: [] })
+            .steps.map(s => s.len));
+        await laneOf(page, g).locator('.seq-btn').click();
+        const grid = page.locator('.lane-seq');
+        await grid.locator('.seq-start').click();
+        await expect.poll(lens).toBe(JSON.stringify([rate]));
+        expect((await seqOf(page, g)).grid).toBe(rate);
+        await expect(grid.locator('.seq-hlen').first()).toHaveText('1Q');
+        await recordDefiner(page, 30000);
+        await expect.poll(lens).toBe(JSON.stringify([30000]));
+        expect((await seqOf(page, g)).grid).toBeUndefined();
+        await expect(grid.locator('.seq-hlen').first()).toHaveText('1Q');
     });
 
     test('STEP AUDITION (§11): ⟲ loops a step; a take recorded through it is one step long and gated to it; Esc releases', async ({ page }) => {

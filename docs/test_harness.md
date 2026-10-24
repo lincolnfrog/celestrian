@@ -165,7 +165,7 @@ names its law and the two functions that must agree.
 | `src/period_law.h` | `ui/js/period_law.js` | `period_law_cases` (tree fixtures, a take being recorded included), `scope_cycle_cases` |
 | `src/heard_index.h` `continuityOriginFor`, `nearestRepresentative` | `ui/js/mock/heard.js` | `continuity_origin_cases`, `nearest_representative_cases` |
 | `src/sequence.h` `Sequence::finalize`, `readSuccessors` | `ui/js/sequence_program.js` | `sequence_program_cases` |
-| `src/qtime.h` (`posMod`, the Q arithmetic) | `ui/js/math_utils.js`, `ui/js/qtime.js` | `pos_mod_cases`, `lcm_cases`, `qtime_*_cases` |
+| `src/qtime.h` (`posMod`, `lcm`, the rounding law `toSamples` / `fromSamples`) | `ui/js/math_utils.js`, `ui/js/qtime.js` | `pos_mod_cases`, `lcm_cases`, `qtime_*_cases` |
 | `ClipNode::peakBucket` | `ui/js/mock/waveform.js` | `peak_bucket_cases` |
 
 The C++ reader FAILS on a missing or empty group (`forEachCase`,

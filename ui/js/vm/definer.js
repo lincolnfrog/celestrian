@@ -21,10 +21,12 @@ import { committedClip, subtreeHasCommitted, findNodeInTree, oneTake,
  * window not bypassed — it is drawn in the TRIM VIEW: its whole take as
  * one tile with the loop as a SELECTION over it, so dragging the handles
  * moves the selection over a still waveform while Q and the zero follow.
- * The view ends when a second take ARMS (the engine lock-collapses the
- * definer then, and refuses a re-trim under a live take), and never
- * opens on a bypassed window: that plays the whole take, so the
- * selection would not be the audible loop.
+ * The view rests while any take is armed or capturing (the engine
+ * refuses a re-trim under a live take; an arm of a second thing
+ * lock-collapses the definer, a graft into its group does not, and the
+ * view returns when the graft commits), and never opens on a bypassed
+ * window: that plays the whole take, so the selection would not be the
+ * audible loop.
  *
  * THE SELECTION is the definer's stored map (time_map.publishedMap); for
  * a definer stack without one, the window its members share

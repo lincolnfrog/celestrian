@@ -63,7 +63,7 @@ export function subdivisionSamples(quantum, denominator) {
     return toSamples(qtime(1, denominator), quantum);
 }
 
-/** Tolerance (fraction of Q) for snapping a committed duration. */
+/** Tolerance (fraction of Q) for snapping an imported take's length. */
 export const HYSTERESIS_THRESHOLD = 0.15;
 
 /** Subdivisions of Q considered when committing or stopping a short take. */
@@ -159,7 +159,7 @@ export function nextStopBoundary(recordedLength, quantum) {
 }
 
 /**
- * The hysteresis snap applied when a recording commits
+ * The hysteresis snap of an imported take's length
  * (timing::snapCommittedDuration).
  *
  * @returns {{duration: number, loopEnd: number, snapped: boolean}}

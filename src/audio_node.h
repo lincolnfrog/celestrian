@@ -486,16 +486,21 @@ class AudioNode {
   void setStoredTop(int64_t t) { loop_top_.store(t); }
   int64_t retime() const { return retime_.load(); }
   void setRetime(int64_t r) { retime_.store(r); }
-  /** Whether the stored map (or, with none, the node's inner span)
-   * plays raw position `t` — the kept set a top must lie in. */
+  /** THE DOMAIN (period_law::mapDomainOf, composition.md §3): what the
+   * node plays with no map of its own — a clip's take, a stack's song or
+   * the repeat of what its children play. Message thread (a tree walk;
+   * defined in stack_node.cc). */
+  int64_t mapDomain() const;
+  /** Whether the stored map (or, with none, the domain) plays raw
+   * position `t` — the kept set a top must lie in. */
   bool keepsTop(int64_t t) const {
-    return timing::keepsTop(storedMap(), getIntrinsicDuration(), t);
+    return timing::keepsTop(storedMap(), mapDomain(), t);
   }
   /** The published `loopTop`: the stored top when set and kept, else
    * the region start. */
   int64_t effectiveTop() const {
     return timing::effectiveTop(storedMap(), isLoopWindowActive(),
-                                getIntrinsicDuration(), loop_top_.load());
+                                mapDomain(), loop_top_.load());
   }
 
   // --- Loop window state: on the base, shared by clip and stack (I5) ---

@@ -87,6 +87,8 @@ import { topOf } from './published.js';
  *   lanes           the rows being built, in render order — the one
  *                   thing a builder writes
  *   quantum         island Q, samples (1 = none yet); qEstablished
+ *   songGrid        samples: what a song edit is written in (the state's
+ *                   published `songGrid`; the island Q without one)
  *   cycleQ, lcmQ, playheadQ   resolveFrame — beneath a one-shot group,
  *                   its shot's frame (LaneScope.shot)
  *   seat, placerId  samples: the seated zero (null when nothing seats),

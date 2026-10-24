@@ -292,21 +292,62 @@ test('a root song authored at the seated zero moves no tile (frame.md §4)', asy
         'the gated lane dims in step 2 of the frame, no phase');
 });
 
-test('the island revert un-anchors the root with its song; undo brings both back', async () => {
-    // The last content deleted clears every song: the anchor goes with
-    // the song and comes back with it.
+test('the island revert keeps the root\'s song and lets its anchor go; undo brings the anchor back', async () => {
+    // Engine twin: tests/sequencer_tests.cc, "a delete that empties the
+    // island keeps every song". The last content deleted keeps every
+    // song, as one authored before any take: the root's anchor goes, so
+    // the song lands on the next take's zero, and comes back with undo.
     const { a, b } = await seatedRootSong();
     const O = getState().origin;
+    const steps = getState().sequence.steps.map(s => s.len);
     await callNative('deleteNode', b);
     await callNative('deleteNode', a);
     let st = getState();
     assert.equal(st.quantum, 0, 'the island reverted');
+    assert.deepEqual(st.sequence.steps.map(s => s.len), steps, 'the song is kept');
     assert.equal(st.anchored, false, 'the revert un-anchors the root');
     await callNative('undo');
     await callNative('undo');
     st = getState();
-    assert.equal(st.anchored, true, 'undo restores the song and its anchor');
+    assert.equal(st.anchored, true, 'undo restores the anchor');
     assert.equal(st.origin, O, 'at its stored origin');
+});
+
+test('a song on an island with no Q is read in the Q it is written in: the ' +
+     'grid shows its steps in its grid, an edit is written in the published ' +
+     'song grid, and the first take re-lands it', async () => {
+    // Engine twin: tests/sequencer_tests.cc, "a song authored on an island
+    // with no Q is written in the island's pre-Q grid".
+    loadScenario('empty');
+    await callNative('createNode', 'clip', '');
+    const G = getState().songGrid;
+    assert.ok(G > 1, 'with no Q a song is written in one second of samples per Q');
+    await callNative('setSequence', 'mock-root', {
+        steps: [{ name: 'a', len: 2 * G }, { name: 'b', len: 4 * G }], gates: {},
+    });
+    let st = getState();
+    assert.equal(st.sequence.grid, G, 'the song knows the Q it is written in');
+    const vm = deriveViewModel(st, { seqOpen: new Set(['mock-root']) });
+    const row = vm.lanes.find(l => l.kind === 'seq');
+    assert.deepEqual(row.steps.map(s => s.lenQ), [2, 4], 'the grid shows it in its Q');
+    assert.equal(row.writeQuantum, G, 'an edit is written in the song grid');
+    assert.equal(vm.rootSeq.totalQ, 6, 'and so does the chip');
+    // A song kept in another Q (a revert) is still shown in its own.
+    const kept = { ...st, sequence: { ...st.sequence, grid: 1000,
+        steps: [{ name: 'a', len: 2000 }, { name: 'b', len: 4000 }] } };
+    const keptRow = deriveViewModel(kept, { seqOpen: new Set(['mock-root']) })
+        .lanes.find(l => l.kind === 'seq');
+    assert.deepEqual(keptRow.steps.map(s => s.lenQ), [2, 4], 'a kept song in its grid');
+    assert.equal(keptRow.writeQuantum, G, 'its edits written in the song grid');
+    // The first take's Q re-lands the song as written.
+    const take = await recordTake('', 1500, { stopEarly: 0, settle: 0 });
+    st = getState();
+    assert.equal(st.quantum, 1500, 'the first take sets Q');
+    assert.ok(take, 'the take');
+    assert.deepEqual(st.sequence.steps.map(s => s.len), [3000, 6000],
+        'the steps are Q multiples, as written');
+    assert.equal(st.sequence.grid, undefined, 'in the island\'s Q now');
+    assert.equal(st.songGrid, 1500, 'a song set now is written in Q');
 });
 
 test('the root seats first at its origin under a song; unanchored it seats at the island zero', () => {

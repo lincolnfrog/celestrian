@@ -206,9 +206,11 @@ bool AudioEngine::importAudio(const juce::String& uuid,
   // THE FIRST FORM: a first take of an empty clip, at `origin_samples`
   // snapped to the nearest Q boundary of the island grid (Q11); a pre-Q
   // island takes the clock as the origin and the file's length as Q, as
-  // a first recorded take does. Like a recorded commit it authors no
-  // map: only an unsnapped length leaves the provisional [0, L) window
-  // (loop_end 0 = none).
+  // a first recorded take does. Its length follows the hysteresis law
+  // (timing::snapCommittedDuration), and it authors no map but one: a
+  // length outside the tolerance keeps its raw duration under a
+  // provisional window up to the clean multiple before it (`loop_end`;
+  // 0 = none).
   const int64_t length = audio->getNumSamples();
   int64_t duration = length;
   int64_t loop_end = 0;

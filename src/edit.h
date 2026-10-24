@@ -38,8 +38,9 @@ struct Edit {
     Nop,     // nothing applied; never logged
     Insert,  // `node` under parentUuid at index. Undoing a Remove it may
              // carry setsIsland (the grid the delete reverted), seq_riders
-             // (the songs that went with it), uuid2 (a definer to collapse
-             // again). Inverse: Remove.
+             // (the songs as they were before the revert wrote them in the
+             // Q it left, the root's anchor with its own), uuid2 (a
+             // definer to collapse again). Inverse: Remove.
     Remove,  // detach uuid. Inverse: the Insert owning the subtree.
     Move,    // uuid to (parentUuid, index)
     Combine,  // a new stack from uuid (dragged) and uuid2 (target) at the
@@ -76,10 +77,12 @@ struct Edit {
              // of the performance. Inverse: Untake.
     Untake,  // strip the clips `takes` names. Inverse: the Take owning
              // their content. Both carry what rides a performance:
-             // setsIsland (a first take's establishment), windows,
-             // anchors, and the step-record auto-gate — uuid + seq under
-             // b1 (the stack whose sequence swaps with it). No song
-             // rides one: a take's undo keeps every song it meets.
+             // setsIsland (a first take's establishment), windows (the
+             // maps its settle re-landed or scrubbed), anchors,
+             // seq_riders (the songs a first take re-landed on its Q,
+             // AudioEngine::relandSongs), and the step-record
+             // auto-gate — uuid + seq under b1 (the stack whose sequence
+             // swaps with it).
     SelectTake,  // index = the take to make active
     DeleteTake,  // index = the take to remove. Inverse: takes[0] = its
                  // record, to reinsert.
@@ -91,6 +94,14 @@ struct Edit {
               // designation to store (empty = none), setsIsland = the
               // grid. With uuid: the node to re-open (b1: to collapse
               // again), setsTop/itop = a clip's top.
+    Hoist,  // a graft's HOIST (AudioEngine::applyHoist): clip uuid's map,
+            // top and bypass move onto its group uuid2, the group
+            // anchored at the clip's origin, a hand-off to the clip
+            // handed to the group. The forward carries nothing: it
+            // derives from the clip. Inverse (b1): windows[0] / [1] = the
+            // clip's and the group's raw map, top and bypass, window_domain
+            // = the group's domain, setsOrigin/iorg = the GROUP's own
+            // origin (its subtree stays), s1 = the designation.
   };
 
   Kind kind = Kind::Nop;
@@ -147,9 +158,9 @@ struct Edit {
   int64_t iretime = 0;
   // WINDOW RIDERS: further nodes whose map this edit replaces after its
   // own mutation — a definer stack's members going whole with its
-  // re-trim, a group take's common region lifting onto its stack, the
-  // geometry an establishment of Q scrubs. The inverse rider holds the
-  // raw map and the top it displaced.
+  // re-trim, a sole track's map hoisted onto its group, the geometry an
+  // establishment of Q re-lands with a song or scrubs (one rider per
+  // node). The inverse rider holds the raw map and the top it displaced.
   struct WindowRider {
     juce::String uuid;
     int64_t start = 0, end = 0;  // the window (end <= start = none)
@@ -157,6 +168,7 @@ struct Edit {
     timing::TimeMap tmap{};
     bool setsTop = false;  // store `top` exactly; else reconcile it
     int64_t top = 0;
+    bool bypassed = false;  // the node's bypass (read by a Hoist only)
   };
   std::vector<WindowRider> windows;
   // ANCHOR RIDERS (Q18, composition.md §5): stacks whose anchoring the
@@ -189,14 +201,15 @@ struct Edit {
   // Sequence: the whole value (null = none).
   std::unique_ptr<celestrian::Sequence> seq;
   // SEQUENCE RIDERS: songs to reinstall with the edit. Sequences track Q
-  // (AudioEngine::setIslandQuantum): a re-establishment rescales them
-  // with rounding and a revert to an empty island clears them, so the
+  // (AudioEngine::setIslandQuantum, relandSongs): a re-establishment
+  // rescales them with rounding, a revert to an empty island writes them
+  // in the Q it leaves, and the first take re-lands them on its Q, so the
   // inverse holds each song as it was.
   struct SeqRider {
     juce::String uuid;  // the owning stack
     std::unique_ptr<celestrian::Sequence> seq;
-    // The root's anchor rides its song (docs/frame.md §4): cleared with
-    // it, and back at the same stored origin.
+    // The root's anchor rides its song (docs/frame.md §4): let go by the
+    // revert to no Q, and back at the same stored origin.
     bool anchored = false;
     int64_t origin = 0;
   };

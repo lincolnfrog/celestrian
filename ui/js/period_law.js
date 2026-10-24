@@ -10,6 +10,9 @@
  *                        ? 0 : own(node)
  *   islandCycle        = lcm(Q || fallback, own(root))
  *   scopeCycle(stack)  = authored ? own : own > 0 ? lcm(Q, own) : received
+ *   mapDomain(node)    = clip: its committed take | stack: active
+ *                        sequence ▸ LCM of the children's contributions
+ *                        on no grid (what it plays with no map of its own)
  *
  * A FIRST TAKE is a clip recording with no committed take: its live
  * count is no period until it commits (the engine's clip length is 0
@@ -64,6 +67,27 @@ export function ownPeriod(node, providers, skip = null) {
     let composite = 0;
     for (const child of providers.children(node) || []) {
         const k = periodContribution(child, providers, skip);
+        if (k > 0) composite = composite > 0 ? lcm(composite, k) : k;
+    }
+    return composite;
+}
+
+/**
+ * THE DOMAIN a node's map selects over (composition.md §1; engine
+ * period_law::mapDomainOf): what the node plays with NO map of its own —
+ * a clip's committed take; a stack's active song, else the repeat of
+ * what its children play: the LCM of their own periods, one-shots
+ * excluded, judged on no grid (a drifting child repeats too). 0 when
+ * nothing in it loops.
+ */
+export function mapDomain(node, providers) {
+    if (node.type !== 'stack') return committedTake(node, providers);
+    const s = Math.round(providers.seqLen(node) || 0);
+    if (s > 0) return s;
+    const noGrid = { ...providers, quantum: 0 };
+    let composite = 0;
+    for (const child of providers.children(node) || []) {
+        const k = periodContribution(child, noGrid);
         if (k > 0) composite = composite > 0 ? lcm(composite, k) : k;
     }
     return composite;

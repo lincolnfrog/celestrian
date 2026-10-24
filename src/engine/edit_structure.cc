@@ -46,9 +46,10 @@ Edit AudioEngine::applyInsert(Edit e) {
   }
   followRackRate(*e.node, currentSampleRateOrFallback());
   parent->insertChildAt(std::move(e.node), e.index);
-  // Undo of a delete that emptied the island: the grid and the songs it
-  // cleared come back with the content. The Remove that redoes it derives
-  // the revert again, so the inverse carries no island payload.
+  // Undo of a delete that emptied the island: the grid comes back with
+  // the content, and the root's anchor with its song. The Remove that
+  // redoes it derives the revert again, so the inverse carries no island
+  // payload.
   if (e.setsIsland) setIslandQuantum(e.iq, e.izero, inv);
   reinstallSequenceRiders(e);
   return inv;
@@ -67,8 +68,8 @@ Edit AudioEngine::applyRemove(Edit e) {
   inv.node = parent->removeChild(index);  // detached, owned by the inverse
   const bool removed_content = islandCommittedClipCount() < committed_before;
   // Q IS NOT STICKY (Q13): a delete that leaves no committed content
-  // leaves nothing to define Q — it reverts, and the old (Q, zero) and
-  // the songs cleared with it ride the inverse.
+  // leaves nothing to define Q — it reverts, every song staying
+  // (setIslandQuantum), and the old (Q, zero) ride the inverse.
   if (islandCommittedClipCount() == 0 && root_node->getQuantum() != 0) {
     captureIsland(*root_node, inv);
     setIslandQuantum(0, 0, inv);

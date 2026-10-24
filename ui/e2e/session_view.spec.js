@@ -868,6 +868,12 @@ test.describe('A loop window on a lane (1Q + 3Q under one stack)', () => {
         test(`a ${kind} lane: dragging a latent bracket in creates its window; active it rests heard, bypassed its chip is the toggle`, async ({ page }) => {
             const Q = await quantum(page);
             const lane = laneOf(page, id);
+            // The scenario's stack stores a [0, 3Q) window, no map while the
+            // group plays 3Q. Once the 3Q clip plays 2Q the group plays 2Q,
+            // and a stored window longer than that folds it on 3Q, drawn
+            // (composition.md §1): the clip's own window is made under no
+            // group map.
+            if (kind === 'clip') await setLoop(page, STACK, 0, 0);
             // Whole: no window, latent brackets only — and none on the
             // 1Q lane, which has no sub-window to make.
             await expect(lane.locator('.win-bracket.latent')).toHaveCount(2);

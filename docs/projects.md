@@ -13,7 +13,8 @@ build → save-as-date) into three rules.
 
 ```text
 ~/Music/Celestrian/Projects/20260719-01/
-    session.json      the graph (QTime, device-independent)
+    session.json      the graph (QTime, device-independent; an island
+                      with no Q as held, in samples — session_io.h)
                       + "name" (display) + "created"
     audio/<uuid>.wav  one 32-bit float wav per committed take
 ```

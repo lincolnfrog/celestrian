@@ -62,7 +62,11 @@ node = {
   intrinsic : D — clip: committed length; stack: LCM of the LOOPING
               children's intrinsic durations (one-shots excluded).
   map       : the active time-map, or none. Segments are INNER
-              positions in [0, D). One implementation (time_map.h).
+              positions in the map's DOMAIN [0, W): what the node plays
+              with no map of its own — clip: D; stack: its active
+              song's length, else the LCM of its children's effective
+              periods (one-shots excluded, judged on no grid). One
+              implementation (time_map.h); W is period_law::mapDomainOf.
   periodSrc : own | context  (Q5 — loop at own period, or sound once
               per context cycle)
   sequence  : stacks only — steps + gates + cues (sequencer.md)
@@ -78,8 +82,9 @@ metadata/persistence boundary (Q12). The island holds the exchange rate.
 has no origin yet (`anchored = false`). Until the first content arrives
 its inner zero is the received cycle top (`origin := frame_top` for
 the block). No member exists to disagree, so this is not a second law;
-it is the empty case. Pre-Q authored geometry on such a stack is
-subject to the establishment scrub as before.
+it is the empty case. Pre-Q authored geometry on such a stack meets
+the establishment: a map over the stack's song lands with the song,
+and what the new grid cannot carry is scrubbed (§5).
 
 ---
 
@@ -158,7 +163,8 @@ song as the shot, provisionally, pending a design pass.)
 
 | Quantity | Definition | Who consumes it |
 |---|---|---|
-| **intrinsic** `D` | clip: committed length. stack: LCM of looping children's intrinsic. | inner-position domain of the map |
+| **intrinsic** `D` | clip: committed length. stack: LCM of looping children's intrinsic. | a clip's take; the definer stack's take (its members go whole with its map edit) |
+| **domain** `W` | what the node plays with NO map of its own: clip: `D`; stack: active sequence length ▸ LCM of the children's `P_eff` with one-shots excluded and no drift clause (a drifting child repeats too) — `period_law::mapDomainOf`, twin `ui/js/period_law.js mapDomain`, golden `period_law_cases` (`domain`) | the extent the node's map selects over (owner, 2026-10-22: a group's loop window selects from what it plays): `setLoopPoints` clamps a window to it and `setSegments` refuses a list past it, live commits too, as for a clip's take; with no map in force, the whole span the continuity re-anchor and the heard index read; what a take recorded through the node's map commits — a graft's included (time_maps.md "Recording through a map"); with no map, the kept set a top (↺) must lie in (`AudioNode::mapDomain`; the view's `topOf`); a group lane's brackets, bands and panel. A stack with nothing looping (`W = 0`) has no bound. A window stored longer by an older session stays as stored and is judged at its next edit |
 | **effective** `P_eff` | active map ▸ active sequence length ▸ clip: `D` / stack: LCM of children's `P_eff` (one-shots excluded) | the parent's LCM; masterPos wrap; heard cycle at arm; the frame-health badge |
 | **context cycle** (`context_cycle`) | THE one scope cycle (`period_law::scopeCycle`, twin `ui/js/period_law.js`, golden `scope_cycle_cases`): the stack's own period (map period ▸ sequence length ▸ `lcm(Q, looping children's contributions)`) ▸ inherited when the scope has no looping content | one-shot playback fold (§2); one-shot echo display; arm targets (`armTarget`, min Q) and stop boundaries — the former `context_loop` (deleted, audit D2-4: a free-length song restarts the arm grid at its top at every depth, I5) |
 | **heard cycle** (`heard_cycle_at_arm_`) | `lcm(Q, P_eff(root))` at arm — E-C | the take's `contextCycle` (display fold, Q14) |
@@ -167,6 +173,14 @@ Rules:
 
 - **Period law** (sequencer.md §2): an active sequence sets the stack's
   effective period to the sequence length; intrinsic is unchanged.
+- **A map selects from what the node plays** (owner, 2026-10-22): its
+  domain is `W` above, not the raw `D`. A group's own song is its
+  domain ("loop the verse" is a window over song positions, S9), a
+  group around a sequenced group selects over that song, and a group
+  whose member plays a window of its take selects over what the member
+  plays. A window authored over an active song keeps its sequence domain
+  (S16): it reads inactive while the song is bypassed and returns with
+  it.
 - **Q-coherence** (engine_lcm_guard.md): every authored period is `kQ`
   or `Q/k`, so every LCM above is finite. The sole exception is a
   definer re-trim (§5), which re-establishes Q instead of fighting it.
@@ -195,7 +209,9 @@ machinery), and its consumers are exactly:
    every plain-armed origin is ≡ the zero (mod Q), so arm targets and
    content share one grid;
 2. the root's own frame: a root song's steps and a root window fold
-   from it, as a group's fold from the group's origin;
+   from it, as a group's fold from the group's origin (a root window
+   only while the island has a Q: with none, the root's map is not in
+   use, §5);
 3. the published `islandPos` (`t − zero`), from which the view recovers
    the raw clock.
 
@@ -218,12 +234,13 @@ relies on it only for where to draw the brackets, not for what sounds.
 | Event | Effect on origins |
 |---|---|
 | First take under a stack commits | `stack.origin := take.origin` for every unanchored ancestor stack between the clip and the island root — **the root itself excluded**: content never anchors it; without a song its inner timeline is the island timeline and its zero is the zero (ruling 2026-09-09, design_language §5) (rides the take's undo entry; Untake un-anchors) |
-| A song is authored on the root (2026-09-17, frame.md §4) | `root.origin := the zero the view had seated` (snapped to the Q grid; the island zero when none is passed), anchored — Q18 at depth 0, so the song's top is where the picture already started. A root already anchored keeps its origin; clearing the song un-anchors, and so does the DELETE that empties the island — the one island revert that clears every song (its undo brings them back). Rides the Sequence edit's inverse. **A performance moves no song:** undoing the island's first take (or an import that established Q) reverts Q and the zero and keeps every song, and the root's anchor, exactly as the take found them. |
+| A song is authored on the root (2026-09-17, frame.md §4) | `root.origin := the zero the view had seated` (snapped to the Q grid; the island zero when none is passed), anchored — Q18 at depth 0, so the song's top is where the picture already started. A root already anchored keeps its origin; clearing the song un-anchors, and so does the DELETE that empties the island. Rides the Sequence edit's inverse. **Both reverts to no Q keep every song** (owner, 2026-10-22): the delete that empties the island keeps every song, and the root's stored map, as songs authored before any take — their lengths stand, written in the Q the island leaves (`Sequence::grid`), and the root lets go of its anchor (its undo brings it back), so the song's top lands on the zero the next take sets; an island with no Q saves what it holds as held, in samples — its songs with their grid, its positions (session_io.h). **The root's map is not in use while the island has no Q**: it is the island's loop region, and a map over an empty island has nothing to select. A map the delete keeps is stored and published as stored, and plays nothing — the island's clock, its frame, its cycle and the next first take's origin and zero are an island's that never had it — until the first take sets Q, whose settle judges it as any kept geometry: kept and in use again when the new Q fits it (re-landed first when it was drawn over the root's song, below), scrubbed when not; that take's undo gives it back as kept. One predicate, `StackNode::hasNoLoopRegion` (the island root while Q is 0), stands behind every reader of the root's map — the clock fold, the heard index, the published facts, the frame — and behind the verbs that refuse to set or bypass one there. **Songs follow Q:** a song on an island with no Q knows the Q it is written in — a song set there is written in the pre-Q grid, one second per Q (`AudioEngine::songGrid`) — and the first take (or an import that establishes Q) re-lands it on its Q, every length and fade × newQ / grid (`relandSongs`, sequencer.md "Sequences track Q"); a map drawn over the song (its window domain the song's, S16) is written in the song's units and lands with it, bounds and top where the song puts them. Its undo, which reverts Q and the zero, gives every song and every such map back exactly as the take found them, the root's anchor with them. |
 | Combine (post-hoc group) | `new.origin := min(member origins)`, anchored |
 | Committed content inserted into an unanchored stack (Insert, Move, undo) | `stack.origin := child.origin` |
-| Definer re-trim (Q13, clip or stack) | while the definer holds ALL the island's content — phase-preserving: `p0 = inner-now`, `pT = fold(p0)`, `O' = t0 − pT`; `shiftOrigins(node, O' − O)`. A re-trim that still plays the sounding sample keeps it sounding, by a window or by cells, over the whole take or over a map (which fold applies when the re-trim REMOVES the sounding sample is open for cells — tasks.md Tier G). Beside other tracks (a handed-Q definer, Q22) — nothing moves: `O' = O` (they play against it; nothing re-times unless the user does it, loop_selection.md §9). Then `zero := O' + start`; `Q := len`. **One implementation** for clips and stacks, one commit for both map verbs (`commitMap`, `src/engine/map_edits.cc`); a window is judged as CLAMPED to the take, so a drag past the end that lands on the stored window is an identity for a stack as for a clip. |
+| Definer re-trim (Q13, clip or stack) | while the definer holds ALL the island's content — phase-preserving: `p0 = inner-now`, `pT = fold(p0)`, `O' = t0 − pT`; `shiftOrigins(node, O' − O)`. One law for a window and for cells, over the whole take or over a map: a re-trim that still plays the sounding sample keeps it sounding; one that REMOVES it goes on at the CONTENT FOLD, `pT = mapOffset((p0 − a0) mod P)` (`a0` the new map's first start, `P` its period — for one window `pT = s + ((p0 − s) mod len)`), so the take keeps its beat (`heard::originForHeard`; time_maps.md §5). Beside other tracks (a handed-Q definer, Q22) — nothing moves: `O' = O` (they play against it; nothing re-times unless the user does it, loop_selection.md §9). Then `zero := O' + start`; `Q := len`. **One implementation** for clips and stacks, one commit for both map verbs (`commitMap`, `src/engine/map_edits.cc`); a window is judged as CLAMPED to its domain — the definer's take, its members going whole with the edit — so a drag past the end that lands on the stored window is an identity for a stack as for a clip. |
 | Q handed to a track (Q22, `setDefiner`) | no origin moves (a lock-collapsed target uncollapses first — audio-neutral); `Q := own period`, `zero := O + a0`; the designation is stored on the root and cleared by the next take that records new content |
-| Lock-collapse at the second arm (clip or stack definer) | leaves under the node: `base += s`, `D := len`; `shiftOrigins(node, s)`; the ancestors anchored ON the node (its subtree holds all of their committed content) follow, an ancestor that holds other content stays; node window consumed. Audio-neutral (§2). Re-open reverses it — unless a region was authored on the node or its leaves since the lock, which stands. A clip's CUT map collapses by a SPLICE: the kept cells become the take (every take of the slot, and a MIDI take's notes, are cut alike), `origin += a0`, and NO window is left — whole is no window; the un-splice restores takes, map and comp. **A bypassed map is not in use**: the arm collapses nothing and splices nothing, and a bypassed map is not geometry when the definer is judged. The collapse is one of the arm's own edits: applied to judge the arm, put back if the arm is refused, logged only when it proceeds (recording.md). |
+| Lock-collapse at an arm that records a SECOND thing (clip or stack definer) | leaves under the node: `base += s`, `D := len`; `shiftOrigins(node, s)`; the ancestors anchored ON the node (its subtree holds all of their committed content) follow, an ancestor that holds other content stays; node window consumed. Audio-neutral (§2). Re-open reverses it — unless a region was authored on the node or its leaves since the lock, which stands. A clip's CUT map collapses by a SPLICE: the kept cells become the take (every take of the slot, and a MIDI take's notes, are cut alike), `origin += a0`, and NO window is left — whole is no window; the un-splice restores takes, map and comp. **A bypassed map is not in use**: the arm collapses nothing and splices nothing, and a bypassed map is not geometry when the definer is judged. The collapse is one of the arm's own edits: applied to judge the arm, put back if the arm is refused, logged only when it proceeds (recording.md). A GRAFT records no second thing, and collapses nothing (next row). |
+| A graft: new tracks recorded INTO the definer's group (design_language.md Q13 for groups; `engine_internal::graftOf`) | the definer holds all the island's content and every target is an empty direct track of its group G (the definer itself, or a sole defining track's group below the root) — G with no active song, no one-shot in it, nothing above it remapping time. No lock, no origin moves, a hand-off stands. Each new track commits ONE PASS of G's map — or of its whole loop — in G's frame: `origin := O_G`, `D := D_G`, content index = G's inner position, silent wherever the pass did not play; so it is one take with G's tracks, and G's window goes on re-trimming Q over every member. **The hoist** (a sole defining track's group): at the graft's settle the track's map, top and bypass move onto G and G anchors at the track's origin — audio-neutral, as the track plays the same map from the same origin and a transparent group's origin sounds nothing; the track goes whole; a hand-off to it passes to G. `Edit::Kind::Hoist`, riding the take's log entry: one undo takes both back, and a cancelled graft hoists nothing. |
 | Map edit while playing (the continuity rider) | `shiftOrigins(node, O' − O)` with `O'` = `originForHeard` reduced to the representative nearest `O` modulo the node's fold (`heard::continuityOriginFor`, time_maps.md §5 — a slide never re-anchors); the island zero stays (the view re-seats the frame, frame.md) |
 | Seek | `shiftOrigins(root, delta)`, `zero += delta`, history absolutes shifted |
 | Cycle growth at commit | nothing moves — the view seats the new take in the cycle it started in (frame.md) |
@@ -255,8 +272,9 @@ together or neither.
   period, output)` and nothing else. (`epochViewStep` violated this by
   reading windowed stacks' inner cycles; it is deleted.)
 - **I16 — Musical facts track Q.** Sequences rescale on a Q
-  re-establishment; geometry the new grid cannot carry is scrubbed at
-  establishment.
+  re-establishment; at the establishment a song written in a grid of
+  its own lands on Q with every map drawn over it, and geometry the new
+  grid cannot carry is scrubbed.
 
 ---
 

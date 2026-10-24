@@ -28,13 +28,15 @@
  *       the ordinal of a reachable step
  *   ci  a CHILD row — `data-child`
  *
- * UNITS: the lane is in Q, the bridge payload in samples; `row._quantum`
- * (samples per Q) converts, in payloadOf and the view model's
+ * UNITS: the lane is in Q — the Q its song is written in, `lane.quantum`
+ * samples (its grid while the island has no Q) — and the bridge payload
+ * in samples, written in the engine's song grid: `row._quantum` (the
+ * lane's `writeQuantum`) converts, in payloadOf and the view model's
  * seqRowFacts only.
  *
  * THE ROW'S STATE (expandos; patchSeqGrid writes the first four):
  *   _lane        the lane last patched — handlers read it at event time
- *   _quantum     samples per Q
+ *   _quantum     samples per Q a payload is written in
  *   _sampleRate  Hz
  *   _seqSig      the signature the DOM was built from; null = rebuild
  *   _paint       the gate value a pad drag paints; null/undefined = none
@@ -138,7 +140,7 @@ function commit(row, mutate) {
     const p = payloadOf(lane, row._quantum, mutate);
     ctx.cb.onSetSequence(lane.ownerId, p);
     const { gates, ...facts } = seqRowFacts(p, lane.children, row._quantum);
-    Object.assign(lane, facts);
+    Object.assign(lane, facts, { quantum: row._quantum });
     lane.children.forEach((c, ci) => { c.gates = gates[ci]; });
 }
 
@@ -146,7 +148,7 @@ function commit(row, mutate) {
  * playing column. */
 export function patchSeqGrid(row, lane, vm) {
     row._lane = lane;
-    row._quantum = vm.quantum;
+    row._quantum = lane.writeQuantum || vm.quantum;
     row._sampleRate = vm.sampleRate;
     row.classList.toggle('bypassed', !!lane.bypassed);
     row.classList.toggle('locked', !lane.editable);
@@ -165,8 +167,9 @@ export function patchSeqGrid(row, lane, vm) {
         rebuild(row, lane);
     }
 
+    // The playhead in the Q the song is read in.
     const playing = vm.isPlaying && !lane.bypassed
-        ? playingColumn(lane, vm.playheadQ) : -1;
+        ? playingColumn(lane, vm.playheadQ * vm.quantum / (lane.quantum || vm.quantum)) : -1;
     row.querySelector('.seq-body')
         .querySelectorAll(playing < 0 ? '[data-col].playing' : '[data-col]')
         .forEach(cell => cell.classList.toggle('playing',

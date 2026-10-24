@@ -26,8 +26,6 @@
 using celestrian::test_utils::rootProp;
 using celestrian::test_utils::childDuration;
 using celestrian::test_utils::childId;
-using celestrian::test_utils::childIsRecording;
-using celestrian::test_utils::childVar;
 using celestrian::test_utils::driveEngine;
 using celestrian::test_utils::firstNodeId;
 
@@ -85,9 +83,10 @@ class UiContractTests : public juce::UnitTest {
     }
 
     // --- Take 2: arm mid-loop, record past TWO boundaries, stop just
-    //     past a boundary ---
-    engine.createNode("clip", stackId);
-    auto clipB = childId(engine, 1);
+    //     past a boundary. A track beside the group: one inside it would
+    //     be grafted onto take 1 (one pass of its loop). ---
+    juce::String clipB;
+    engine.createNode("clip", "", &clipB);
     engine.startRecordingInNode(clipB);
     poll("armed-2");
 
@@ -102,7 +101,7 @@ class UiContractTests : public juce::UnitTest {
       double mp = masterPosD(engine);
       expect(mp >= lastView, "recording masterPos is monotone (never wraps)");
       lastView = mp;
-      int64_t dur = childDuration(engine, 1);
+      int64_t dur = takeDuration(engine, clipB);
       expect(dur >= lastDur, "live duration is monotone");
       lastDur = dur;
     }
@@ -114,11 +113,12 @@ class UiContractTests : public juce::UnitTest {
     // awaits the NEXT boundary (nextStopBoundary), continuing to record
     // until it lands. The UI must treat isAwaitingStop as "finishing to
     // a known boundary".
-    expect(childAwaitingStop(engine, 1),
+    expect(celestrian::test_utils::deepBool(engine, clipB, "isAwaitingStop"),
            "a mid-Q stop request enters awaiting-stop");
 
     int guard = 0;
-    while (childIsRecording(engine, 1) && guard++ < 40) {
+    while (celestrian::test_utils::deepBool(engine, clipB, "isRecording") &&
+           guard++ < 40) {
       driveEngine(engine, BLOCK);
       poll("awaiting-stop");
     }
@@ -130,7 +130,7 @@ class UiContractTests : public juce::UnitTest {
     }
 
     // Committed at the NEXT boundary above the stop request: 3Q
-    expectEquals(childDuration(engine, 1), (int64_t)(3 * Q),
+    expectEquals(takeDuration(engine, clipB), (int64_t)(3 * Q),
                  "stop pads forward to the next boundary (no snap-down)");
     // No commit moves the island zero (docs/frame.md): the JS replay
     // seats the new take from the lanes.
@@ -164,10 +164,8 @@ class UiContractTests : public juce::UnitTest {
         "masterPos");
   }
 
-  bool childAwaitingStop(AudioEngine& engine, int index) {
-    return (bool)childVar(engine, index)
-        .getDynamicObject()
-        ->getProperty("isAwaitingStop");
+  int64_t takeDuration(AudioEngine& engine, const juce::String& id) {
+    return (int64_t)celestrian::test_utils::deepProp(engine, id, "duration");
   }
 };
 

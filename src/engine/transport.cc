@@ -158,6 +158,8 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // island has none.
   auto* d = celestrian::engine_internal::definer(*root_node);
   state.setProperty("definerId", d != nullptr ? d->getUuid() : juce::String());
+  // THE SONG GRID: what a setSequence payload is written in (songGrid).
+  state.setProperty("songGrid", (double)songGrid());
   // Master monitor: the output's peak envelope per channel (linear
   // 0..1), written by the callback.
   state.setProperty("masterVuL", (double)master_vu_l_.load());

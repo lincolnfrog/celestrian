@@ -206,6 +206,12 @@ class PeriodLawTests : public juce::UnitTest {
           expectEquals((juce::int64)node->getEffectivePeriod(),
                        (juce::int64)want_own,
                        name + ": getEffectivePeriod(" + id + ") is own");
+          // THE DOMAIN its map selects over, where the fixture names it.
+          if (kv.value.hasProperty("domain")) {
+            expectEquals((juce::int64)period_law::mapDomainOf(*node),
+                         (juce::int64)asInt64(kv.value, "domain"),
+                         name + ": mapDomainOf(" + id + ")");
+          }
           // THE DRIFT PREDICATE agrees on both providers: a node drifts
           // iff it looped (not a one-shot, not skipped) yet contributes
           // nothing while playing a period.

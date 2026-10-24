@@ -191,14 +191,18 @@ the stack remain for node-level hosts that render long blocks directly.
 **The arm displaces, never reallocates**: `prepareRecording` /
 `prepareRetake` return what they displaced and the engine retires it.
 
-**Known residual** (tasks.md Tier G): **the cancel of an ARMED take is
-check-then-store on both threads.** `ClipNode::stopRecording` on an
-Armed clip stores `Idle` and counts the cancel while the audio thread,
-having read `Armed`, may store `Capturing` — an uncounted live take.
-Window: the one block in which an arm's target is reached. The cure is
-a compare-exchange on both sides (the cancel `Armed → Idle`, on failure
-a stop request; the capture `Armed → Capturing`, on failure nothing).
-A race: no deterministic test shows it.
+**The two ways out of Armed are one compare-exchange each.** The
+message thread's cancel (`ClipNode::stopRecording`) and the audio
+thread's capture start (`ClipNode::claimCapture`, in the block that
+reaches the arm's target) race; each exchanges `Armed` for its own state
+BEFORE any other store, so exactly one wins. A cancel that wins stores
+`Idle`, clears the arm and counts the cancel once; the capture start
+then finds no `Armed`, begins nothing and stores nothing (no capture
+field, no origin, no island zero). A cancel that loses found the take
+capturing: its stop is a REQUEST, taken up at the next block top like
+any capturing take's. The single-threaded contract is pinned
+(`tests/clip_node_tests.cc`, "the cancel and the capture start are one
+exchange each"); the interleaving itself has no deterministic test.
 
 Not residuals, checked: `getWaveform` reads content only while a clip is Idle (the state
 machine's commit store is the publication point); traversal is

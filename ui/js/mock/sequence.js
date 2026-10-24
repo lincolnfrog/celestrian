@@ -1,16 +1,70 @@
 /**
  * mock/sequence.js — the sequencer's verbs (docs/sequencer.md): engine
- * twins AudioEngine::setSequence / toggleSequence / auditionStep, and
- * the island-quantum write that keeps every song on the grid
- * (setIslandQuantum). A holder is a stack — the root included — storing
- * `sequence` ({ steps, gates, seed }), `sequenceBypassed` and
- * `auditionStep` (seq_query.js reads them).
+ * twins AudioEngine::setSequence / toggleSequence / auditionStep, the
+ * island-quantum write that keeps every song on the grid and every song
+ * through an island reverting to no Q (setIslandQuantum), and the first
+ * take's re-land (relandSongs). A holder is a stack — the root included —
+ * storing `sequence` ({ steps, gates, seed, grid? }), `sequenceBypassed`
+ * and `auditionStep` (seq_query.js reads them). `grid`, while the island
+ * has no Q: the samples per Q the lengths are written in (engine
+ * Sequence::grid).
  */
 
-import { state, nodeOrRoot, eachNode } from './state.js';
+import { state, nodeOrRoot, eachNode, storedMap, setStoredMap } from './state.js';
 import { posMod } from '../math_utils.js';
 import { programOf, sequenceProgram } from '../sequence_program.js';
-import { activeSeqLen } from './seq_query.js';
+import { activeSeqLen, seqBounds } from './seq_query.js';
+import { getSampleRate } from './rate.js';
+
+/** Engine AudioEngine::songGrid: what a song set now is written in — the
+ * island's Q, or with none one second of samples. */
+export function songGrid() {
+    return state.islandQ > 0 ? state.islandQ : Math.round(getSampleRate());
+}
+
+/** Engine Sequence::rescaled: one length from `from` samples per Q to `to`. */
+const scale = (v, to, from) => Math.round(v * to / from);
+
+/** Engine Sequence::rescaleLengths: every length and fade from `from`
+ * samples per Q to `to`, each rounded on its own. */
+function rescaled(seq, to, from) {
+    return {
+        ...seq,
+        steps: seq.steps.map(st => ({
+            ...st,
+            len: scale(st.len, to, from),
+            ...(st.fadeIn > 0 ? { fadeIn: scale(st.fadeIn, to, from) } : {}),
+            ...(st.fadeOut > 0 ? { fadeOut: scale(st.fadeOut, to, from) } : {}),
+        })),
+    };
+}
+
+/** Engine Sequence::rescalePosition: where position `p` of `seq`'s
+ * timeline lands once its lengths go from `from` to `to` — in the same
+ * visit, its offset into it rescaled; past the end, its distance from
+ * the landed end rescaled. */
+function rescaledPosition(seq, p, to, from) {
+    const b = seqBounds(seq);
+    let landed = 0;
+    for (let k = 0; k + 1 < b.length; k++) {
+        const len = scale(b[k + 1] - b[k], to, from);
+        if (p < b[k + 1]) return landed + Math.min(scale(p - b[k], to, from), len);
+        landed += len;
+    }
+    return landed + scale(p - b[b.length - 1], to, from);
+}
+
+/** Engine relandSongMap: a map over the song (window domain 'sequence')
+ * lands where the song lands, the stored top it keeps with it; a segment
+ * the rounding empties leaves no map. */
+function relandSongMap(holder, seq, q) {
+    const segs = storedMap(holder).segs;
+    if (!segs.length || holder.windowDomain !== 'sequence') return;
+    const land = p => rescaledPosition(seq, p, q, seq.grid);
+    const landed = segs.map(([s, e]) => [land(s), land(e)]);
+    setStoredMap(holder, landed.every(([s, e]) => e > s) ? landed : []);
+    if (holder.storedTop != null) holder.storedTop = land(holder.storedTop);
+}
 
 const MAX_STEPS = 64;
 
@@ -85,7 +139,9 @@ export function setSequence(id, payload, zero) {
     // A change of shape ends the audition.
     const before = holder.sequence ? holder.sequence.steps.length : 0;
     if (before !== steps.length) holder.auditionStep = -1;
-    holder.sequence = { steps, gates, seed };
+    // The payload is written in the song grid: with no Q the song keeps
+    // it, so the first take re-lands it.
+    holder.sequence = { steps, gates, seed, ...(state.islandQ > 0 ? {} : { grid: songGrid() }) };
     if (holder === state.root) anchorRoot(zero);
 }
 
@@ -111,29 +167,40 @@ export function toggleSequence(id) {
 }
 
 /** Engine setIslandQuantum: write (Q, zero); a re-established Q rescales
- * every song's lengths and fades, an island reverting to no Q clears
- * them. */
+ * every song's lengths and fades. An island reverting to no Q keeps
+ * every song, as one authored before any take — its lengths stand,
+ * written in the Q the island leaves (`grid`), and the root lets go of
+ * its anchor, so the song's top lands on the zero the next take sets. */
 export function setIslandQuantum(q, zero) {
     const oldQ = state.islandQ;
     state.islandQ = q;
     state.islandZero = zero;
     if (q === oldQ) return;
-    const scale = v => Math.round(v * q / oldQ);
+    if (!(q > 0)) {
+        state.root.anchored = false;
+        state.root.origin = 0;
+        eachNode(holder => {
+            if (holder.type !== 'stack' || !holder.sequence) return;
+            if (holder.sequence.grid > 0 || !(oldQ > 0)) return;
+            holder.sequence = { ...holder.sequence, grid: oldQ };
+        });
+        return;
+    }
     eachNode(holder => {
         if (holder.type !== 'stack' || !holder.sequence) return;
-        if (!(q > 0)) {
-            clearSong(holder);
-            return;
-        }
         if (!(oldQ > 0)) return;
-        holder.sequence = {
-            ...holder.sequence,
-            steps: holder.sequence.steps.map(st => ({
-                ...st,
-                len: scale(st.len),
-                ...(st.fadeIn > 0 ? { fadeIn: scale(st.fadeIn) } : {}),
-                ...(st.fadeOut > 0 ? { fadeOut: scale(st.fadeOut) } : {}),
-            })),
-        };
+        holder.sequence = rescaled(holder.sequence, q, oldQ);
+    });
+}
+
+/** Engine AudioEngine::relandSongs: the first take's Q re-lands every
+ * song written in a grid of its own, a map over the song with it (the
+ * undo is the take's snapshot). */
+export function relandSongs(q) {
+    eachNode(holder => {
+        if (holder.type !== 'stack' || !holder.sequence || !(holder.sequence.grid > 0)) return;
+        relandSongMap(holder, holder.sequence, q);
+        const { grid, ...song } = rescaled(holder.sequence, q, holder.sequence.grid);
+        holder.sequence = song;
     });
 }

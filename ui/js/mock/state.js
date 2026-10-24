@@ -226,13 +226,18 @@ export function windowSuspendedOf(n) {
         !(activeSeqLen(n) > 0) && !n.loopBypassed && mapActive(storedMap(n));
 }
 
+/** Engine StackNode::hasNoLoopRegion: the root of an island with no Q —
+ * its map is the island's loop region, and there is none. */
+export const hasNoLoopRegion = n => n === state.root && !(state.islandQ > 0);
+
 /** The map the node PLAYS, or null (engine activeTimeMap): a stack's
- * step audition first, else the stored map unless bypassed or suspended. */
+ * step audition first, else the stored map unless bypassed, suspended,
+ * or the root's with no loop region. */
 export function activeMapOf(n) {
     if (n.type === 'stack') {
         const audition = auditionMapOf(n);
         if (audition) return audition;
-        if (windowSuspendedOf(n)) return null;
+        if (windowSuspendedOf(n) || hasNoLoopRegion(n)) return null;
     }
     if (n.loopBypassed) return null;
     const m = storedMap(n);

@@ -38,7 +38,9 @@ class GraphReclaimer {
  */
 class StackNode : public AudioNode {
  public:
-  StackNode(juce::String name);
+  /** `island_root`: this stack is the island root — the one that holds
+   * the island facts (AudioEngine's root). */
+  explicit StackNode(juce::String name, bool island_root = false);
   ~StackNode() override;
 
   // Both phases run through forEachSeamRun: one read of this stack's
@@ -197,6 +199,16 @@ class StackNode : public AudioNode {
     return 0;
   }
 
+  /** THE ROOT'S MAP IS THE ISLAND'S LOOP REGION (composition.md §5): it
+   * selects from the island's timeline and folds from the island zero,
+   * and an island with no Q has neither. True on the island root while Q
+   * is 0: its authored map is not in use — one a delete left stored plays
+   * nothing until a first take sets Q, whose settle judges it as any kept
+   * geometry — and none may be set or bypassed. Either thread. */
+  bool hasNoLoopRegion() const {
+    return island_root_ && quantum_samples_.load() <= 0;
+  }
+
   // --- THE SEQUENCE (sequencer.md): an immutable Sequence behind one
   // atomic pointer (the one-pointer discipline, AudioNode::fxChain).
   // The bypass flag is the jam toggle: bypassed = everything sounds,
@@ -288,11 +300,12 @@ class StackNode : public AudioNode {
   }
   /** activeTimeMap() over `seq` — the ACTIVE sequence as the caller
    * read it: the audition's derived map, else the authored one unless
-   * it is suspended. */
+   * it is suspended or the island has no loop region (hasNoLoopRegion). */
   timing::TimeMap activeTimeMapOver(const Sequence* seq) const {
     if (const timing::TimeMap a = auditionMapOver(seq); a.active()) return a;
     if (windowDomain() == WindowDomain::Sequence && seq == nullptr)
       return timing::TimeMap::none();
+    if (hasNoLoopRegion()) return timing::TimeMap::none();
     return AudioNode::activeTimeMap();
   }
 
@@ -391,6 +404,9 @@ class StackNode : public AudioNode {
   std::atomic<bool> sequence_bypassed_{false};
   std::atomic<int> audition_step_{-1};  // −1 = none
   std::atomic<int> window_domain_{0};   // a WindowDomain
+  // Set at construction, before any snapshot names the node, and never
+  // changed: both threads read it plain.
+  const bool island_root_;
 
   // Take lifecycle: the count of armed/capturing takes in this island,
   // and the heard cycle snapshotted when the first of them armed

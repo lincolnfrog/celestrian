@@ -128,17 +128,20 @@ export const BRIDGE_METHODS = [
     // gesture's undo step. Omitted, the commit is a new step.
     { name: 'setLoopPoints', params: ['uuid', 'startSamples', 'endSamples', 'live?'], returns: 'bool — the window changed' },
     { name: 'setSegments', params: ['uuid', 'flatSegments', 'live?'], returns: 'bool — the map changed' },
-    // The re-time (docs/loop_selection.md §9): moves a clip's origin by
-    // `shiftSamples` and adds the same to its `retime`; a `topSamples`
-    // ≥ 0 also stores the loop's top, and must lie in the clip's kept
-    // set or the whole call is refused. One undoable step.
+    // The re-time (docs/loop_selection.md §9): moves a clip's or a
+    // group's origin by `shiftSamples` and adds the same to its
+    // `retime`; a `topSamples` ≥ 0 also stores the loop's top, and must
+    // lie in the node's kept set — its map, else what it plays — or the
+    // whole call is refused. One undoable step.
     { name: 'setTiming', params: ['uuid', 'shiftSamples', 'topSamples?', 'live?'], returns: 'bool — the timing changed' },
     { name: 'warpPointer', params: ['x', 'y', 'viewportW', 'viewportH'], returns: 'bool — the OS cursor moved' },
     // A window's activation is data: active or bypassed.
     { name: 'toggleLoopWindow', params: ['uuid'], returns: 'bool — the bypass flipped' },
 
     // The sequencer (docs/sequencer.md). A sequence is { steps: [{name,
-    // len}], gates: {uuid: [0/1 per step]} }, lengths in samples; null
+    // len}], gates: {uuid: [0/1 per step]} }, lengths in samples written
+    // in the published `songGrid` (on an island with no Q the song keeps
+    // that grid, its `grid`, and the first take re-lands it); null
     // clears. `zero` (absolute samples) anchors a song on the ROOT at
     // the frame zero the view seated (docs/frame.md §4). The bypass is
     // a fact of the song: there is none to toggle without one.
