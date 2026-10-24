@@ -269,7 +269,14 @@ export function createProjectMenu({ io, createAndSelect, soleSelectedId }) {
             wirePopover({
                 button,
                 isOpen: () => menu.classList.contains('open'),
-                open: () => { build(menu); menu.classList.add('open'); },
+                open: () => {
+                    build(menu);
+                    menu.classList.add('open');
+                    // Fit the drop to the window below its top edge.
+                    const top = menu.getBoundingClientRect().top;
+                    menu.style.setProperty('--pm-max-height',
+                        `${Math.max(120, window.innerHeight - top - 12)}px`);
+                },
                 close: () => menu.classList.remove('open'),
                 holds: target => menu.contains(target),
             });

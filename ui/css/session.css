@@ -2382,6 +2382,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     right: 16px;
     z-index: 50;
     min-width: 240px;
+    /* Never taller than the window below it: the recents sit last, so a
+       clipped menu would hide them (project_menu.js fits it on open). */
+    max-height: var(--pm-max-height, calc(100vh - 80px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 10px;
