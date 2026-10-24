@@ -16,7 +16,7 @@ import { lastNodesById, lastRootId, lastFrame, lastVm, anyTakeLive,
          hasCommitted } from './session_facts.js';
 
 const PROJECT_POLL_MS = 2000;  // birth and rename follow the mirror
-const RECENTS_CAP = 6;         // recent projects shown in the menu
+const RECENTS_CAP = 10;       // recent projects shown in the menu
 
 /** The status line for an import's answer (docs/import.md). Both
  * import verbs answer false for a cancel and for a refusal; a lost call
