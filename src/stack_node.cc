@@ -69,6 +69,9 @@ juce::var StackNode::getMetadata() const {
                    windowDomain() == WindowDomain::Sequence ? "sequence"
                                                              : "intrinsic");
   obj->setProperty("windowSuspended", windowSuspended());
+  // Mic alignment bypass (docs/mic_align.md §7): the members' stored
+  // aligns are not in force while true.
+  obj->setProperty("alignBypass", (bool)align_bypassed_.load());
   // The sequence, published RAW like segments: bypassed geometry
   // survives in the UI (I9). Step lengths in samples; gates as uuid →
   // one 0/1 per step (absent uuid = on everywhere); `next` per step
@@ -346,6 +349,9 @@ ProcessContext StackNode::childContext(const ProcessContext& context,
     child_context.content_silent = true;
     child_context.resting = true;
   }
+  // Mic alignment bypassed here or above: the members read unaligned
+  // (docs/mic_align.md §2.2).
+  if (align_bypassed_.load()) child_context.align_bypassed = true;
   if (map.active()) {
     const int64_t a0 = map.mapOffset(0);
     // The map facts through-map arm math runs against

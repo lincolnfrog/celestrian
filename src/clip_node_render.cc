@@ -46,6 +46,59 @@ void forEachCompRun(int64_t t, int n, int64_t origin,
       });
 }
 
+/** THE ALIGNED READ (docs/mic_align.md §2.2): forEachCompRun with every
+ * run cut again where the READ position `inner + align` wraps the slot's
+ * duration `D` — a loop reads its content circularly — or leaves [0, D)
+ * — a one-shot reads silence past its edges. `body(i, run, at, read)`:
+ * `read` is the content position the run's first sample reads, −1 for a
+ * run that reads silence (a rest, or a one-shot's edge). With align 0
+ * the read is `at.inner` and nothing is cut. Bounded and
+ * allocation-free. */
+template <typename Body>
+void forEachReadRun(int64_t t, int n, int64_t origin,
+                    const timing::TimeMap& map, int64_t fold,
+                    int64_t cell_len, int64_t cell_off, int64_t align,
+                    int64_t D, bool one_shot, Body&& body) {
+  forEachCompRun(
+      t, n, origin, map, fold, cell_len, cell_off,
+      [&](int i, int run, const timing::InnerAt& at) {
+        if (at.rest) {
+          body(i, run, at, (int64_t)-1);
+          return;
+        }
+        if (align == 0 || D <= 0) {
+          body(i, run, at, at.inner);
+          return;
+        }
+        timing::InnerAt cur = at;
+        while (run > 0) {
+          const int64_t r = cur.inner + align;
+          int64_t read;
+          int step;
+          if (one_shot) {
+            if (r < 0) {
+              read = -1;
+              step = (int)std::min<int64_t>(run, -r);
+            } else if (r >= D) {
+              read = -1;
+              step = run;
+            } else {
+              read = r;
+              step = (int)std::min<int64_t>(run, D - r);
+            }
+          } else {
+            read = timing::posMod(r, D);
+            step = (int)std::min<int64_t>(run, D - read);
+          }
+          body(i, step, cur, read);
+          i += step;
+          run -= step;
+          cur.inner += step;
+          cur.h += step;
+        }
+      });
+}
+
 bool gateShut(float g0, float g1) { return g0 <= 0.0f && g1 <= 0.0f; }
 bool gateOpen(float g0, float g1) { return g0 >= 1.0f && g1 >= 1.0f; }
 }  // namespace
@@ -141,29 +194,44 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
           seam_fades_enabled.load(std::memory_order_relaxed)
               ? seamFadeSamples(context.sample_rate)
               : 0;
+      // MIC ALIGNMENT (docs/mic_align.md §2.2), read once per render: the
+      // content advance and the sign, both off under a group's bypass. A
+      // one-shot in effect (the fold is its context cycle) reads silence
+      // past its content; a loop reads it circularly.
+      const int64_t align = context.align_bypassed ? 0 : align_.load();
+      const bool flip = !context.align_bypassed && polarity_.load();
+      const bool one_shot = frame.fold > frame.map.period();
+      const int64_t D = duration_samples.load();
       for (int c = 0; c < (stereo_content ? 2 : 1); ++c) {
         float* scratch = c == 0 ? fx_scratch_.data() : fx_scratch2_.data();
         if (content_off) {
           std::fill(scratch, scratch + n, 0.0f);
           continue;
         }
-        forEachCompRun(
+        forEachReadRun(
             context.master_pos, n, frame.origin, frame.map, frame.fold,
-            cell_len, comp.off,
-            [&](int i, int run, const timing::InnerAt& at) {
-              if (at.rest) {  // a one-shot's rest: silence into the rack
+            cell_len, comp.off, align, D, one_shot,
+            [&](int i, int run, const timing::InnerAt& at, int64_t read) {
+              // A one-shot's rest, or its aligned read past the content:
+              // silence into the rack.
+              if (read < 0) {
                 std::fill(scratch + i, scratch + i + run, 0.0f);
                 return;
               }
+              // The comp picks the take by the HEARD position; the read
+              // is at the aligned one.
               const RunSource src = runSource(buffer, c, at.inner, comp);
               for (int k = 0; k < run; ++k) {
                 scratch[(size_t)(i + k)] =
-                    src.data[(base + at.inner + k) % src.cap];
+                    src.data[(base + read + k) % src.cap];
               }
             });
         // On the dry content: before monitoring, the gate and the rack.
         applySeamFades(scratch, c, buffer, comp, context.master_pos, n,
-                       frame.origin, frame.map, frame.fold, fade);
+                       frame.origin, frame.map, frame.fold, fade, align,
+                       one_shot);
+        // The polarity flip, after the fades (they blend raw reads in).
+        if (flip) juce::FloatVectorOperations::negate(scratch, scratch, n);
       }
       bool stereo = stereo_content;
       if (monitoring) stereo = addMonitorInput(context, stereo);
@@ -331,13 +399,15 @@ void ClipNode::applySeamFades(float* scratch, int c,
                               const juce::AudioBuffer<float>& active,
                               const CompView& comp, int64_t t, int n,
                               int64_t origin, const timing::TimeMap& map,
-                              int64_t fold, int64_t fade) const {
+                              int64_t fold, int64_t fade, int64_t align,
+                              bool one_shot) const {
   // Seams sit a segment, a cell or the rest apart at the least; half
   // that bounds the fade, so no two seams' windows ever overlap and
   // each window blends the plain reads the render just made. A comp
   // slid off the take's zero leaves a part cell at either end.
   const int64_t shot = map.period();
   const int64_t cell_len = comp.n > 0 ? comp.q : 0;
+  const int64_t D = duration_samples.load();
   int64_t F = fade;
   for (int s = 0; s < map.n; ++s) {
     F = std::min(F, (map.segs[s].end - map.segs[s].start) / 2);
@@ -347,6 +417,48 @@ void ClipNode::applySeamFades(float* scratch, int c,
     F = std::min(F, cell_len / 2);
     if (const int64_t part = timing::posMod(comp.off, cell_len); part > 0) {
       F = std::min(F, std::min(part, cell_len - part) / 2);
+    }
+  }
+  // THE ALIGNED READ'S SEAMS (docs/mic_align.md §2.2). An align moves
+  // the loop's seam to where the READ wraps — `align` samples before the
+  // top — and for a one-shot makes content↔silence edges inside the
+  // shot; a segment edge the read runs straight through (a whole
+  // loop's top, an unwindowed one-shot's end past its content) is no
+  // seam at all. The real seams are found by asking the read itself,
+  // and half the least gap between consecutive ones bounds the fade.
+  if (align != 0 && D > 0 && map.n > 0) {
+    const auto readAt = [&](int64_t inner) -> int64_t {
+      const int64_t r = inner + align;
+      if (!one_shot) return timing::posMod(r, D);
+      return r >= 0 && r < D ? r : -1;
+    };
+    // Two consecutive reads join: both silent, or the next sample.
+    const auto joins = [](int64_t a, int64_t b) {
+      return (a < 0 && b < 0) || (a >= 0 && b == a + 1);
+    };
+    int64_t seams[2 * timing::TimeMap::kMaxSegments + 2];
+    int count = 0;
+    int64_t h = 0;  // the segment's heard offset within the pass
+    const int64_t w = timing::posMod(-align, D);  // where the read wraps
+    for (int s = 0; s < map.n; ++s) {
+      const int64_t start = map.segs[s].start, end = map.segs[s].end;
+      const int64_t prev = s > 0 ? readAt(map.segs[s - 1].end - 1)
+                          : one_shot ? -1
+                                     : readAt(map.segs[map.n - 1].end - 1);
+      if (!joins(prev, readAt(start))) seams[count++] = h;
+      if (start < w && w < end && !joins(readAt(w - 1), readAt(w))) {
+        seams[count++] = h + (w - start);
+      }
+      h += end - start;
+    }
+    // A one-shot's content running into its rest.
+    if (one_shot && readAt(map.segs[map.n - 1].end - 1) >= 0) {
+      seams[count++] = h;
+    }
+    std::sort(seams, seams + count);
+    for (int i = 0; i < count; ++i) {
+      const int64_t next = i + 1 < count ? seams[i + 1] : seams[0] + fold;
+      F = std::min(F, (next - seams[i]) / 2);
     }
   }
   if (F < 2) return;
@@ -364,13 +476,14 @@ void ClipNode::applySeamFades(float* scratch, int c,
   // Each run boundary is a candidate; a continuous one (the same
   // buffer, the next sample — cell edges, inner-adjacent segments) is
   // no seam at all.
-  forEachCompRun(
-      t - F, n + (int)(2 * F), origin, map, fold, cell_len, comp.off,
-      [&](int i, int run, const timing::InnerAt& at) {
+  forEachReadRun(
+      t - F, n + (int)(2 * F), origin, map, fold, cell_len, comp.off, align,
+      D, one_shot,
+      [&](int i, int run, const timing::InnerAt& at, int64_t read) {
         Edge in;
-        if (!at.rest) {
+        if (read >= 0) {
           in.src = runSource(active, c, at.inner, comp);
-          in.idx = base + at.inner;
+          in.idx = base + read;
           in.silent = false;
         }
         const bool seam =

@@ -497,6 +497,63 @@ std::vector<Method> engineMethods(Services s) {
                    return e->setTiming(args[0].toString(), std::llround(shift),
                                        top, flagArg(args, 3));
                  }),
+      // MIC ALIGNMENT (docs/mic_align.md §4): (groupUuid, referenceUuid?,
+      // maxLagMs?) → the measurement report, or false refused.
+      valueMethod(
+          "alignMics", 1,
+          [e](const auto& args) -> juce::var {
+            AudioEngine::AlignReport report;
+            const juce::String ref =
+                args.size() > 1 && args[1].isString() ? args[1].toString()
+                                                      : juce::String();
+            const double max_lag =
+                args.size() > 2 && (args[2].isDouble() || args[2].isInt() ||
+                                    args[2].isInt64())
+                    ? (double)args[2]
+                    : 0.0;
+            if (!e->alignMics(args[0].toString(), ref,
+                              std::isfinite(max_lag) ? max_lag : 0.0,
+                              &report)) {
+              return juce::var(false);
+            }
+            auto* o = new juce::DynamicObject();
+            o->setProperty("reference", report.reference);
+            o->setProperty("applied", report.applied);
+            juce::Array<juce::var> members;
+            for (const auto& m : report.members) {
+              auto* mo = new juce::DynamicObject();
+              mo->setProperty("uuid", m.uuid);
+              mo->setProperty("alignSamples", (double)m.align);
+              mo->setProperty("fractional", m.fractional);
+              mo->setProperty("polarity", m.polarity);
+              mo->setProperty("confidence", m.confidence);
+              mo->setProperty("skipped", m.skipped);
+              if (m.why.isNotEmpty()) mo->setProperty("why", m.why);
+              members.add(juce::var(mo));
+            }
+            o->setProperty("members", members);
+            return juce::var(o);
+          },
+          juce::var(false)),
+      // (uuid, alignSamples, polarity, live?): one mic by hand. A
+      // non-finite count is refused; samples round to the nearest.
+      boolMethod("setAlign", 3,
+                 [e](const auto& args) {
+                   const bool numeric = args[1].isDouble() || args[1].isInt() ||
+                                        args[1].isInt64();
+                   const double a = numeric ? (double)args[1] : 0.0;
+                   if (!numeric || !std::isfinite(a)) {
+                     juce::Logger::writeToLog(
+                         "setAlign refused - the alignment is not a number");
+                     return false;
+                   }
+                   return e->setAlign(args[0].toString(), std::llround(a),
+                                      (bool)args[2], flagArg(args, 3));
+                 }),
+      boolMethod("toggleAlign", 1,
+                 [e](const auto& args) {
+                   return e->toggleAlign(args[0].toString());
+                 }),
       // The Q hand-off (Q22): (uuid) — that node becomes the island's
       // Q-definer.
       boolMethod("setDefiner", 1,

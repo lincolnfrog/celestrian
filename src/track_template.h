@@ -78,8 +78,18 @@ inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
     o->setProperty("inputChannel", clip->getInputChannel());
     o->setProperty("inputChannelR", clip->getInputChannelRight());
     if (clip->isMonitoring()) o->setProperty("monitor", true);
+    // MIC ALIGNMENT (docs/mic_align.md §6; owner, 2026-11-04): a kit's
+    // mic placement is a saved decision — align once, save the kit, and
+    // every session built from it starts aligned. Stored in MILLISECONDS
+    // (device-portable; build lands it at the destination's rate), the
+    // polarity as a flag; additive, absent = none.
+    if (const int64_t a = clip->align(); a != 0 && clip->getSampleRate() > 0) {
+      o->setProperty("alignMs", (double)a * 1000.0 / clip->getSampleRate());
+    }
+    if (clip->polarity()) o->setProperty("polarity", true);
   } else if (auto* stack = dynamic_cast<const StackNode*>(&node)) {
     o->setProperty("type", "stack");
+    if (stack->alignBypassed()) o->setProperty("alignBypass", true);
     juce::Array<juce::var> kids;
     for (const auto& child : stack->ownedChildren()) {
       kids.add(capture(*child, q_samples));
@@ -151,11 +161,18 @@ inline std::unique_ptr<AudioNode> build(const juce::var& v,
     clip->setInputChannel((int)v.getProperty("inputChannel", 0));
     clip->setInputChannelRight((int)v.getProperty("inputChannelR", -1));
     clip->setMonitoring((bool)v.getProperty("monitor", false));
+    // The alignment, landed at this session's rate (capture).
+    if (v.hasProperty("alignMs") && sample_rate > 0) {
+      clip->setAlign((int64_t)std::llround(
+          (double)v.getProperty("alignMs", 0.0) * 1e-3 * sample_rate));
+    }
+    clip->setPolarity((bool)v.getProperty("polarity", false));
     return clip;
   }
   if (type == "stack") {
     auto stack = std::make_unique<StackNode>(
         name.isEmpty() ? juce::String("New Stack") : name);
+    stack->setAlignBypassed((bool)v.getProperty("alignBypass", false));
     if (auto* kids = v.getProperty("children", juce::var()).getArray()) {
       for (const auto& k : *kids) {
         if (auto child = build(k, sample_rate, song_grid, pre_q)) {

@@ -314,6 +314,28 @@ class ClipNode : public AudioNode {
    * start. Content coordinates — the map, the playback phase, peaks, the
    * saved file — stay 0-based; every take of the slot shares the base. */
   int64_t getContentBase() const { return content_base_.load(); }
+  /** The active take's buffer, for a message-thread READ of committed
+   * content (immutable once committed, takes.md §1): the alignment
+   * estimator measures it. Never under a live take. */
+  const juce::AudioBuffer<float>& activeContent() const {
+    return *content_.load();
+  }
+
+  // --- MIC ALIGNMENT (docs/mic_align.md §2): two message-thread facts
+  // of the SLOT, read once per render. `align` is the content ADVANCE
+  // in samples: at heard inner position p the clip plays content[p +
+  // align] (a loop wraps on its duration, a one-shot reads silence past
+  // its edges), so a mic that heard the kit `align` samples late is
+  // pulled onto the reference. `polarity` flips the content's sign (Ø).
+  // Neither moves the origin, the period, the top or the re-time.
+  // Changed only through Edit::Kind::Align and a session load.
+  int64_t align() const { return align_.load(); }
+  void setAlign(int64_t a) { align_.store(a); }
+  bool polarity() const { return polarity_.load(); }
+  void setPolarity(bool p) { polarity_.store(p); }
+  /** The most an alignment may move a mic, in seconds: 100 ms is 34 m
+   * of mic placement, past any room. The verbs refuse more. */
+  static constexpr double kMaxAlignSeconds = 0.1;
   /** The LEAF half of a lock-collapse: the window [shift, shift + len)
    * BECOMES the take — the content view moves by `shift`, the duration
    * is `len`, the window is consumed, and the top and the comp ride the
@@ -595,6 +617,11 @@ class ClipNode : public AudioNode {
   // cleared at commit / cancel.
   std::atomic<int64_t> map_commit_cycle_{0};
 
+  // Mic alignment (align / polarity above): message-thread facts the
+  // render loads once per block.
+  std::atomic<int64_t> align_{0};
+  std::atomic<bool> polarity_{false};
+
   // AUDIO-THREAD-ONLY capture facts (plain fields), fixed at beginCapture
   // and ended by the commit. The take's channel count is fixed earlier,
   // at arm: the Armed store publishes it.
@@ -850,11 +877,14 @@ class ClipNode : public AudioNode {
    * changing takes, a one-shot's edges — so a jump in the source never
    * reaches the speaker as a step. Stateless in t, like the render
    * equation: a bounce hears what playback does. */
+  /** `align` / `one_shot`: the aligned read's facts for this block (0 /
+   * false = the plain law), so the fade finds the seams the read makes
+   * (docs/mic_align.md §2.2). */
   void applySeamFades(float* scratch, int c,
                       const juce::AudioBuffer<float>& active,
                       const CompView& comp, int64_t t, int n, int64_t origin,
                       const timing::TimeMap& map, int64_t fold,
-                      int64_t fade) const;
+                      int64_t fade, int64_t align, bool one_shot) const;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ClipNode)
 };

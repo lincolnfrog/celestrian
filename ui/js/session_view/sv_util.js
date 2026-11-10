@@ -5,6 +5,8 @@
  * editor.
  */
 
+import { fmtMs } from '../math_utils.js';
+
 export const pct = (q, cycleQ) => (q / cycleQ) * 100 + '%';
 
 /* Lanes indent at most this many levels; deeper ones share the last
@@ -180,3 +182,14 @@ export const isTypingTarget = e => {
 /** Approximate Q equality, at fmtQ's tolerance: a display decision must
  * not hinge on exact float identity for a fractionally-derived Q. */
 export const approxQ = (a, b) => Math.abs(a - b) < Q_NOISE;
+
+/** What a MIC's alignment badge says (docs/mic_align.md §7): how late
+ * the mic heard the kit, and Ø when its polarity is flipped; 'align'
+ * when nothing is stored. */
+export function alignChipText(lane) {
+    if (!lane.aligned) return 'align';
+    const parts = [];
+    if (lane.align !== 0) parts.push(fmtMs(lane.alignMs));
+    if (lane.polarity) parts.push('Ø');
+    return parts.join(' ');
+}

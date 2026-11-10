@@ -53,6 +53,9 @@ export const state = {
     islandZero: 0,
     islandQ: 0,              // 0 = no Q yet
     definerDesignation: '',  // the node Q was handed to; '' = derived
+    // The lags the mock "measures" for alignMics (mock/align.js): a
+    // scenario's id → {lag, polarity, skipped}; null = the default pattern.
+    mockAlignLags: null,
     lastImport: null,
     lastBounce: null,
     get nodes() { return this.root.nodes; },

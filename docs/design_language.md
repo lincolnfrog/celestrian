@@ -271,6 +271,17 @@ Q3, Q5, Q6, Q10 not yet reviewed).
 §5 is the ruling INDEX (docs/README.md ground rules): a ruling may live
 in the doc that owns its feature, but each has a pointer here.
 
+- **MIC ALIGNMENT (owner, 2026-11-04; docs/mic_align.md §11):** a
+  group's mics are aligned post hoc, on playback only — a per-track
+  `align` fact (whole samples) and `polarity`, read as
+  `content[posMod(inner + align, D)]`, so origin, period, top, re-time
+  and the one-take fact never move. *"We can keep the stored offsets
+  for later takes, the room hasn't changed"*: a new take plays aligned.
+  *"Bake it into the drum template"*: track templates carry `alignMs`
+  and `polarity`, whole-session templates keep the keys. The reference
+  mic keeps its timing; the others are pulled onto it (never the kit
+  delayed to its farthest mic — I1). **mic_align.md.**
+
 - **PLAY START (owner, 2026-09-10):** Space / ▶ play FROM the play
   start; stop returns the playhead TO it. The play start is the top by
   default, a ruler seek moves it, a click at the top restores it. UI

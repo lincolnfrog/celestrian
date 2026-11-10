@@ -374,6 +374,56 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool setTiming(const juce::String& uuid, int64_t shift,
                  std::optional<int64_t> top = std::nullopt, bool live = false);
 
+  // --- MIC ALIGNMENT (docs/mic_align.md; engine/align.cc) ---
+  /** What alignMics measured, member by member: the reference's uuid,
+   * whether anything was applied, and for each measurable mic its lag
+   * against the reference in samples (the align fact it now has, or
+   * would have), the sub-sample fraction, the polarity, the peak ratio
+   * the estimate was judged on, and — skipped — why it was left alone. */
+  struct AlignReport {
+    struct Member {
+      juce::String uuid;
+      int64_t align = 0;
+      double fractional = 0.0;
+      bool polarity = false;
+      double confidence = 0.0;
+      bool skipped = false;
+      juce::String why;
+    };
+    juce::String reference;
+    bool applied = false;
+    std::vector<Member> members;
+  };
+  /**
+   * Measure how much later each direct audio mic of group `group_uuid`
+   * heard the kit than the reference (`reference_uuid`, else chosen:
+   * the mic the most others align to with confidence, ties to the
+   * earliest arrival) and store the lags and polarities as ONE
+   * undoable Align edit; the reference lands on 0. `max_lag_ms` ≤ 0 =
+   * the default window (30 ms; ceiling 100 ms). A mic whose correlation
+   * has no clear peak is skipped and named. True = the measurement ran
+   * and `report` holds it (applied says whether anything changed — an
+   * identity records nothing); false (logged) = refused: not a group
+   * or the root, a take live, fewer than two mics with audio takes, or
+   * mics that are not one performance (one origin, one duration), or a
+   * reference that is not one of them.
+   */
+  bool alignMics(const juce::String& group_uuid,
+                 const juce::String& reference_uuid, double max_lag_ms,
+                 AlignReport* report);
+  /** Set one mic's alignment by hand: the content advance in samples
+   * (|align| ≤ kMaxAlignSeconds of its rate) and the polarity flip. One
+   * undoable edit; `live` as for setTiming (a panel nudge). Refused
+   * (false): not an audio clip with a take, beyond the cap, the live-take
+   * gate; false too for the values it already has (nothing recorded). */
+  bool setAlign(const juce::String& uuid, int64_t align, bool polarity,
+                bool live = false);
+  /** Flip group `uuid`'s alignment bypass ("hear it unaligned"): the
+   * members' facts stay stored. Undoable. Refused for anything but a
+   * nested group, a group none of whose direct mics is aligned, and
+   * under a live take. */
+  bool toggleAlign(const juce::String& uuid);
+
   /**
    * THE Q HAND-OFF (Q22): make node `uuid` the island's Q-definer — the
    * designated one engine_internal::definer answers first. One undoable
@@ -619,7 +669,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
     /** While a take is armed or capturing (refusedUnderLiveTake). */
     enum class UnderTake { WAITS, LIVE };
     /** Live commits coalesce only within one family (record). */
-    enum class Gesture { NONE, MAP, TIMING };
+    enum class Gesture { NONE, MAP, TIMING, ALIGN };
     const char* name;  // for the origin-drift log
     celestrian::Edit (AudioEngine::*apply)(celestrian::Edit);
     Touches touches;
@@ -650,6 +700,9 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   celestrian::Edit applyComp(celestrian::Edit e);
   // A graft's hoist: engine/edit_graft.cc.
   celestrian::Edit applyHoist(celestrian::Edit e);
+  // Mic alignment (docs/mic_align.md §5): engine/edit_facts.cc.
+  celestrian::Edit applyAlign(celestrian::Edit e);
+  celestrian::Edit applyAlignBypass(celestrian::Edit e);
   // Node facts, the sequence and the rack: engine/edit_facts.cc.
   celestrian::Edit applyRename(celestrian::Edit e);
   celestrian::Edit applyMute(celestrian::Edit e);

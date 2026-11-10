@@ -235,6 +235,21 @@ Nothing in Tier D is required for 1.0.
 Small, concrete, each a half-day or less unless marked. None blocks
 1.0; all are captured so nothing is lost between sessions.
 
+- [ ] **Mic alignment follow-ups (docs/mic_align.md §10, built
+  2026-11-04).** (1) Roll the mic's lane tile by its `align` so a zoomed
+  snare hit lines up across the mics (I2; the peaks via `getWaveform`,
+  the mock's `waveform.js` twinning the roll). (2) A live nudge drag in
+  the align panel (`setAlign` with `live`, the `G::ALIGN` family already
+  coalesces) beside the ms input. (3) Sub-sample alignment: an
+  interpolating FIR on the aligned read, if ears ask (the fraction is
+  already in the report). (4) A reference "lock" per kit remembered in
+  the session, so "Align again" after moving a mic keeps the chosen
+  reference without the panel open. (5) The scenario harness
+  (`scenario_utils.h`) gains a per-channel delayed input so S45 can
+  state the aligned render analytically (today `KitRig` in
+  `tests/mic_align_tests.cc` does it for the engine, and the headless
+  server's `noise` + `delays` for the e2e).
+
 - [ ] **Import: a native file-drop path.** Sandboxed WebViews hand a
   dropped file its name only, so a drop currently opens the chooser at
   the drop's Q (docs/import.md). Fix: a JUCE `FileDragAndDropTarget`

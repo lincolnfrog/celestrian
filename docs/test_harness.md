@@ -181,7 +181,10 @@ report) had no test layer. This is that layer.
 **The headless engine server** (`src/headless/headless_main.cc`, target
 `CelestrianHeadless`) is AudioEngine + ProjectManager + PluginHostService
 with no window and no device: a thread paces device-sized blocks of a
-GENERATED input (sine by default; `--input ramp|silence`) through the
+GENERATED input (sine by default; `--input ramp|chirp|noise|silence`;
+the `input` control op may also name per-channel `delays` (samples) and
+`flips`, so N inputs are N mics of one source — the mic-alignment e2e,
+docs/mic_align.md §8) through the
 one callback the real device would call, the bridge table
 (`src/bridge_dispatch.cc` — the very entries the app registers on the
 WebView) is served as `POST /call {name, args}`, and `ui/` is served

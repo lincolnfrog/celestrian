@@ -18,6 +18,7 @@ import {
 const UNDOABLE = new Set([
     'createNode', 'deleteNode', 'renameNode', 'reorderNode', 'combineNodes',
     'toggleMute', 'setLoopPoints', 'toggleLoopWindow', 'setSegments', 'setTiming',
+    'alignMics', 'setAlign', 'toggleAlign',
     'setNodeInput', 'setNodeInputRight', 'setPeriodSource', 'setDefiner',
     'moveChainSlot', 'addPluginToChain', 'removeChainSlot',
     'createFromTrackTemplate', 'setSequence', 'toggleSequence',
@@ -48,8 +49,9 @@ export function isUndoable(method) {
     return UNDOABLE.has(method);
 }
 
-const GESTURE_FAMILY = { setSegments: 'map', setLoopPoints: 'map', setTiming: 'timing' };
-const LIVE_ARG = { setSegments: 2, setLoopPoints: 3, setTiming: 3 };
+const GESTURE_FAMILY = { setSegments: 'map', setLoopPoints: 'map', setTiming: 'timing',
+                         setAlign: 'align' };
+const LIVE_ARG = { setSegments: 2, setLoopPoints: 3, setTiming: 3, setAlign: 3 };
 
 function push(snap) {
     undoStack.push(snap);

@@ -128,6 +128,11 @@ AudioEngine::KindTraits AudioEngine::traitsOf(Edit::Kind kind) {
       return {"Definer", &E::applyDefiner, T::FACTS, U::WAITS, G::NONE};
     case K::Hoist:
       return {"Hoist", &E::applyHoist, T::FACTS, U::WAITS, G::NONE};
+    case K::Align:
+      return {"Align", &E::applyAlign, T::FACTS, U::WAITS, G::ALIGN};
+    case K::AlignBypass:
+      return {"AlignBypass", &E::applyAlignBypass, T::FACTS, U::WAITS,
+              G::NONE};
   }
   return {"?", nullptr, T::FACTS, U::WAITS, G::NONE};
 }

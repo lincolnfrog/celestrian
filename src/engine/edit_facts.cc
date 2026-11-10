@@ -34,6 +34,33 @@ Edit AudioEngine::applyMute(Edit e) {
       [](AudioNode& node, bool muted) { node.is_muted.store(muted); });
 }
 
+// --- Mic alignment (docs/mic_align.md §5) ------------------------------
+
+Edit AudioEngine::applyAlign(Edit e) {
+  // One rider per clip, absolute values; the inverse holds the old ones
+  // for every clip the forward CHANGED. A rider naming the facts a clip
+  // already has is dropped, and an edit that changes nothing is Nop.
+  Edit inv(Edit::Kind::Align);
+  inv.uuid = e.uuid;
+  for (const auto& r : e.aligns) {
+    auto* clip = dynamic_cast<ClipNode*>(findNodeByUuid(r.uuid));
+    if (clip == nullptr) continue;
+    if (clip->align() == r.align && clip->polarity() == r.polarity) continue;
+    inv.aligns.push_back({r.uuid, clip->align(), clip->polarity()});
+    clip->setAlign(r.align);
+    clip->setPolarity(r.polarity);
+  }
+  if (inv.aligns.empty()) return {};
+  return inv;
+}
+
+Edit AudioEngine::applyAlignBypass(Edit e) {
+  return swapFact<StackNode>(
+      findNodeByUuid(e.uuid), e, &Edit::b1,
+      [](StackNode& stack) { return stack.alignBypassed(); },
+      [](StackNode& stack, bool b) { stack.setAlignBypassed(b); });
+}
+
 Edit AudioEngine::applyPeriodSource(Edit e) {
   return swapFact<AudioNode>(
       findNodeByUuid(e.uuid), e, &Edit::b1,

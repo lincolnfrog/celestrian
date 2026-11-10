@@ -18,7 +18,7 @@ import { publishedLaw, frameLaw, committedClip, subtreeRec, settledForFrame,
          scopeCycleQOf } from './published.js';
 import { canDefineNode } from './definer.js';
 import { seqRow, seqChipFacts, attachSeqDims } from './sequence_rows.js';
-import { laneCommon, groupArmState, isFolded, bandGate, topFields,
+import { laneCommon, groupArmState, isFolded, bandGate, topFields, groupAlignFields,
          pushFxRow, addRow } from './lane_common.js';
 import { heardViewFields, pushHeardClipLane, pushRecordingLane,
          windowEditLane, pushDefinerLane } from './lane_clip.js';
@@ -126,8 +126,12 @@ function pushDefinerStack(node, depth, ctx, scope) {
     pushDefinerLane(node, depth, ctx);
     if (isFolded(node, ctx)) return;
     (node.nodes || []).forEach(c => {
-        if (committedClip(c)) pushDefinerLane(c, depth + 1, ctx, { member: true });
-        else pushLane(c, depth + 1, ctx, { ...scope, map: null });
+        if (committedClip(c)) {
+            pushDefinerLane(c, depth + 1, ctx,
+                            { member: true, parentBypassed: !!node.alignBypass });
+        } else {
+            pushLane(c, depth + 1, ctx, { ...scope, map: null });
+        }
     });
     ctx.lanes.push(addRow(node, depth + 1));
 }
@@ -286,6 +290,8 @@ function groupLane(node, depth, group, ctx, scope) {
                     onceIdle && ctx.mapEditsLocked)
         : { topQ: 0, topHeardQ: 0, retimeQ: 0, canRetime: false });
     lane.seq = song ? seqChipFacts(song, quantum) : null;
+    // MIC ALIGNMENT (docs/mic_align.md §7): the group's align chip.
+    Object.assign(lane, groupAlignFields(node));
     return lane;
 }
 
@@ -317,6 +323,9 @@ function pushGroupChildren(node, depth, group, ctx, scope) {
         shot: shot ? { lenQ: shot.lenQ } : scope.shot,
         underWarp: scope.underWarp || nodeWindowActive(node) ||
             songLength > 0 || oneShot,
+        // The members read unaligned under this group's bypass, or one
+        // above it (docs/mic_align.md §2.2).
+        alignBypassed: !!scope.alignBypassed || !!node.alignBypass,
         map: gwin && gwin.active ? {
             periodQ: gwin.periodQ,
             startQ: gwin.segs[0][0],

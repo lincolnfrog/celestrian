@@ -58,6 +58,19 @@ export const BRIDGE_METHODS = [
     { name: 'getTakeWaveform', params: ['uuid', 'index', 'numPeaks'], read: true, returns: 'float[] peaks of take `index`' },
     { name: 'dumpStateToFile', params: ['json'], returns: 'bool — the file was written' },
 
+    // Mic alignment (docs/mic_align.md §4). alignMics measures how much
+    // later each direct mic of a group heard the kit than the reference
+    // (the chosen mic, else the one the most others agree with) and
+    // stores the lags and polarities as ONE undoable edit; it answers
+    // the measurement report whether or not anything changed (`applied`
+    // says). setAlign sets one mic by hand (|samples| ≤ 100 ms, `live`
+    // for a nudge in progress); toggleAlign flips the group's bypass —
+    // "hear it unaligned" — and keeps the stored values. All refused
+    // mid-take.
+    { name: 'alignMics', params: ['groupUuid', 'referenceUuid?', 'maxLagMs?'], returns: '{reference, applied, members: [{uuid, alignSamples, fractional, polarity, confidence, skipped, why?}]} — the report; false refused' },
+    { name: 'setAlign', params: ['uuid', 'alignSamples', 'polarity', 'live?'], returns: 'bool — the mic’s alignment changed' },
+    { name: 'toggleAlign', params: ['groupUuid'], returns: 'bool — the group’s alignment bypass flipped' },
+
     // Graph structure. The two verbs that make a node answer its uuid.
     // Delete, move and combine are refused under a live take.
     { name: 'createNode', params: ['type', 'parentUuid?'], returns: 'the new node uuid; "" refused' },

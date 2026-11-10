@@ -94,6 +94,13 @@ struct Edit {
               // designation to store (empty = none), setsIsland = the
               // grid. With uuid: the node to re-open (b1: to collapse
               // again), setsTop/itop = a clip's top.
+    Align,  // MIC ALIGNMENT (docs/mic_align.md §5): `aligns` = one rider
+            // per clip, {uuid, align, polarity}, ABSOLUTE values; the
+            // inverse is the same kind holding the old ones. uuid = the
+            // group it was run on, or the one clip. A rider equal to the
+            // stored facts changes nothing; none left = Nop.
+    AlignBypass,  // b1 = the group's alignment is bypassed (uuid = the
+                  // stack): "hear it unaligned"; the members' facts stay.
     Hoist,  // a graft's HOIST (AudioEngine::applyHoist): clip uuid's map,
             // top and bypass move onto its group uuid2, the group
             // anchored at the clip's origin, a hand-off to the clip
@@ -184,6 +191,14 @@ struct Edit {
     timing::TimeMap tmap{};
   };
   std::vector<AnchorRider> anchors;
+  // ALIGN RIDERS (docs/mic_align.md §5): the mic alignment to set on
+  // each clip — the content advance in samples and the polarity flip.
+  struct AlignRider {
+    juce::String uuid;
+    int64_t align = 0;
+    bool polarity = false;
+  };
+  std::vector<AlignRider> aligns;
   // S16 (sequencer.md §11.8), a map edit on a STACK: −1 = derive the
   // window's domain from whether a sequence is active (a forward), 0 / 1
   // = set it (an inverse restores the old stamp).

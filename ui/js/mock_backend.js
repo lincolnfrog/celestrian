@@ -49,6 +49,7 @@ import {
     saveTrackTemplate, listTrackTemplates, createFromTrackTemplate,
 } from './mock/track_templates.js';
 import { setLoopPoints, setSegments, setTiming, toggleLoopWindow } from './mock/maps.js';
+import { alignMics, setAlign, toggleAlign } from './mock/align.js';
 import { setDefiner } from './mock/definer.js';
 import { takeLive, state } from './mock/state.js';
 import { setSequence, toggleSequence, auditionStep } from './mock/sequence.js';
@@ -156,6 +157,9 @@ export const handlers = {
     setLoopPoints,
     setSegments,
     setTiming,
+    alignMics,
+    setAlign,
+    toggleAlign,
     // The mock cannot move the OS cursor: false sends an expanded drag
     // down its eased-capture path.
     warpPointer: () => false,
@@ -180,6 +184,7 @@ export const handlers = {
 const REFUSED_UNDER_LIVE_TAKE = new Set([
     'deleteNode', 'reorderNode', 'combineNodes', 'setLoopPoints',
     'toggleLoopWindow', 'setSegments', 'setTiming', 'setPeriodSource',
+    'alignMics', 'setAlign', 'toggleAlign',
     'setDefiner', 'setSequence', 'toggleSequence',
     'auditionStep', 'selectTake', 'deleteTake', 'setComp', 'importAudio',
     'undo', 'redo', 'togglePlayback', 'seekTransport',

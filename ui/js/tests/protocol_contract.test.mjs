@@ -116,6 +116,18 @@ async function secondTake(id) {
     advanceBy(3000);
 }
 const arm = s => callNative('startRecordingInNode', s.e);
+/** Two mics recorded as one take of group `s.g` and aligned, so the
+ * group has an alignment to bypass. */
+async function kit(s) {
+    await callNative('createNode', 'clip', s.g);
+    await callNative('createNode', 'clip', s.g);
+    await callNative('startRecordingInNode', s.g);  // the group's ●: one performance
+    advanceBy(900);
+    await callNative('stopRecordingInNode', s.g);
+    advanceBy(100);
+    const report = await callNative('alignMics', s.g);
+    assert.ok(report && report.applied, 'the kit aligned');
+}
 
 /**
  * One row per verb that answers whether it applied:
@@ -165,6 +177,8 @@ const BOOL_CASES = [
     ['setLoopPoints', { args: s => [s.b, 0, 500] }, { args: s => [s.b, 0, 0] }],
     ['setSegments', { args: s => [s.b, [0, 250, 500, 750]] }, { args: s => [s.b, [500, 250]] }],
     ['setTiming', { args: s => [s.b, 100] }, { args: s => [s.b, 0] }],
+    ['setAlign', { args: s => [s.b, 64, false] }, { args: s => [s.b, 0, false] }],
+    ['toggleAlign', { before: s => kit(s), args: s => [s.g] }, { args: s => [s.g] }],
     ['warpPointer', null, { args: () => [10, 10, 800, 600] }],
     ['toggleLoopWindow', { before: s => callNative('setLoopPoints', s.b, 0, 500), args: s => [s.b] },
                          { args: () => ['no-such-node'] }],

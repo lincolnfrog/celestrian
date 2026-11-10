@@ -125,6 +125,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/device_service.cc
     src/engine/bounce.cc
     src/engine/import.cc
+    src/engine/align.cc
     src/clip_node.cc
     src/clip_node_capture.cc
     src/clip_node_takes.cc
@@ -138,6 +139,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/dsp/effects.cc
     src/dsp/fx_chain.cc
     src/dsp/vst3_slot.cc
+    src/dsp/mic_align.cc
 )
 
 # Add source files
@@ -311,6 +313,7 @@ target_sources(CelestrianTests PRIVATE
     tests/bounce_tests.cc
     tests/monitor_tests.cc
     tests/import_tests.cc
+    tests/mic_align_tests.cc
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 

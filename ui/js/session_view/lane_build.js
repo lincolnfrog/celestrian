@@ -14,6 +14,7 @@ import { buildGainDial, buildPanDial } from './dials.js';
 import { buildRegionPanel } from './region_panel.js';
 import { toggleInputMenu } from './input_menu.js';
 import { toggleTakeMenu } from './take_menu.js';
+import { toggleAlignPanel } from './align_panel.js';
 import { openCreationMenu } from './creation_menu.js';
 import { buildFxRow } from './fx_row.js';
 import { buildSeqGrid } from './seq_grid.js';
@@ -175,6 +176,9 @@ export function buildLane(lane) {
             else toggleTakeMenu(row);
         });
         head.appendChild(takeBtn);
+        // A mic's own alignment figure is a BADGE on its take tile
+        // (lane_body.js patchAlignBadge), not a head chip: an indented
+        // rail has no room left for one.
     }
     head.appendChild(buildGainDial(row));
     head.appendChild(buildPanDial(row));
@@ -219,6 +223,16 @@ export function buildLane(lane) {
                    '(the song grid)' });
         seq.addEventListener('click', () => ctx.cb.onToggleSeqGrid(lane.id));
         foot.appendChild(seq);
+        // THE GROUP'S ALIGN CHIP (docs/mic_align.md §7): the kit's mic
+        // alignment — `align` with none stored, lit `aligned` with one,
+        // struck while bypassed. Click opens the align panel (state in
+        // patchRail).
+        const alignBtn = el('button', 'rail-btn align-btn mono', {
+            textContent: 'align',
+            title: 'Mic alignment: pull every mic of this kit onto the one ' +
+                   'that heard it first' });
+        alignBtn.addEventListener('click', () => toggleAlignPanel(row));
+        foot.appendChild(alignBtn);
     }
 
     // Recording input picker — clips only (Q7: group record captures
@@ -289,7 +303,9 @@ export function buildLane(lane) {
         if (e.button !== 0 || !l || selection.has(l.id)) return;
         toggleSelect(row, e.metaKey || e.ctrlKey || e.shiftKey);
         row._selectPressAt = e.timeStamp;
-        if (e.target.closest('.win-chip.toggle')) return;
+        // Readouts keep their press: the window chip's switch, and a
+        // mic's alignment badge (it opens the kit's align panel).
+        if (e.target.closest('.win-chip.toggle, .align-badge')) return;
         e.preventDefault();
         e.stopPropagation();
     }, true);

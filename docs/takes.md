@@ -123,6 +123,11 @@ like the comp rider): undo gives the old shift back, redo zeroes it
 again. An IMPORTED take (import.md, the second form) does not reset it
 yet — open.
 
+**The mic alignment stays (owner, 2026-11-04; mic_align.md §11).** A
+slot's `align` and `polarity` describe the mic's placement, not the
+performance, so a new take keeps them and plays aligned at once — "the
+room hasn't changed". The take payload carries no align rider.
+
 ## 5. Persistence and metadata (additive — absent = one take, no comp)
 
 session_io keys `takes`, `activeTake`, `comp` + `compCellQ` + `compOffsetQ`

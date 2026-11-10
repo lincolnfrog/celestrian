@@ -40,3 +40,11 @@ export function foldShift(x, period) {
     const r = posMod(x, period);
     return r > period / 2 + 1e-9 ? r - period : r;
 }
+
+/** A millisecond figure for the mic-alignment chip, panel and status
+ * line (docs/mic_align.md §7): '2.0 ms', '0.3 ms', '−9.9 ms' — one
+ * decimal, a real minus sign. */
+export function fmtMs(ms) {
+    const r = Math.round(ms * 10) / 10;
+    return (r < 0 ? '−' : '') + Math.abs(r).toFixed(1) + ' ms';
+}

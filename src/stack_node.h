@@ -271,6 +271,14 @@ class StackNode : public AudioNode {
     return activeTimeMapOver(activeSequence());
   }
 
+  // --- MIC ALIGNMENT BYPASS (docs/mic_align.md §2): "hear it
+  // unaligned". While set, every clip beneath this stack renders with
+  // align 0 and polarity off (ProcessContext::align_bypassed); the
+  // members' stored facts stay. Changed only through
+  // Edit::Kind::AlignBypass and a session load.
+  bool alignBypassed() const { return align_bypassed_.load(); }
+  void setAlignBypassed(bool b) { align_bypassed_.store(b); }
+
  private:
   // Ownership (message thread only).
   std::vector<std::unique_ptr<AudioNode>> children;
@@ -404,6 +412,7 @@ class StackNode : public AudioNode {
   std::atomic<bool> sequence_bypassed_{false};
   std::atomic<int> audition_step_{-1};  // −1 = none
   std::atomic<int> window_domain_{0};   // a WindowDomain
+  std::atomic<bool> align_bypassed_{false};
   // Set at construction, before any snapshot names the node, and never
   // changed: both threads read it plain.
   const bool island_root_;

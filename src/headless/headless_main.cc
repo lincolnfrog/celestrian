@@ -16,8 +16,11 @@
  *   GET  /<path>                    → ui/<path>       (index.html default)
  *
  * The control ops make a run deterministic: status · pause · resume ·
- * advance{samples} · input{kind, freq, gain} · truth · listen{samples,
- * hop} · reset · quit. `truth` and `listen` both answer what SOUNDS:
+ * advance{samples} · input{kind, freq, gain, delays?, flips?} · truth ·
+ * listen{samples, hop} · reset · quit. `input` kinds: sine · ramp ·
+ * chirp · noise · silence; `delays` (samples) and `flips` per input
+ * channel make N mics of one source (docs/mic_align.md §9). `truth` and
+ * `listen` both answer what SOUNDS:
  * truth solos each clip and listens for level; listen decodes the mix
  * itself, from the chirp input (chirp_codec.h).
  *
@@ -28,7 +31,7 @@
  * clocks and the input choice.
  *
  *   CelestrianHeadless [--port 8091] [--ui-dir DIR] [--projects-dir DIR]
- *                      [--input sine|ramp|chirp|silence] [--freq 220]
+ *                      [--input sine|ramp|chirp|noise|silence] [--freq 220]
  *                      [--gain 0.5] [--inputs N] [--block 512] [--paused]
  */
 
@@ -217,6 +220,16 @@ class Host {
     if (gain >= 0) gain_ = gain;
   }
 
+  /** PER-CHANNEL DELAYS AND FLIPS (docs/mic_align.md §9): channel c
+   * hears the generated input `delays[c]` samples late and negated
+   * where `flips[c]` — N mics on one source, for the alignment e2e.
+   * Empty = none. The chirp keeps its own per-channel sweep offset. */
+  void setInputDelays(std::vector<int64_t> delays, std::vector<bool> flips) {
+    std::lock_guard<std::mutex> lock(callback_mutex_);
+    delays_ = std::move(delays);
+    flips_ = std::move(flips);
+  }
+
   int64_t inputClock() const {
     std::lock_guard<std::mutex> lock(callback_mutex_);
     return input_clock_;
@@ -247,6 +260,9 @@ class Host {
       o->setProperty("clock", (double)input_clock_);
       o->setProperty("sweepClock", (double)sweep_clock_);
       o->setProperty("input", input_kind_);
+      juce::Array<juce::var> delays;
+      for (const int64_t d : delays_) delays.add((double)d);
+      o->setProperty("inputDelays", delays);
     }
     return juce::var(o);
   }
@@ -566,15 +582,29 @@ class Host {
   // call(): how long an HTTP thread waits for a handler's completion.
   static constexpr int kCompletionTimeoutMs = 30000;
 
+  /** Deterministic white noise at clock `t` (a hash): the `noise` input,
+   * whose delayed copies are the same sequence shifted — what the
+   * alignment estimator measures. */
+  static float noiseAt(int64_t t) {
+    uint64_t x = (uint64_t)t * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull;
+    x ^= x >> 31;
+    x *= 0xBF58476D1CE4E5B9ull;
+    x ^= x >> 29;
+    return (float)((double)(x >> 11) / 9007199254740992.0) * 2.0f - 1.0f;
+  }
+
   void fillInput(int n) {
     const int channels = (int)in_.size();
     for (int ch = 0; ch < channels; ++ch) {
-      // Sine and ramp are the same on every channel; the chirp gives
-      // each its own stretch of the sweep.
+      // Sine, ramp and noise are the same on every channel — heard
+      // `delays_[ch]` late where delays are set; the chirp gives each
+      // its own stretch of the sweep.
       const int64_t shift = celestrian::chirp::channelShift(ch, channels, rate_);
+      const int64_t delay = (size_t)ch < delays_.size() ? delays_[(size_t)ch] : 0;
+      const bool flip = (size_t)ch < flips_.size() && flips_[(size_t)ch];
       float* dst = in_[(size_t)ch].data();
       for (int i = 0; i < n; ++i) {
-        const int64_t t = input_clock_ + i;
+        const int64_t t = input_clock_ + i - delay;
         float v = 0.0f;
         if (input_kind_ == "sine") {
           v = (float)(gain_ * std::sin(2.0 * juce::MathConstants<double>::pi *
@@ -583,8 +613,10 @@ class Host {
           v = (float)(gain_ * celestrian::chirp::chirpAt(sweep_clock_ + i + shift, rate_));
         } else if (input_kind_ == "ramp") {
           v = 0.5f * (float)((double)posmod(t, kRampPeriod) / (double)kRampPeriod);
+        } else if (input_kind_ == "noise") {
+          v = (float)gain_ * noiseAt(t);
         }
-        dst[i] = v;
+        dst[i] = flip ? -v : v;
       }
     }
   }
@@ -642,6 +674,8 @@ class Host {
   bool sweep_live_ = false;  // the previous block's live state (the arm edge)
   juce::String input_kind_ = "sine";
   double freq_ = 220.0, gain_ = 0.5;
+  std::vector<int64_t> delays_;  // per input channel; empty = none
+  std::vector<bool> flips_;
 };
 
 // ---------------------------------------------------------------------------
@@ -718,6 +752,17 @@ juce::var control(Host& host, const juce::var& body) {
     host.setInput(body.getProperty("kind", "sine").toString(),
                   (double)body.getProperty("freq", 0.0),
                   body.hasProperty("gain") ? (double)body.getProperty("gain", 0.5) : -1.0);
+    // `delays`: samples per input channel; `flips`: a polarity flip per
+    // channel. Absent = none (the delays are cleared with the kind).
+    std::vector<int64_t> delays;
+    std::vector<bool> flips;
+    if (auto* d = body.getProperty("delays", juce::var()).getArray()) {
+      for (const auto& v : *d) delays.push_back((int64_t)std::llround((double)v));
+    }
+    if (auto* f = body.getProperty("flips", juce::var()).getArray()) {
+      for (const auto& v : *f) flips.push_back((bool)v);
+    }
+    host.setInputDelays(std::move(delays), std::move(flips));
     return ok();
   }
   if (op == "truth") return host.truth();

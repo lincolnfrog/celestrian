@@ -155,6 +155,11 @@ struct ProcessContext {
   // False under content_silent: the content has STOPPED. Set only by
   // StackNode::childContext, and never over a stop handed down to it.
   bool resting = false;
+  // MIC ALIGNMENT BYPASSED (docs/mic_align.md §2): a group above has its
+  // alignment bypassed ("hear it unaligned"), so every clip beneath
+  // reads its content with align 0 and polarity off. The stored facts
+  // stay. Set by StackNode::childContext, inherited downwards.
+  bool align_bypassed = false;
 
   // The innermost enclosing ACTIVE map (empty = none), set by the
   // mapping stack for its subtree, in samples. map_origin is that

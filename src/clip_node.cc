@@ -93,6 +93,10 @@ juce::var ClipNode::getMetadata() const {
   // compOffset + (k + 1)·compCellLen), in samples (0 and 0: no comp).
   obj->setProperty("compCellLen", (double)compCellLength());
   obj->setProperty("compOffset", (double)compCellOffset());
+  // Mic alignment (docs/mic_align.md §7): the content advance in
+  // samples and the polarity flip, as stored.
+  obj->setProperty("align", (double)align_.load());
+  obj->setProperty("polarity", (bool)polarity_.load());
   return base;
 }
 

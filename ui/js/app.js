@@ -409,6 +409,12 @@ function initApp() {
         onSetComp: lane.onSetComp,
         onCompMode,
 
+        // Mic alignment (docs/mic_align.md §4, §7).
+        onAlignMics: lane.onAlignMics,
+        onSetAlign: lane.onSetAlign,
+        onToggleAlign: lane.onToggleAlign,
+        onResetAlign: lane.onResetAlign,
+
         // Import (docs/import.md): the + menu's chooser and the lane drop.
         onImportAudio: project.importWithDialog,
         onImportDrop: project.onImportDrop,

@@ -399,6 +399,14 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
     // Input monitoring (Q20) is input setup like the channels: a
     // template keeps it.
     if (clip.isMonitoring()) o->setProperty("monitor", true);
+    // Mic alignment (docs/mic_align.md §6): the content advance in
+    // SAMPLES of the take's rate — a physical delay, not a position —
+    // and the polarity flip; absent = 0 / false. A template keeps both
+    // (owner, 2026-11-04): a kit's mic placement is a saved decision,
+    // measured once and carried into every session built from it.
+    if (const int64_t a = clip.align(); a != 0)
+      o->setProperty("align", (double)a);
+    if (clip.polarity()) o->setProperty("polarity", true);
     // The origin as an OFFSET FROM THE ZERO, the period, the context
     // cycle. Stripped, the clip persists as a named, wired, EMPTY track.
     const int64_t sOrigin = opts.strip_performances ? 0 : origin;
@@ -460,6 +468,8 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
     }
   } else {
     const auto& stack = static_cast<const StackNode&>(node);
+    // Mic alignment bypass (docs/mic_align.md §6): absent = in force.
+    if (stack.alignBypassed()) o->setProperty("alignBypass", true);
     // The stack's origin (Q18, composition.md §1) as an offset from the
     // zero: absent = unanchored, and the engine's settleAnchors derives
     // one from content on load.
@@ -503,6 +513,7 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
                                       audioDir))
           stack->addChild(std::move(ch));
     }
+    stack->setAlignBypassed((bool)o->getProperty("alignBypass"));
     if ((bool)stack->isAnchored() == false && (bool)o->getProperty("anchored")) {
       stack->setAnchor(true, zero + readPosition(v, "origin", q), 0);
     }
@@ -521,6 +532,10 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
                                    ? (int)o->getProperty("inputChannelR")
                                    : -1);
     clip->setMonitoring((bool)o->getProperty("monitor"));
+    // Mic alignment, in the take's own samples (the clip keeps the
+    // content rate it was recorded at).
+    clip->setAlign((int64_t)std::llround((double)o->getProperty("align")));
+    clip->setPolarity((bool)o->getProperty("polarity"));
     clip->origin_samples.store(origin);
     clip->duration_samples.store(duration);
     // Take 0 loads as the active content, later takes append behind it,

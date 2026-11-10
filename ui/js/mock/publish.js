@@ -115,6 +115,7 @@ function publishNode(node) {
             zero: isRoot ? (state.islandZero || 0) : 0,
             windowDomain: node.windowDomain === 'sequence' ? 'sequence' : 'intrinsic',
             windowSuspended: windowSuspendedOf(node),
+            alignBypass: !!node.alignBypass,
             ...(node.sequence ? { sequence: publishedSequence(node) } : {}),
             nodes: (node.nodes || []).map(publishNode),
         });
@@ -125,6 +126,9 @@ function publishNode(node) {
         inputChannel: node.inputChannel ?? 0,
         inputChannelR: node.inputChannelR ?? -1,
         monitor: !!node.monitor,
+        // Mic alignment (docs/mic_align.md §7), as stored.
+        align: node.align || 0,
+        polarity: !!node.polarity,
         channels: node.channels || 1,
         isPendingStart: !!node.isPendingStart,
         isAwaitingStop: !!node.isAwaitingStop,

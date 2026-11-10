@@ -39,6 +39,25 @@ export function patchSeqChip(btn, seq) {
     btn.classList.toggle('bypassed', !!(seq && seq.bypassed));
 }
 
+/** The group's align chip: `align` with nothing stored (disabled under
+ * two mics with takes), lit `aligned` with something, struck while
+ * bypassed. */
+export function patchGroupAlignChip(btn, lane) {
+    const few = (lane.alignMics || 0) < 2;
+    setText(btn, lane.aligned ? 'aligned' : 'align');
+    btn.classList.toggle('on', !!lane.aligned && !lane.alignBypassed);
+    btn.classList.toggle('bypassed', !!lane.aligned && !!lane.alignBypassed);
+    if (btn.disabled !== (few && !lane.aligned)) btn.disabled = few && !lane.aligned;
+    setTitle(btn, few && !lane.aligned
+        ? 'Mic alignment needs two or more tracks with takes in this group'
+        : lane.aligned
+            ? (lane.alignBypassed
+                ? 'Mic alignment BYPASSED — the kit sounds as recorded; click for the panel'
+                : 'Mics aligned — click for the panel (hear it unaligned, re-measure, nudge)')
+            : 'Mic alignment: measure how late each mic heard the kit and pull ' +
+              'them together — click for the panel');
+}
+
 /**
  * Patch one lane's rail: selection classes, name, Q-definer chip,
  * arm / take / mute / solo / delete / fx / seq / one-shot / input /
@@ -137,6 +156,11 @@ export function patchRail(row, lane, vm) {
                 : 'One take — ' + takeVerbOwner(lane) +
                   ' records another; click for the list');
     }
+
+    // THE ALIGN CHIP (docs/mic_align.md §7): a group's state. A mic's
+    // figure is a badge on its tile (lane_body.js).
+    const alignBtn = row.querySelector('.align-btn');
+    if (alignBtn && lane.kind === 'group') patchGroupAlignChip(alignBtn, lane);
 
     // THE SUB-LINE: the one slot on the rail with reserved room, so
     // whatever it says, nothing reflows (a word on the head row would
