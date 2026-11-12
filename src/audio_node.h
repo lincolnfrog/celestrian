@@ -319,6 +319,7 @@ class AudioNode {
     }
     obj->setProperty("effectiveQuantum", (double)getEffectiveQuantum());
     obj->setProperty("playhead", (double)playhead_pos.load());
+    obj->setProperty("trimDb", (double)source_trim_db.load());
     obj->setProperty("isRecording", (bool)isRecording());
     obj->setProperty("isMuted", (bool)is_muted.load());
     obj->setProperty("midiArmed", (bool)midi_armed.load());
@@ -633,6 +634,10 @@ class AudioNode {
   // fraction — the phase of its active map's pass, 0 with no active map
   // or in a one-shot's rest.
   mutable std::atomic<double> playhead_pos{0.0};
+  // How far the PARENT's Finish is trimming this node at the sum, dB ≥ 0
+  // (docs/master_bus.md §3) — written by the parent stack's render, 0
+  // when no trim runs there. View telemetry, like playhead_pos.
+  mutable std::atomic<float> source_trim_db{0.0f};
   // The mute/solo gate ramp (gateEndpoints): −1 = unseeded. `mutable`:
   // DSP scratch (see render()).
   mutable float user_gate_{-1.0f};

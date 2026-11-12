@@ -91,8 +91,11 @@ slot is one of:
 
 Every slot carries a stable slot uuid (`juce::Uuid` at creation,
 persisted), so the bridge and UI address slots independently of position
-across reorders. A fresh node's default chain is the four built-ins in
-canonical order, all disabled.
+across reorders. A fresh node's default chain is the five built-ins in
+canonical order — EQ, compressor, echo, reverb, Finish
+(master_bus.md) — all disabled. A plugin appended to a chain whose last
+slot is Finish lands ahead of it (`applyAddSlot`): the limiter stays
+the last thing on the bus.
 
 **Instruments are the head, enforced.** `FxChain::makeFromSlots`
 stable-partitions instruments first on every build, so the UI's append
@@ -178,10 +181,13 @@ pre-chain, gated on the panel being open.
 ### 3.4 Latency
 
 `FxChain::totalLatencySamples()` sums the enabled slots'
-`getLatencySamples()` (built-ins report 0), recomputed on the message
+`getLatencySamples()` (EQ, compressor, echo and reverb report 0; Finish
+reports its lookahead), recomputed on the message
 thread at publish/enable time into an atomic and published in node
 metadata for the UI ("⚠ 512 smp" on the effects bar). **There is no
-compensation** — Q-V2 (§9).
+compensation** — Q-V2 (§9) — with one exception: the ROOT rack's Finish
+delay is output latency, and joins the recording compensation
+(master_bus.md §4).
 
 ---
 

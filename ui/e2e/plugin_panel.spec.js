@@ -216,7 +216,7 @@ test.describe('Plugin chip of an effects row', () => {
     async function openFxRow(page) {
         await laneOf(page, 'clip-1').locator('.fx-btn').click();
         const row = page.locator('.lane-fx');
-        await expect(row.locator('.fx-card')).toHaveCount(4);
+        await expect(row.locator('.fx-card')).toHaveCount(5);
         return row;
     }
 

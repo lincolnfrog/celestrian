@@ -209,7 +209,7 @@ export function buildLane(lane) {
     // the summed group). Chip shows the enabled count at rest.
     const fx = el('button', 'rail-btn fx-btn mono', {
         textContent: 'fx',
-        title: 'Effects: EQ · Compressor · Echo · Reverb' });
+        title: 'Effects: EQ · Compressor · Echo · Reverb · Finish' });
     fx.addEventListener('click', () => ctx.cb.onToggleFx(lane.id));
     foot.appendChild(fx);
 
@@ -265,6 +265,10 @@ export function buildLane(lane) {
     }
 
     rail.appendChild(foot);
+    // THE TRIM TICK (docs/master_bus.md §3): a bar on the rail's edge
+    // that grows while the parent's Finish trims this track's peaks.
+    // Out of the flow: it takes no room from the rail's two rows.
+    rail.appendChild(el('div', 'rail-trim'));
 
     const body = el('div', 'lane-body');
 

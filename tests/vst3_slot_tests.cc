@@ -219,14 +219,14 @@ class Vst3SlotTests : public juce::UnitTest {
       expectWithinAbsoluteError(l[0], 0.8f, 1e-9f,
                                 "the plugin never sees a two-channel block");
       expectWithinAbsoluteError(r[0], 0.8f, 1e-9f, "right untouched too");
-      expect((bool)chain->getMetadata()[4].getProperty("unsupported", false),
+      expect((bool)chain->getMetadata()[5].getProperty("unsupported", false),
              "the slot publishes that its layout is unsupported");
 
       // A plugin that takes the layout publishes the flag as false.
       dsp::Vst3Slot* fine = nullptr;
       auto good = chainWithStub(&fine);
       good->prepare(sr);
-      const juce::var entry = good->getMetadata()[4];
+      const juce::var entry = good->getMetadata()[5];
       expect(entry.hasProperty("unsupported") &&
                  !(bool)entry.getProperty("unsupported", true),
              "a stereo plugin is supported");
@@ -290,7 +290,7 @@ class Vst3SlotTests : public juce::UnitTest {
 
       // Metadata carries missing=true; the SAVE form keeps the blob.
       const auto meta = chain->getMetadata(true);
-      const auto& entry = meta[4];
+      const auto& entry = meta[5];
       expect((bool)entry.getProperty("missing", false), "missing published");
       expectEquals(entry.getProperty("type", "").toString(),
                    juce::String("vst3"));

@@ -239,6 +239,9 @@ export function laneCommon(node) {
         isMidi: node.contentKind === 'midi',
         pan: typeof node.pan === 'number' ? node.pan : 0,     // −1..+1
         gain: typeof node.gain === 'number' ? node.gain : 1,  // 0..1; absent = unity
+        // How far the parent's Finish is trimming this track's peaks,
+        // dB ≥ 0 (docs/master_bus.md §3): the rail's trim tick.
+        trimDb: typeof node.trimDb === 'number' ? node.trimDb : 0,
         oneShot: node.periodSource === 'context',             // Q5
         // A clip's recording input (−1 = the device default). A group
         // has none: its children record from theirs (Q7).

@@ -1768,6 +1768,24 @@ journey('fx/root-and-group', async s => {
     await s.callLive('setSlotEnabled', '@G', s.slot('@G', 'reverb'), true);
 });
 
+// Finish (docs/master_bus.md): its two parameters and their clamps, on
+// the master rack, a group's and a clip's; a move keeps it a slot like
+// any other. Its `meter` and the tracks' `trimDb` are telemetry of the
+// audio (fields.mjs) and are not compared.
+journey('fx/finish', async s => {
+    await s.create('@G', 'stack');
+    await s.take('@A', Q);
+    await s.callLive('setSlotEnabled', '@ROOT', s.slot('@ROOT', 'finish'), true);
+    await s.callLive('setSlotParam', '@ROOT', s.slot('@ROOT', 'finish'), 'amount', 0.8);
+    await s.callLive('setSlotParam', '@ROOT', s.slot('@ROOT', 'finish'), 'target', -11);
+    await s.callLive('setSlotParam', '@G', s.slot('@G', 'finish'), 'target', -40);
+    await s.callLive('setSlotParam', '@G', s.slot('@G', 'finish'), 'amount', 7);
+    await s.callLive('setSlotEnabled', '@A', s.slot('@A', 'finish'), true);
+    await s.call('moveChainSlot', '@A', s.slot('@A', 'finish'), 0);
+    await s.callLive('undo');
+    await s.callLive('setSlotEnabled', '@ROOT', s.slot('@ROOT', 'finish'), false);
+});
+
 // ------------------------------------------------------- refusals and undo
 
 // A refused edit records nothing. From an empty history every undoable

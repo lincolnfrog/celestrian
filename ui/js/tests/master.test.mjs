@@ -47,7 +47,8 @@ test('the root publishes its rack; fxOpen on rootId renders the master fx row fi
     const state = getState();
     assert.ok(Array.isArray(state.effects && state.effects.chain),
         'the root carries `effects` like every node');
-    assert.equal(state.effects.chain.length, 4, 'the fixed four-slot rack');
+    assert.equal(state.effects.chain.length, 5, 'the fixed five-slot rack');
+    assert.equal(state.effects.chain[4].type, 'finish', 'Finish closes the master rack');
 
     const fxOpen = new Set([ROOT]);
     const vm = deriveViewModel(state, { fxOpen });

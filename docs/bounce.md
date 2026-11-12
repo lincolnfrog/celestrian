@@ -65,6 +65,17 @@ moves for the UI. Blocks are built by `engine_internal::renderContext`,
 the SAME builder the device callback uses — the bounce adds nothing to
 it, which is what makes the bounce the live render, offline.
 
+## A Finish in the render
+
+When the bounced subtree holds an enabled Finish (master_bus.md §5) the
+span is rendered TWICE: once unheard, every Finish measuring, the racks
+then left to ring out; then for the file, each Finish's Level and Tone
+held at what the span measured. The bounced node's own Finish delay
+(§4 there) is rendered past the span and cut from the file's head, so
+the file still starts on the node's top. Every Finish returns to its
+live state afterwards. Without a Finish the bounce is one pass, as
+below.
+
 ## The tail
 
 Past the span every block carries `ProcessContext::content_silent`:

@@ -311,7 +311,7 @@ class EngineBridgeTests : public juce::UnitTest {
       const juce::String vst3_slot_uuid = slot->slotUuid();
       engine.addPluginSlotToChain(uuid, slot, -1);  // append
 
-      expectEquals(chainLength(engine, uuid), 5, juce::String("slot appended"));
+      expectEquals(chainLength(engine, uuid), 6, juce::String("slot appended"));
       const juce::var entry = chainOf(engine, uuid)[4];
       expectEquals(entry.getProperty("type", "").toString(),
                    juce::String("vst3"));
@@ -328,20 +328,20 @@ class EngineBridgeTests : public juce::UnitTest {
         return chainOf(engine, uuid)[4].getProperty("slot", "").toString();
       };
       engine.undo();
-      expectEquals(chainLength(engine, uuid), 4,
+      expectEquals(chainLength(engine, uuid), 5,
                    juce::String("undo removes the plugin"));
       engine.redo();
-      expectEquals(chainLength(engine, uuid), 5,
+      expectEquals(chainLength(engine, uuid), 6,
                    juce::String("redo restores it"));
       expectEquals(lastSlot(), vst3_slot_uuid,
                    juce::String("same slot identity"));
 
       // removeChainSlot: vst3 only — a built-in refuses.
       engine.removeChainSlot(uuid, slotIdOf(engine, uuid, "reverb"));
-      expectEquals(chainLength(engine, uuid), 5,
+      expectEquals(chainLength(engine, uuid), 6,
                    juce::String("built-ins are not removable"));
       engine.removeChainSlot(uuid, vst3_slot_uuid);
-      expectEquals(chainLength(engine, uuid), 4,
+      expectEquals(chainLength(engine, uuid), 5,
                    juce::String("vst3 slot removed"));
       engine.undo();
       expectEquals(lastSlot(), vst3_slot_uuid,

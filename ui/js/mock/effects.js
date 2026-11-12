@@ -20,9 +20,10 @@ const BUILT_IN_DEFAULTS = [
     ['compressor', { threshold: -18, ratio: 4, attack: 10, release: 100, makeup: 0 }],
     ['echo', { time: 0.35, feedback: 0.35, mix: 0.35 }],
     ['reverb', { size: 0.5, damp: 0.5, mix: 0.3 }],
+    ['finish', { amount: 0.5, target: -14 }],
 ];
 
-/** Engine FxChain::makeDefault: the four built-ins, all off. */
+/** Engine FxChain::makeDefault: the built-ins, all off. */
 function defaultEffects() {
     return {
         chain: BUILT_IN_DEFAULTS.map(([type, params]) => ({
@@ -87,8 +88,11 @@ export function addPluginToChain(id, pluginUid, index) {
     const chain = chainOf(id);
     const known = chain && getKnownPlugins().find(p => p.uid === pluginUid);
     if (!known) return;
+    // An append stays ahead of a trailing Finish (engine applyAddSlot):
+    // the limiter remains the last thing on the bus.
+    const finishLast = chain.length > 0 && chain[chain.length - 1].type === 'finish';
     const at = typeof index === 'number' && index >= 0 ? Math.min(chain.length, index)
-                                                       : chain.length;
+                                                       : chain.length - (finishLast ? 1 : 0);
     chain.splice(at, 0, {
         slot: 'slot-vst3-' + (++slotCounter),
         type: 'vst3',

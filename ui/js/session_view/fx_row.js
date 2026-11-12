@@ -1,7 +1,8 @@
 /**
  * The effects panel (docs/session_view.md effects bar; docs/vst3.md): a
  * synthetic row under the lane. One card per built-in CHAIN SLOT
- * (EFFECT_SCHEMA) — a power switch, a visualization and sliders — one
+ * (EFFECT_SCHEMA; the last is Finish, docs/master_bus.md, whose card
+ * shows its own published `meter`) — a power switch, a visualization and sliders — one
  * chip per VST3 slot, and a "+" chip whose picker adds a plugin.
  *
  * The cards are built once; their values PATCH in place, and the DOM
@@ -17,8 +18,8 @@ import { el, setText, setTitle, holdControl, MAX_INDENT_DEPTH }
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA } from '../effect_schema.js';
 import {
-    drawEqViz, drawCompViz, drawEchoViz, drawReverbViz,
-    echoTaps, reverbTailSeconds, holdSpectrum,
+    drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
+    echoTaps, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
 } from '../fx_viz.js';
 
 /* Scrolling compressor envelope: samples kept (one per ~50ms poll —
@@ -57,6 +58,13 @@ export function buildFxRow(row, lane) {
         if (fx.type === 'compressor') {
             // Live gain-reduction readout beside the title
             head.appendChild(el('span', 'fx-gr mono'));
+        }
+        if (fx.type === 'finish') {
+            // The output's loudness beside the title (docs/master_bus.md)
+            head.appendChild(el('span', 'fx-lufs mono'));
+            setTitle(title, 'Finish: levels, balances, glues and limits ' +
+                'this mix to a loudness target — and on a group, trims ' +
+                'peaks on the track that causes them');
         }
         card.appendChild(head);
 
@@ -179,8 +187,9 @@ function chainEntry(lane, slotUuid) {
  * the published CHAIN; then each card's power state, slider values and
  * labels, and its visualization — redrawn every poll from the published
  * scope (spectrum / peak / GR) and the card's own parameters. */
-export function patchFxRow(row, lane) {
+export function patchFxRow(row, lane, vm) {
     row._lane = lane;
+    const sampleRate = (vm && vm.sampleRate) || 0;
     const effects = lane.effects;
     if (!effects || !Array.isArray(effects.chain)) return;
     const body = row.querySelector('.fx-body');
@@ -207,7 +216,7 @@ export function patchFxRow(row, lane) {
             if (parseFloat(input.value) !== v) input.value = String(v);
             setText(input.parentElement.querySelector('.fx-param-value'), p.fmt(v));
         });
-        drawCardViz(card, fx.type, entry, scope);
+        drawCardViz(card, fx.type, entry, scope, sampleRate);
     });
 }
 
@@ -266,7 +275,7 @@ function patchVst3Chip(chip, entry) {
  * carries what accumulates across polls: `_avgSpec`, the EQ's
  * slow-falling spectrum high-water mark, and `_hist`, the compressor's
  * scrolling pre-rack peak envelope. */
-function drawCardViz(card, type, entry, scope) {
+function drawCardViz(card, type, entry, scope, sampleRate) {
     const viz = card.querySelector('.fx-viz');
     if (type === 'eq') {
         viz._avgSpec = holdSpectrum(viz._avgSpec, scope && scope.spectrum);
@@ -281,6 +290,13 @@ function drawCardViz(card, type, entry, scope) {
         drawCompViz(viz, hist, entry.threshold, gr);
         setText(card.querySelector('.fx-gr'),
             gr > GR_SHOWN_DB ? '−' + gr.toFixed(1) + ' dB' : '');
+    } else if (type === 'finish') {
+        // The slot's own published readouts (`meter`): what Finish is
+        // doing now. Off, it publishes rest.
+        const meter = entry.enabled ? entry.meter || null : null;
+        drawFinishViz(viz, meter, entry.target);
+        setText(card.querySelector('.fx-lufs'), finishReadout(meter));
+        setTitle(viz, meter ? finishSummary(meter, sampleRate) : '');
     } else if (type === 'echo') {
         drawEchoViz(viz, echoTaps(entry), scope ? scope.peak : 0);
     } else if (type === 'reverb') {

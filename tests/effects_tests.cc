@@ -202,8 +202,8 @@ class EffectsTests : public juce::UnitTest {
       expect(x == ref, "all-disabled chain leaves L untouched");
       expect(right == right_ref, "all-disabled chain leaves R untouched");
 
-      // Default chain: the four built-ins in canonical signal order.
-      expectEquals((int)chain->slots().size(), 4);
+      // Default chain: the built-ins in canonical signal order.
+      expectEquals((int)chain->slots().size(), 5);
       for (size_t i = 0; i < dsp::FxChain::kBuiltInTypes.size(); ++i) {
         expectEquals(juce::String(chain->slots()[i]->typeId()),
                      juce::String(dsp::FxChain::kBuiltInTypes[i]));

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "audio_node.h"
+#include "dsp/source_trim.h"
 #include "sequence.h"
 
 namespace celestrian {
@@ -290,6 +291,19 @@ class StackNode : public AudioNode {
   mutable juce::AudioBuffer<float> mix_buffer;
   mutable juce::AudioBuffer<float> fx_accum_;
 
+  // THE SOURCE TRIM's per-child slots (docs/master_bus.md §3), by child
+  // INDEX: slot k is where child k renders while this stack's Finish
+  // trims, with that child's delay line and envelope. A slot is made on
+  // the MESSAGE thread the first time the stack holds a child k
+  // (ensureTrimSlots) and lives as long as the stack, so the audio
+  // thread only ever sees null or a finished slot; it tells by the
+  // slot's `occupant` when the child at k is a new one.
+  std::array<std::atomic<dsp::TrimSlot*>, dsp::kMaxTrimChildren> trim_slots_{};
+  void ensureTrimSlots();
+  // Whether the last run trimmed: an edge resets the slots (on) or
+  // clears the children's readouts (off). `mutable`: DSP scratch.
+  mutable bool trim_live_ = false;
+
   // One seam run's slice of the block's live MIDI, re-based to the
   // run's first sample (forEachSeamRun). Preallocated for the most the
   // input queue can deliver in a block, so slicing never touches the
@@ -363,6 +377,11 @@ class StackNode : public AudioNode {
   void renderChildren(float* const* output_channels, int num_output_channels,
                       const ProcessContext& context, const ScopeFacts& facts,
                       const timing::InnerAt& at) const;
+  /** The source trim's sum: the children's slabs → the accumulator,
+   * each child delayed by the lookahead and under its own trim. */
+  void sumTrimmed(const ChildView& kids, int child_count, int channels,
+                  const ProcessContext& context,
+                  const dsp::FinishSlot& finish) const;
 
   // Channel-pointer bound for the seam split's shifted-pointer arrays
   // (stack storage; devices never approach this).

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "effects.h"
+#include "finish.h"
 
 namespace celestrian {
 
@@ -106,8 +107,15 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
     juce::ignoreUnused(out);
   }
 
-  /** Reported processing latency (docs/vst3.md §3.4). Built-ins are 0;
-   * VST3 slots forward the plugin's report. */
+  /** Adds LIVE READOUTS to the slot's published entry (the 20 Hz poll
+   * only — never the save format): Finish's `meter`. */
+  virtual void fillMeters(juce::DynamicObject& out) const {
+    juce::ignoreUnused(out);
+  }
+
+  /** Reported processing latency (docs/vst3.md §3.4). Echo, EQ,
+   * compressor and reverb are 0; Finish reports its lookahead; VST3
+   * slots forward the plugin's report. */
   virtual int latencySamples() const { return 0; }
 
   /** True for slots that only process stereo (VST3, Q-V1): the chain
@@ -192,16 +200,46 @@ class ReverbSlot : public FxSlot {
   void doPrepare(double sample_rate) override { reverb.prepare(sample_rate); }
 };
 
+/** FINISH (docs/master_bus.md): the automatic master bus processor, a
+ * rack slot like the others — on any node, the root's being the master
+ * bus. On a STACK its source trim runs before the children sum
+ * (StackNode::renderChildren), outside this slot's process. */
+class FinishSlot : public FxSlot {
+ public:
+  FxFinish finish;
+  /** Whether the hosting stack's render is running the source trim for
+   * this slot — written by that render, each run. The trim adds its
+   * own lookahead to what the slot reports. */
+  std::atomic<bool> source_trim_live{false};
+
+  const char* typeId() const override { return "finish"; }
+  void process(float* x, int n) override { finish.process(x, n); }
+  void processStereo(float* l, float* r, int n) override {
+    finish.processStereo(l, r, n);
+  }
+  bool setParam(const juce::String& key, double value) override;
+  void fillParams(juce::DynamicObject& out) const override;
+  void fillMeters(juce::DynamicObject& out) const override;
+  /** The limiter's lookahead, and the source trim's when it runs.
+   * Audio-thread safe. */
+  int latencySamples() const override {
+    return finish.lookaheadSamples() * (source_trim_live.load() ? 2 : 1);
+  }
+
+ private:
+  void doPrepare(double sample_rate) override { finish.prepare(sample_rate); }
+};
+
 /** The chain: an IMMUTABLE ordered slot vector — a structure change
  * builds a successor with the static builders (PUBLICATION, above). */
 class FxChain {
  public:
   /** The built-in type ids, canonical signal order — the ONE list the
    * default chain, the loader, and the UI schema key on. */
-  static constexpr std::array<const char*, 4> kBuiltInTypes = {
-      "eq", "compressor", "echo", "reverb"};
+  static constexpr std::array<const char*, 5> kBuiltInTypes = {
+      "eq", "compressor", "echo", "reverb", "finish"};
 
-  /** A fresh default chain: the four built-ins, canonical order, all
+  /** A fresh default chain: the built-ins, canonical order, all
    * disabled (audibly transparent). */
   static std::unique_ptr<FxChain> makeDefault();
 
@@ -280,10 +318,23 @@ class FxChain {
    * report-only; no compensation is applied). */
   int totalLatencySamples() const;
 
+  /** The chain's Finish slot when it is ENABLED, else null (the first,
+   * should a chain ever hold two). Audio-thread safe. */
+  FinishSlot* liveFinish() const {
+    return finish_ != nullptr && finish_->enabled.load() ? finish_ : nullptr;
+  }
+  /** The delay an enabled Finish puts on this chain's output, samples
+   * (docs/master_bus.md §4); 0 without one. Audio-thread safe. */
+  int finishLatencySamples() const {
+    const FinishSlot* f = liveFinish();
+    return f != nullptr ? f->latencySamples() : 0;
+  }
+
  private:
   explicit FxChain(std::vector<std::shared_ptr<FxSlot>> slots);
 
   const std::vector<std::shared_ptr<FxSlot>> slots_;
+  FinishSlot* finish_ = nullptr;  // into slots_; found at construction
   // Promotion scratch (right channel for the fold-back path): sized
   // when the chain is built, if any slot wants stereo, and written only
   // by the audio thread from then on. Empty on an all-built-in chain.

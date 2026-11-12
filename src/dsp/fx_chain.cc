@@ -59,6 +59,12 @@ constexpr Param<FxReverb> kReverbParams[] = {
     {"mix", &FxReverb::mix, 0.0f, 1.0f},
 };
 
+// `target` is the loudness Finish brings the output to, LUFS.
+constexpr Param<FxFinish> kFinishParams[] = {
+    {"amount", &FxFinish::amount, 0.0f, 1.0f},
+    {"target", &FxFinish::target_lufs, -18.0f, -9.0f},
+};
+
 template <typename Fx, std::size_t N>
 constexpr float maxOf(const Param<Fx> (&table)[N], std::string_view key) {
   for (const auto& p : table)
@@ -124,6 +130,27 @@ void ReverbSlot::fillParams(juce::DynamicObject& out) const {
   fillFromTable(kReverbParams, reverb, out);
 }
 
+bool FinishSlot::setParam(const juce::String& key, double value) {
+  return setFromTable(kFinishParams, finish, key, value);
+}
+
+void FinishSlot::fillParams(juce::DynamicObject& out) const {
+  fillFromTable(kFinishParams, finish, out);
+}
+
+void FinishSlot::fillMeters(juce::DynamicObject& out) const {
+  juce::DynamicObject::Ptr meter = new juce::DynamicObject();
+  meter->setProperty("lufs", finish.outputLufs());
+  meter->setProperty("level", finish.levelDb());
+  juce::Array<juce::var> tone;
+  for (int b = 0; b < FxFinish::kToneBands; ++b) tone.add(finish.toneDb(b));
+  meter->setProperty("tone", tone);
+  meter->setProperty("gr", finish.glueReductionDb());
+  meter->setProperty("limit", finish.limitReductionDb());
+  meter->setProperty("latency", latencySamples());
+  out.setProperty("meter", juce::var(meter.get()));
+}
+
 // ===== Chain =====
 
 std::unique_ptr<FxChain> FxChain::makeDefault() {
@@ -148,6 +175,7 @@ std::shared_ptr<FxSlot> FxChain::makeBuiltIn(const juce::String& type_id) {
   if (type_id == "compressor") return std::make_shared<CompressorSlot>();
   if (type_id == "echo") return std::make_shared<EchoSlot>();
   if (type_id == "reverb") return std::make_shared<ReverbSlot>();
+  if (type_id == "finish") return std::make_shared<FinishSlot>();
   return nullptr;
 }
 
@@ -165,6 +193,9 @@ int FxChain::indexOfSlot(const juce::String& slot_uuid) const {
 
 FxChain::FxChain(std::vector<std::shared_ptr<FxSlot>> slots)
     : slots_(std::move(slots)) {
+  for (const auto& slot : slots_) {
+    if ((finish_ = dynamic_cast<FinishSlot*>(slot.get())) != nullptr) break;
+  }
   // Before publication: the audio thread reads the scratch's size and
   // data, so both are final by the time a chain can be run. Sized for
   // the block ceiling; a larger block skips the slots that need it
@@ -260,7 +291,10 @@ juce::var FxChain::getMetadata(bool include_persistent_state) const {
     o->setProperty("type", slot->typeId());
     o->setProperty("enabled", slot->enabled.load());
     slot->fillParams(*o);
-    if (include_persistent_state) slot->fillPersistentExtras(*o);
+    if (include_persistent_state)
+      slot->fillPersistentExtras(*o);
+    else
+      slot->fillMeters(*o);
     chain.add(juce::var(o.get()));
   }
   return juce::var(chain);

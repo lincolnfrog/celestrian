@@ -72,6 +72,11 @@ construction, so no block within it allocates:
 
 - a clip's scratch pair (`fx_scratch_`, `fx_scratch2_`) and a stack's
   mix and fx-accumulator buffers;
+- a stack's source-trim slots (master_bus.md §3): one slab pair per
+  child index, made on the message thread as children are added
+  (`StackNode::ensureTrimSlots`) and kept for the stack's life — the
+  audio thread sees null or a finished slot, and a stack it cannot
+  serve whole sums untrimmed;
 - the chain's mono → stereo promotion scratch, and the block size a
   hosted plugin is prepared for (`Vst3Slot::kMaxBlockSize`);
 - **the MIDI reserves**, each the formula for its worst case, not a

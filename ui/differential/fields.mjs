@@ -99,14 +99,15 @@ function chainRows(on) {
               for (const slot of chainOf(n)) {
                   const nth = (seen[slot.type] = (seen[slot.type] || 0) + 1);
                   const facts = Object.entries(slot)
-                      .filter(([k]) => k !== 'slot' && k !== 'type' && k !== 'enabled')
+                      .filter(([k]) => k !== 'slot' && k !== 'type' &&
+                          k !== 'enabled' && k !== 'meter')
                       .map(([k, v]) => `${k}=${typeof v === 'number' ? f32(v) : v}`);
                   out[`effects.${slot.type}${nth > 1 ? `#${nth}` : ''}`] =
                       [slot.enabled ? 'on' : 'off', ...facts].join(' ');
               }
               return out;
           },
-          note: 'each slot: its switch and every parameter (float32); slot uuids left out' },
+          note: 'each slot: its switch and every parameter (float32); slot uuids left out, and Finish\'s `meter` (live readouts of the audio: telemetry)' },
     ];
 }
 
@@ -166,7 +167,7 @@ export const FIELDS = [
       note: 'the root\'s derived audition window (windowActive, loopStart, loopEnd)' },
     ...sequenceRows('root'),
     ...chainRows('root'),
-    { field: 'name / pan / isMuted / isSoloed / midiArmed / periodSource / loopTop / retime / loopBypassed / segments / duration / playhead / effectiveQuantum / windowDomain / windowSuspended / zero / childCount / originQ / periodQ / windowStartQ / windowEndQ / qSamples / currentPeak', on: 'root',
+    { field: 'name / pan / isMuted / isSoloed / midiArmed / periodSource / loopTop / retime / loopBypassed / segments / duration / playhead / effectiveQuantum / windowDomain / windowSuspended / zero / childCount / originQ / periodQ / windowStartQ / windowEndQ / qSamples / currentPeak / trimDb', on: 'root',
       note: 'excluded: the engine\'s root is a StackNode and publishes a full node record; the mock\'s root is not a node and publishes only the rows above. No control in the UI reaches any of these on the root' },
 
     // ---- every node ----
@@ -223,6 +224,7 @@ export const FIELDS = [
     ...chainRows('node'),
     { field: 'effects.scope', on: 'node', note: 'excluded: scope telemetry, present only while a panel watches' },
     { field: 'currentPeak', on: 'node', note: 'excluded: meter telemetry' },
+    { field: 'trimDb', on: 'node', note: 'excluded: meter telemetry — how far the parent\'s Finish trims this node, from the audio itself (the mock synthesizes one)' },
     { field: 'id', on: 'node', note: 'excluded: ids differ by construction; compared as labels (path, definerId, gate keys)' },
     { field: 'isPlaying', on: 'node', note: 'excluded: the per-node content gate; no reader in ui/js (the transport\'s isPlaying is the island row)' },
     { field: 'qSamples / originQ / windowStartQ / windowEndQ', on: 'node',

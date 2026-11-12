@@ -38,11 +38,57 @@ function publishedSequence(holder) {
     };
 }
 
+/** The mock's Finish lookahead in samples (engine: 1 ms). */
+const finishLookahead = () => Math.round(getSampleRate() / 1000);
+
+/** Whether `node`'s rack holds an enabled Finish with something to work
+ * on: the transport runs and the node has content beneath it. */
+function finishWorking(node) {
+    const slot = ensureEffects(node).chain.find(s => s.type === 'finish');
+    if (!slot || !slot.enabled || !state.isPlaying) return null;
+    const sounds = n => n.duration > 0 || (n.nodes || []).some(sounds);
+    return sounds(node) ? slot : null;
+}
+
+/** Finish's readouts (the slot's `meter`, docs/master_bus.md §2),
+ * synthesized from the clock: at rest when the slot is off or nothing
+ * plays; working, the output sits at the target, Tone leans a little
+ * and Glue breathes with the amount. A stack's Finish delays twice (the
+ * source trim, then the limiter). */
+function finishMeter(node, slot) {
+    const working = finishWorking(node) === slot;
+    const t = toSeconds(state.masterPos);
+    const lookahead = finishLookahead();
+    const trims = working && node.type === 'stack' && (node.nodes || []).length > 0;
+    return {
+        lufs: working ? slot.target + 0.4 * Math.sin(t * 1.3) : -120,
+        level: working ? 3 : 0,
+        tone: [0.4, -0.2, 0, 0.3, -0.5].map(g => (working ? g * 2 * slot.amount : 0)),
+        gr: working ? slot.amount * (1.5 + Math.sin(t * 2.1)) : 0,
+        limit: working ? 0.2 * (1 + Math.sin(t * 3.7)) : 0,
+        latency: lookahead * (trims ? 2 : 1),
+    };
+}
+
+/** How far the parent's Finish trims `node` (engine: `trimDb`, the
+ * source trim, docs/master_bus.md §3): the mock blames the parent's
+ * FIRST sounding child, by the amount, and nobody else. */
+function mockTrimDb(node, parent) {
+    const slot = parent ? finishWorking(parent) : null;
+    if (!slot) return 0;
+    const sounds = n => n.duration > 0 || (n.nodes || []).some(sounds);
+    if ((parent.nodes || []).find(sounds) !== node) return 0;
+    const t = toSeconds(state.masterPos);
+    return 4 * slot.amount * (0.5 + 0.5 * Math.abs(Math.sin(t * 2.6)));
+}
+
 /** The rack as published: the chain, and — while a panel watches — a
  * synthesized scope (a spectrum that breathes with the transport, a
  * peak, the compressor's theoretical gain reduction). */
 function publishedEffects(node) {
-    const chain = ensureEffects(node).chain.map(slot => ({ ...slot }));
+    const chain = ensureEffects(node).chain.map(slot =>
+        (slot.type === 'finish' ? { ...slot, meter: finishMeter(node, slot) }
+                                : { ...slot }));
     if (!node._scopeOn) return { chain };
     const t = toSeconds(state.masterPos);
     const live = state.isPlaying ? 1 : 0;
@@ -59,7 +105,7 @@ function publishedEffects(node) {
 /** One node as the engine publishes it. A take's state is narrowed
  * here: armed is `isPendingStart` alone, `isRecording` means capturing,
  * and `duration` is then the live captured length (a new take's too). */
-function publishNode(node) {
+function publishNode(node, parent = null) {
     const isStack = node.type === 'stack';
     const Q = state.islandQ;
     const stored = storedMap(node);
@@ -93,6 +139,7 @@ function publishNode(node) {
         effects: publishedEffects(node),
         effectiveQuantum: Q,
         playhead: sounding ? at.h / pass : 0,
+        trimDb: mockTrimDb(node, parent),
         isRecording: capturing,
         isMuted: !!node.isMuted,
         midiArmed: !!node.midiArmed,
@@ -117,7 +164,7 @@ function publishNode(node) {
             windowSuspended: windowSuspendedOf(node),
             alignBypass: !!node.alignBypass,
             ...(node.sequence ? { sequence: publishedSequence(node) } : {}),
-            nodes: (node.nodes || []).map(publishNode),
+            nodes: (node.nodes || []).map(child => publishNode(child, node)),
         });
     }
     const instrument = out.effects.chain.some(s => s.isInstrument);

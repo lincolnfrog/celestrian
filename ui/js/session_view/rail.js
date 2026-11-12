@@ -14,6 +14,10 @@ import { takeVerbOwner } from './take_menu.js';
 /* The recording sub-line prints one decimal below this, whole Qs above:
  * "12.3Q…" does not fit the slot. */
 const REC_LEN_DECIMAL_MAX_Q = 9.95;
+/* The trim tick (docs/master_bus.md §3) shows above this much trim and
+ * is full at the trim's depth (engine FxFinish::kTrimDepthDb). */
+const TRIM_SHOWN_DB = 0.1;
+const TRIM_FULL_DB = 4;
 
 /** The fx chip — a rail's, and the master strip's: the count of enabled
  * slots at rest, lit with any. */
@@ -66,7 +70,7 @@ export function patchGroupAlignChip(btn, lane) {
  */
 export function patchRail(row, lane, vm) {
     if (lane.kind === 'add') return; // affordance row: nothing to patch
-    if (lane.kind === 'fx') return patchFxRow(row, lane);
+    if (lane.kind === 'fx') return patchFxRow(row, lane, vm);
     if (lane.kind === 'seq') return patchSeqGrid(row, lane, vm);
     row._lane = lane; // current lane snapshot for click handlers
     const railEl = row.querySelector('.lane-rail');
@@ -155,6 +159,24 @@ export function patchRail(row, lane, vm) {
                   (lane.comp && lane.comp.length ? ' (comped per Q cell)' : '')
                 : 'One take — ' + takeVerbOwner(lane) +
                   ' records another; click for the list');
+    }
+
+    // THE TRIM TICK (docs/master_bus.md §3): how far the parent's
+    // Finish is trimming THIS track's peaks — the bar's height, full at
+    // the trim's depth. Written only when the shown step changes.
+    const trim = row.querySelector('.rail-trim');
+    if (trim) {
+        const db = lane.trimDb || 0;
+        const shown = db > TRIM_SHOWN_DB;
+        const frac = shown ? Math.min(1, db / TRIM_FULL_DB).toFixed(2) : '0';
+        if (trim.dataset.frac !== frac) {
+            trim.dataset.frac = frac;
+            trim.style.height = `calc((100% - 12px) * ${frac})`;
+        }
+        trim.classList.toggle('on', shown);
+        setTitle(trim, shown
+            ? 'Finish is trimming this track’s peaks: −' + db.toFixed(1) + ' dB'
+            : '');
     }
 
     // THE ALIGN CHIP (docs/mic_align.md §7): a group's state. A mic's

@@ -264,8 +264,30 @@ Small, concrete, each a half-day or less unless marked. None blocks
   monitoring gesture, not a selection edit).
 - [ ] **Monitoring: a "monitor while armed" preference** (the Q20
   alternative), for interfaces without direct monitoring.
-- [ ] **Master limiter / clip protection** on the root rack (the clip
-  lamp latches today; nothing prevents the clip).
+- [x] **Master limiter / clip protection: ✅ 2026-11-09 — Finish**
+  (docs/master_bus.md): the fifth built-in rack slot, on any node —
+  HPF → Level → Tone → Glue → Makeup → lookahead limiter (−1 dBFS)
+  behind `amount` and `target`; on a stack, the SOURCE TRIM catches a
+  peak on the child that causes it before the sum
+  (`StackNode::sumTrimmed`, a `trimDb` tick on that track's rail); the
+  root's Finish delay joins the recording compensation; a bounce
+  measures the span first and renders with Level and Tone held.
+  Off by default — nothing sounds different until it is switched on.
+  Follow-ups:
+  - [ ] **Field listening.** Every number in master_bus.md §2 is a
+    first tuning (thresholds, time constants, the −4.5 dB/oct target,
+    the trim's depth and release): verified by tests for their
+    promises, not yet by ear on real sessions.
+  - [ ] **True-peak ceiling.** The limiter reads sample peaks; an
+    oversampled detector would hold inter-sample overs too.
+  - [ ] **The trim's prediction** ignores Tone and any slot between the
+    sum and Finish; the limiter catches the difference. Measure how
+    much it catches on real mixes before refining.
+  - [ ] **"Learn, then hold"** as an option beside the follower (the
+    ruling was: follow), and a default-on master Finish for new
+    projects — both the owner's call after listening.
+  - [ ] **Per-track mud:** the same per-child view could find which
+    track clouds the lows instead of EQing the mix (§7).
 - [ ] **A Q-top pulse** — the one meter-free click (Q21 leaves it as a
   possible later option; only if field use asks).
 - [ ] **Theme toggle** in Preferences (theme.js has none; the panel has

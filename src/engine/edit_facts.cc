@@ -155,8 +155,15 @@ Edit AudioEngine::applyAddSlot(Edit e) {
   if (!node || e.slot == nullptr) return {};
   auto slots = node->fxChain()->slots();
   const int slot_count = (int)slots.size();
-  const int to =
-      e.index < 0 ? slot_count : juce::jlimit(0, slot_count, e.index);
+  // AN APPEND STAYS AHEAD OF FINISH (docs/master_bus.md §6): a plugin
+  // added to the end of a rack whose last slot is Finish lands before
+  // it, so the limiter remains the last thing on the bus. A named index
+  // is taken as named.
+  const bool finish_last =
+      slot_count > 0 &&
+      juce::String(slots.back()->typeId()) == "finish";
+  const int to = e.index < 0 ? slot_count - (finish_last ? 1 : 0)
+                             : juce::jlimit(0, slot_count, e.index);
   Edit inv(Edit::Kind::RemoveSlot);
   inv.uuid = e.uuid;
   inv.s1 = e.slot->slotUuid();

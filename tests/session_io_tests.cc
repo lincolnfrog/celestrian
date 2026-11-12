@@ -145,8 +145,8 @@ class SessionIoTests : public juce::UnitTest {
       // ghost is an INSTRUMENT, so it heads the chain (makeFromSlots);
       // the effects follow in their saved order, echo first.
       const auto& loaded_slots = c->fxChain()->slots();
-      expectEquals((int)loaded_slots.size(), 5,
-                   juce::String("4 built-ins + the ghost vst3 slot"));
+      expectEquals((int)loaded_slots.size(), 6,
+                   juce::String("5 built-ins + the ghost vst3 slot"));
       expectEquals(juce::String(loaded_slots[1]->typeId()),
                    juce::String("echo"), juce::String("saved order restored"));
       expect(loaded_slots[1]->enabled.load(), "echo enabled restored");

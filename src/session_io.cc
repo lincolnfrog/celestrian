@@ -289,6 +289,16 @@ void applyEffects(AudioNode& node, const juce::var& blob, double rack_rate,
       slots.push_back(std::move(slot));
     }
   }
+  // A rack saved before Finish existed (docs/master_bus.md §6) gains
+  // the slot at its tail, off: the panel's cards are the built-ins.
+  if (!slots.empty() &&
+      std::none_of(slots.begin(), slots.end(), [](const auto& s) {
+        return juce::String(s->typeId()) == "finish";
+      })) {
+    auto finish = dsp::FxChain::makeBuiltIn("finish");
+    finish->prepare(rack_rate);
+    slots.push_back(std::move(finish));
+  }
   auto chain = slots.empty() ? dsp::FxChain::makeDefault()
                              : dsp::FxChain::makeFromSlots(std::move(slots));
   retireOrDelete(node.exchangeFxChain(chain.release()), retire);
