@@ -53,8 +53,8 @@ test('a batch of files: a card each, by tier; the panel stays up until it is clo
     await expect(heavy).toHaveAttribute('data-tier', 'warn');
     await expect(heavy.locator('.rp-tier')).toHaveText('not great');
     await expect(heavy.locator('.rp-finding.warn[data-code="bass-heavy"]'))
-        .toHaveText('Bass is 4.2 dB heavier than the balance');
-    await expect(heavy.locator('.rp-finding.car')).toHaveText(/^In a car: the bass will dominate/);
+        .toHaveText('Bass (80-300 Hz) is 1.4 dB over the reference\'s heaviest song');
+    await expect(heavy.locator('.rp-finding.car')).toHaveText(/^In a car: the deep bass will boom/);
     // Its sub bar stands up from the line; its presence bar hangs down.
     await expect(heavy.locator('.rp-band[data-band="sub"] .rp-bar')).not.toHaveClass(/down/);
     await expect(heavy.locator('.rp-band[data-band="presence"] .rp-bar')).toHaveClass(/down/);
@@ -64,9 +64,12 @@ test('a batch of files: a card each, by tier; the panel stays up until it is clo
     const clipped = card(page, '03 Clipped.wav');
     await expect(clipped).toHaveAttribute('data-tier', 'fault');
     await expect(clipped.locator('.rp-tier')).toHaveText('do not upload');
-    await expect(clipped.locator('.rp-finding.fault')).toHaveCount(2);
-    await expect(clipped.locator('.rp-finding.fault').first())
-        .toHaveText('True peak is +0.4 dBTP: it will clip when played');
+    await expect(clipped.locator('.rp-finding.fault')).toHaveCount(1);
+    await expect(clipped.locator('.rp-finding.fault'))
+        .toHaveText('12 clipped stretches (samples stuck at full scale)');
+    // Its true peak over full scale is a warning beside the fault.
+    await expect(clipped.locator('.rp-finding.warn[data-code="clip-peak"]'))
+        .toHaveText(/^True peak is \+0\.4 dBTP, over full scale/);
 
     // The tiers are told apart by colour, not by words alone.
     const edge = c => c.evaluate(e => getComputedStyle(e).borderLeftColor);

@@ -13,30 +13,49 @@ using dsp::kSilenceLufs;
 using dsp::LoudnessReading;
 using dsp::ToneBands;
 
-// ===== THE THRESHOLDS — first tunings (mastering.md §2a) =====
+// ===== THE THRESHOLDS (mastering.md §2a) =====
+//
+// The balance and the loudness range are judged against THE REFERENCE
+// (master_report.h: kReferenceRange, kWideRangeLu). The rest are first
+// tunings.
 //
 // Faults.
 constexpr float kDcFault = 0.003f;        // about −50 dBFS of offset
 constexpr double kMinRate = 44100.0;      // under it no distributor takes
 constexpr int kMinBitDepth = 16;
-// Warnings: the balance, dB against the built-in balance (mids as the
-// anchor, LoudnessReading::band_db).
-constexpr float kBassHeavyDb = 3.0f;
-constexpr float kBassThinDb = -4.0f;
-constexpr float kPresenceLowDb = -3.0f;
-constexpr float kPresenceHighDb = 4.0f;
 // Warnings: dynamics.
 constexpr float kSquashedDb = 8.0f;   // peaks this little over loudness
-constexpr float kWideRangeLu = 12.0f; // quiet parts this far under loud
 constexpr float kMonoLossLu = 3.0f;
 constexpr double kHeadSilenceSeconds = 0.5;
-// The car is the harder room: a cabin lifts the low end by itself and
-// road noise sits over the quiet and the detailed, so it warns sooner.
-constexpr float kCarBassDb = 1.5f;
-constexpr float kCarPresenceDb = -2.0f;
-constexpr float kCarRangeLu = 9.0f;
 // A level this close to a target is "as is".
 constexpr float kAsIsDb = 0.05f;
+
+/** A band's two warnings: over the reference's highest song, under its
+ * lowest. `what` names the band for a person; a tail says what will be
+ * heard, where that is worth saying. */
+struct BandWords {
+  const char* what;
+  const char* over_code;
+  const char* over_text;  // "… over the reference's <this>"
+  const char* over_tail;
+  const char* under_code;
+  const char* under_text;
+  const char* under_tail;
+};
+constexpr std::array<BandWords, ToneBands::kCount> kBandWords = {{
+    {"Deep bass (under 80 Hz)", "sub-heavy", "heaviest song", "",
+     "sub-thin", "lightest song", ""},
+    {"Bass (80-300 Hz)", "bass-heavy", "heaviest song", "",
+     "bass-thin", "lightest song", ": it may sound thin"},
+    {"", "", "", "", "", "", ""},  // the mids: the anchor
+    {"Presence (2-7 kHz)", "presence-high", "brightest song",
+     ": it may sound harsh", "presence-low", "softest song",
+     ": detail will be hard to hear"},
+    {"Top end (over 7 kHz)", "air-high", "brightest song",
+     ": it may sound sharp", "air-low", "darkest song",
+     ": it may sound closed in"},
+}};
+const int kSub = 0, kLow = 1;
 // Spotify's advice: −1 dBTP; −2 dBTP for a master louder than −14 LUFS
 // (support.spotify.com, "Loudness normalization", read 2026-11-18).
 constexpr float kLoudMasterLufs = -14.0f;
@@ -110,10 +129,6 @@ Verdict judge(const LoudnessReading& r, const FileFacts& facts) {
   const bool read = r.integrated > kSilenceLufs;
 
   // ----- FAULTS: it damages the sound, or the file is refused.
-  if (r.true_peak > kClipDbtp + kAsIsDb) {
-    v.faults.push_back({"clip-peak", "True peak is +" + db1(r.true_peak) +
-                                         " dBTP: it will clip when played"});
-  }
   if (r.clipped > 0) {
     v.faults.push_back(
         {"clipped", juce::String(r.clipped) +
@@ -140,47 +155,72 @@ Verdict judge(const LoudnessReading& r, const FileFacts& facts) {
   }
 
   // ----- WARNINGS: it is not great.
-  // The streaming ceiling: over it the lossy encode may distort.
+  // The peak. Over full scale a player or a lossy encoder may clip it
+  // (the reference itself runs to +0.4 dBTP, so this is no fault); under
+  // that, the streaming ceiling, over which the lossy encode may distort.
   const bool loud_master = r.integrated > kLoudMasterLufs + 0.5f;
   const float ceiling = loud_master ? kLoudMasterCeilingDbtp : kCeilingDbtp;
-  if (r.true_peak > ceiling + kAsIsDb && r.true_peak <= kClipDbtp + kAsIsDb) {
+  if (r.true_peak > kClipDbtp + kAsIsDb) {
+    v.warnings.push_back(
+        {"clip-peak", "True peak is +" + db1(r.true_peak) +
+                          " dBTP, over full scale: a player or a lossy encoder may clip it"});
+  } else if (r.true_peak > ceiling + kAsIsDb) {
     v.warnings.push_back(
         {"peak", "True peak " + juce::String(r.true_peak, 1) + " dBTP is over the " +
                      juce::String((int)ceiling) + " dBTP streaming ceiling" +
                      (loud_master ? " for a master this loud" : "") +
                      ": lossy encoding may distort it"});
   }
-  juce::StringArray car;
-  if (r.balance_read) {
-    const float presence = r.band_db[(size_t)kPresence];
-    if (r.low_end_db >= kBassHeavyDb) {
-      v.warnings.push_back({"bass-heavy", "Bass is " + db1(r.low_end_db) +
-                                              " dB heavier than the balance"});
-    } else if (r.low_end_db <= kBassThinDb) {
-      v.warnings.push_back({"bass-thin", "Bass is " + db1(r.low_end_db) +
-                                             " dB lighter than the balance: it may sound thin"});
+  // The balance: a band outside the range the reference's own songs
+  // span, by how far it is outside.
+  const auto over = [&](int b) {
+    return r.balance_read ? r.band_db[(size_t)b] - kReferenceRange[(size_t)b].high
+                          : 0.0f;
+  };
+  const auto under = [&](int b) {
+    return r.balance_read ? kReferenceRange[(size_t)b].low - r.band_db[(size_t)b]
+                          : 0.0f;
+  };
+  for (int b = 0; b < ToneBands::kCount; ++b) {
+    if (b == ToneBands::kMid) continue;
+    const BandWords& words = kBandWords[(size_t)b];
+    if (over(b) > kAsIsDb) {
+      v.warnings.push_back(
+          {words.over_code, juce::String(words.what) + " is " + db1(over(b)) +
+                                " dB over the reference's " + words.over_text +
+                                words.over_tail});
+    } else if (under(b) > kAsIsDb) {
+      v.warnings.push_back(
+          {words.under_code, juce::String(words.what) + " is " + db1(under(b)) +
+                                 " dB under the reference's " + words.under_text +
+                                 words.under_tail});
     }
-    if (presence <= kPresenceLowDb) {
-      v.warnings.push_back({"presence-low", "Presence is " + db1(presence) +
-                                                " dB low: detail will be hard to hear"});
-    } else if (presence >= kPresenceHighDb) {
-      v.warnings.push_back({"presence-high", "Presence is " + db1(presence) +
-                                                 " dB high: it may sound harsh"});
-    }
-    if (r.low_end_db >= kCarBassDb) car.add("the bass will dominate");
-    if (presence <= kCarPresenceDb) car.add("detail will sit under the road noise");
   }
   if (r.peakToLoudness() < kSquashedDb) {
     v.warnings.push_back(
         {"squashed", "Squashed: the peaks stand only " + db1(r.peakToLoudness()) +
                          " dB over the loudness, so the punch is gone"});
   }
-  if (r.range > kWideRangeLu) {
+  const bool wide = r.range > kWideRangeLu + kAsIsDb;
+  if (wide) {
     v.warnings.push_back(
         {"wide-range", "Quiet parts sit " + db1(r.range) +
-                           " LU under the loud ones: hard to hear anywhere noisy"});
+                           " LU under the loud ones, wider than the reference's widest song: "
+                           "hard to hear anywhere noisy"});
   }
-  if (r.range > kCarRangeLu) car.add("the quiet parts will vanish");
+  // The car's line: what a cabin and road noise make of the same
+  // findings. A cabin lifts what is under about 80 Hz the most; road
+  // noise sits over the quiet and the detailed. It speaks only when a
+  // finding above does — how much SOONER a car should warn waits on the
+  // owner's car (mastering.md §2a).
+  juce::StringArray car;
+  if (over(kSub) > kAsIsDb) {
+    car.add("the deep bass will boom");
+  } else if (over(kLow) > kAsIsDb) {
+    car.add("the bass will dominate");
+  }
+  if (under(kPresence) > kAsIsDb) car.add("detail will sit under the road noise");
+  if (wide) car.add("the quiet parts will vanish");
   if (r.mono_loss > kMonoLossLu) {
     v.warnings.push_back({"mono", "Loses " + db1(r.mono_loss) +
                                       " dB on a single speaker (phones, some clubs)"});
@@ -346,7 +386,7 @@ juce::String toText(const juce::var& report) {
       << " LU   peak-to-loudness " << num("peakToLoudness", 1) << " dB   "
       << report.getProperty("format", "").toString() << "\n";
   if ((bool)report.getProperty("balanceRead", false)) {
-    out << "  balance vs built-in (mids = 0):";
+    out << "  balance vs the reference (mids = 0):";
     if (auto* bands = report.getProperty("bands", juce::var()).getArray()) {
       for (const auto& b : *bands) {
         const double db = (double)b.getProperty("db", 0.0);

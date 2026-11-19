@@ -35,11 +35,15 @@ double lufsToMs(float lufs);
  * THE FIVE BROAD BANDS — sub, low, mid, presence, air — split from a
  * mono signal by a tree of four 24 dB/octave crossovers (Linkwitz-
  * Riley: steep enough that a pushed low end is read as low end and not
- * as mids), and the TARGET BALANCE they are judged against: the share
- * of power each band holds of a signal whose power falls 4.5 dB per
- * octave, measured through these same bands at this rate (their
- * leakage included), so a signal on the slope reads as balanced by
- * construction.
+ * as mids), and the HOUSE BALANCE they are judged against — THE
+ * REFERENCE's (mastering.md §2a, ruled 2026-11-19: Random Access
+ * Memories is the gold standard for all Celestrian music). It is built
+ * in two steps: the share of power each band holds of a signal whose
+ * power falls 4.5 dB per octave, measured through these same bands at
+ * this rate (their leakage included); then each band moved by
+ * `kReferenceDb`, where the reference's songs sit against that slope.
+ * A signal balanced like the reference's median song reads as balanced
+ * by construction.
  *
  * split() is audio-thread safe; prepare() is not (it integrates).
  */
@@ -48,6 +52,14 @@ class ToneBands {
   static constexpr int kCount = 5;
   /** The band both ends are compared with (300 Hz – 2 kHz). */
   static constexpr int kMid = 2;
+
+  /** Where the reference sits against the 4.5 dB/octave slope, dB per
+   * band with the mids as the anchor: the MEDIAN over the album's 13
+   * songs (the 24-bit / 88.2 kHz release, read by LoudnessMeter,
+   * 2026-11-19). Its top is softer than the slope; its low end is on
+   * it. The spread around these is master_report's (`kReferenceRange`). */
+  static constexpr std::array<float, kCount> kReferenceDb = {
+      -0.1f, 0.9f, 0.0f, -4.0f, -5.4f};
 
   void prepare(double sample_rate);
   void reset();
@@ -66,7 +78,8 @@ class ToneBands {
     return band;
   }
 
-  /** Band `b`'s share of a balanced signal's power; the shares sum to 1. */
+  /** Band `b`'s share of a balanced signal's power (the house balance);
+   * the shares sum to 1. */
   double targetShare(int b) const { return target_[(size_t)b]; }
 
   static const char* name(int b);

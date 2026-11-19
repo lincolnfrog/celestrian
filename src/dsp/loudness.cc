@@ -15,8 +15,9 @@ constexpr double kButterworthQ = 0.70710678;
 // The crossovers between the five bands, Hz.
 constexpr std::array<double, ToneBands::kCount - 1> kBandEdgeHz = {
     80.0, 300.0, 2000.0, 7000.0};
-// The balance the bands are judged against: power falling this fast
-// with frequency (S ∝ f^-1.5 is −4.5 dB per octave).
+// The scaffold of the balance the bands are judged against: power
+// falling this fast with frequency (S ∝ f^-1.5 is −4.5 dB per octave).
+// ToneBands::kReferenceDb then moves each band onto the reference.
 constexpr double kTargetSlopeExponent = -1.5;
 constexpr double kTargetLowHz = 30.0, kTargetHighHz = 18000.0;
 constexpr int kTargetPoints = 400;
@@ -125,6 +126,10 @@ void ToneBands::prepare(double sample_rate) {
     }
     share[kCount - 1] += power * std::norm(rest);
   }
+  // From the slope onto the reference: each band by where the
+  // reference's median song sits against the slope.
+  for (size_t b = 0; b < share.size(); ++b)
+    share[b] *= std::pow(10.0, (double)kReferenceDb[b] / 10.0);
   double total = 0.0;
   for (double s : share) total += s;
   for (size_t b = 0; b < share.size(); ++b) target_[b] = share[b] / total;

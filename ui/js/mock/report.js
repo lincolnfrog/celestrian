@@ -63,8 +63,12 @@ export function mockReport(path) {
             integrated: -7.9, truePeak: 0.4, samplePeak: 0, peakToLoudness: 8.3,
             clipped: 12, tier: 'fault',
             faults: [
-                { code: 'clip-peak', text: 'True peak is +0.4 dBTP: it will clip when played' },
                 { code: 'clipped', text: '12 clipped stretches (samples stuck at full scale)' },
+            ],
+            // Over full scale is the warning; the clipped samples are the fault.
+            warnings: [
+                { code: 'clip-peak',
+                  text: 'True peak is +0.4 dBTP, over full scale: a player or a lossy encoder may clip it' },
             ],
             services: [
                 service('Spotify', -14, -6.1, 'Spotify (-14 LUFS): turned down 6.1 dB'),
@@ -80,10 +84,14 @@ export function mockReport(path) {
                 { name: 'mid', db: 0 }, { name: 'presence', db: -2.4 },
                 { name: 'air', db: -1.9 },
             ],
+            // Each band by how far it lies outside the reference's range
+            // (engine: master_report kReferenceRange — sub to +4.3, low to +2.2).
             warnings: [
-                { code: 'bass-heavy', text: 'Bass is 4.2 dB heavier than the balance' },
-                { code: 'car', car: true,
-                  text: 'In a car: the bass will dominate, detail will sit under the road noise' },
+                { code: 'sub-heavy',
+                  text: 'Deep bass (under 80 Hz) is 0.8 dB over the reference\'s heaviest song' },
+                { code: 'bass-heavy',
+                  text: 'Bass (80-300 Hz) is 1.4 dB over the reference\'s heaviest song' },
+                { code: 'car', car: true, text: 'In a car: the deep bass will boom' },
             ],
         });
     } else if (name.includes('quiet')) {

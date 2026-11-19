@@ -135,12 +135,13 @@ export function buildReportCard(report, path = '') {
     card.appendChild(el('div', 'rp-format mono', {
         textContent: [report.format, duration(report.seconds)].filter(Boolean).join(' · ') }));
 
-    // The balance: each band against the mids, against the built-in
-    // balance. A bar up is more than a balanced mix has, down is less.
+    // The balance: each band against the mids, against the reference
+    // album's median song (docs/mastering.md §2a). A bar up is more
+    // than the reference has, down is less.
     if (report.balanceRead && Array.isArray(report.bands) && numbers.length) {
         const balance = el('div', 'rp-balance mono', {
-            title: 'Tonal balance against the built-in balance, the mids as the ' +
-                   'anchor: up = more of that band than a balanced mix has' });
+            title: 'Tonal balance against the reference album, the mids as the ' +
+                   'anchor: up = more of that band than the reference has' });
         report.bands.forEach(band => {
             const cell = el('span', 'rp-band');
             cell.dataset.band = band.name;
@@ -214,8 +215,9 @@ export function createReportPanel({ io, panel = null }) {
         head.append(el('span', 'rp-title', { textContent: 'Report' }), count, shut);
         list = el('div', 'rp-list');
         const note = el('div', 'rp-note', {
-            textContent: 'Warnings are judged against a built-in tonal balance ' +
-                'and are first tunings: trust your ears over an amber line.' });
+            textContent: 'Balance and range are judged against the reference album: ' +
+                'a band warns when it lies outside the range its songs span. ' +
+                'Trust your ears over an amber line.' });
         host.append(head, list, note);
         registerKey({
             key: 'Escape', scope: SCOPE.PANEL, ignore: ANY_MODIFIERS,

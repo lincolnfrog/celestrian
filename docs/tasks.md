@@ -207,17 +207,49 @@ Nothing in Tier D is required for 1.0.
 
 - [ ] **Warp** — a rate term on `TimeMap` (well-defined now that every
   node has an origin); WSOLA time-stretch; nested tempi as per-subtree
-  exchange rates.
-- [ ] **Islands** as first-class objects; inherit-vs-new-song; one
-  active island for now (Q10).
+  exchange rates. Pulling a library loop into a song's tempo and key
+  is NOT this: station.md §6 fits the loop once and saves it as a take.
+- [ ] **Islands** as first-class objects — now the Station's S3,
+  below: ruled as "a song is an island" (station.md §4). "Inherit" is
+  ruled out: New song always means a new bar (Q-S23). Still one active
+  island in the code (Q10); the kernel design pass is the open work
+  (station.md §4.7).
 - [ ] **ZUI navigation** — dive/exit, transitions, multi-select →
   combine.
-- [ ] **Corpus & radio** — library metadata (BPM, key), procedural
-  combination, the infinite station (C1 is its engine).
+- [ ] **The Station** — was "Corpus & radio" (docs/station.md; ruled
+  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; nothing
+  built):
+  - [ ] **S1 — Sequencer Record** (§3): the live column; a pad lands
+    on the next bar line and writes a step; a take under Record opens
+    a step; a play-once part. Done: a performed song plays back from
+    its top as it was performed. Two walls come first (§10):
+    `Sequence::kMaxSteps` = 64, and the live-take gate refusing a
+    sequence write.
+  - [ ] **S2 — The radio's frame** (§8): the section that is playing;
+    Record over a radio writes plain steps.
+  - [ ] **S3 — Islands** (§4): New song, the bed and its fade, the set
+    strip, chips, songs inside a project, each song its own Finish.
+    **A kernel design pass comes first** (§4.7; composition.md).
+  - [ ] **S4 — The crate, and Fill for drums** (§5, §6, §7.1): the
+    worker and its index; the tape-speed fit; ✕ and Never.
+  - [ ] **S5 — Notes and the stretcher** (§5.5, §6): Fill for pitched
+    roles; the rare wide reach. Judge the stretch library by ear
+    before committing to it (§6.5).
+  - [ ] **S6 — The station takes the air** (§7.3–§7.6): shapes,
+    refilled songs, thumbs, scores, the thumbs log.
+  - [ ] **S7 — The server and celestrian.com** (§9): **its own design
+    pass comes first**, and the Linux build below.
 - [ ] **Automation** — hierarchical envelopes as a VCA on the output
   stage.
 - [ ] **PhaseAligner** — crossfade synthesis at seams; zero-crossing
   micro-snap; seam audition.
+- [ ] **Pocket** — the best loop out of a long drum take, set as an
+  ordinary loop region (pocket.md; ruled 2026-11-19, unbuilt). Phases
+  P0–P5 in its §9: the rig comes first, to tune the scoring by ear on
+  real takes. P1 needs **seam fades at a stack's map seams** — kernel.md
+  §2 smooths a clip's own seams only, so a region on a kit cuts hard
+  today. P4 (a first take with no Q) needs Tier F's Q as a subdivision.
+  Its pulse measurement is the one the crate needs (station.md §5.2).
 - [ ] **Meter-aware sub-Q snap — MAYBE, not decided.** Loop-region
   slides snap to whole Q with ⌥ free (owner ruling 2026-09-23), because
   a sub-Q grid is arbitrary relative to the music (a 3/4 phrase does not
@@ -226,7 +258,8 @@ Nothing in Tier D is required for 1.0.
   then halve per zoom level (8ths, 16ths). It would bring back the time
   signatures that Q21 ("no meter") deliberately leaves out, so do this
   only if the need turns out to be real.
-- [ ] **Linux** build; **mono→stereo** recording upgrade path;
+- [ ] **Linux** build (the Station's server runs the headless engine
+  on it, station.md §9.3); **mono→stereo** recording upgrade path;
   **disable auto-quantize** toggle (revives Q3); **sharing** of
   projects and templates.
 
@@ -275,8 +308,9 @@ Small, concrete, each a half-day or less unless marked. None blocks
   Off by default — nothing sounds different until it is switched on.
   Follow-ups:
   - [ ] **Field listening.** Every number in master_bus.md §2 is a
-    first tuning (thresholds, time constants, the −4.5 dB/oct target,
-    the trim's depth and release): verified by tests for their
+    first tuning (thresholds, time constants, the trim's depth and
+    release; Tone's target is the reference's balance since
+    2026-11-19, unheard): verified by tests for their
     promises, not yet by ear on real sessions.
   - [ ] **True-peak ceiling.** The limiter reads sample peaks; an
     oversampled detector would hold inter-sample overs too.
@@ -297,9 +331,21 @@ Small, concrete, each a half-day or less unless marked. None blocks
     Project ▾ → Loudness report…, `CelestrianHeadless --report`, the
     Car listening mode on the monitor path. `ToneBands` and the
     K-weighting are now shared with Finish (steeper crossovers).
-  - [ ] **Calibrate M1 by ear and by the two LANDR albums** — the
-    owner's to run: `--report` over both, and over masters he likes;
-    set the warning thresholds and the Car curve from what they say.
+  - [x] **Re-centred on the reference: ✅ 2026-11-19** (mastering.md
+    §2a, Q-M22 — *Random Access Memories is the gold standard for all
+    Celestrian music*). Read over the owner's second album and over the
+    reference (`mastering/corpus/`, git-ignored), the first tunings
+    marked 12 of the reference's 13 songs red. Now: the house balance
+    is the reference's median song (`ToneBands::kReferenceDb`, shared
+    with Finish's Tone); a band warns only outside the range the
+    reference's own songs span (`master_report::kReferenceRange`), a
+    range only past its widest song; a true peak over full scale is
+    amber; the car's line speaks only when a finding does.
+  - [ ] **Calibrate what is left of M1 by ear** — the owner's: squashed,
+    mono and the silent head are still first tunings; the Car curve and
+    how much SOONER the car's line should warn wait on his car; Finish's
+    Tone on the new balance has not been heard. More references would
+    widen a one-album profile (M3 makes that a folder, not constants).
   - [ ] **Confirm Apple Music's and YouTube's normalization** before
     anything is tuned to their lines (from memory today; Spotify's is
     from its own page).
@@ -360,7 +406,9 @@ left open:
   a bar count), Q := loop / k, the grid and every arm/stop land on
   bars, and the definer's trims keep k. Needs a ruling on the control
   (a count on the definer's chip? on the Q lamp?) and on how k rides
-  the trim.
+  the trim. pocket.md Q-P6 recommends one — the count on the Q chip
+  with ÷2 / ×2 beside it, set by Pocket when it picks from a first
+  take — and its Phase P4 is the first feature that needs this.
 - [ ] **Group composites with drifting members** draw a static mix; a
   drifting group lane (all members drift) should draw its pass the way
   a drifting clip lane does.
@@ -713,7 +761,7 @@ records nothing).
 | # | Question | Source |
 |---|---|---|
 | 1 | Max practical nesting depth before the UI gets unwieldy? Plus the rest of the retired stacks.md's open list: a depth indicator beyond the indent, keyboard navigation into/out of stacks, whether copying a stack deep-copies its contents, and drawing the composite waveform in the collapsed view. | composition.md §10 |
-| 2 | Quantum mismatches between connected islands? | Tier D islands |
+| 2 | ~~Quantum mismatches between connected islands?~~ **RULED 2026-11-18** — islands are never connected in time: a song is an island, two islands share nothing but the output they sum into, and a hand-over is the old song's bed fading under the new one (station.md §4, Q-S5–Q-S7). | station.md §4 |
 | 3 | "Breaking out" a stack from an island — UX + implementation? | Tier D islands |
 | 4 | Connecting stacks after Q is established — polyrhythmic interaction? | recording.md |
 | 5 | ~~Stop/play policy~~ **RULED 2026-09-10** — the law now lives in session_view.md display law 15 (play starts from the play start; stop returns to it). | session_view.md law 15 |
@@ -724,6 +772,8 @@ records nothing).
 | 10 | A new take on a group (Q7-fractal) re-records every committed direct clip as one performance — should it also offer per-member retakes (one mic only), and does a per-member retake keep the group's "one take" definer status? | docs/takes.md |
 | 11 | Import onto a committed slot cuts/pads the file to the period. Should a longer file instead offer "new clip at the drop" vs "new take of this slot"? | docs/import.md |
 | 12 | ~~Grafting into the definer~~ **RULED + BUILT 2026-10-22** — a new track recorded directly inside the Q-defining group, while that group holds all the island's content, is not a second thing: no lock, it records one pass of the group's loop lined up with the group, silent where the window later widens; a sole defining track's window moves up to its group when the graft lands. The law lives in composition.md §5 and recording.md. | composition.md §5 |
+| 13 | Playing a long take again over a Pocket pick: ● on the kit is refused under its region today. Should ● record a fresh long take of any length while the old loop sounds, its pick replacing the old one? (Bends takes.md's one-period law.) | pocket.md Q-P5 |
+| 14 | When a Pocket pick or Another lands: at once, keeping the beat (P1), or on the next Q line — which needs an edit that can be asked for at a Q line, as Record's pads do. | pocket.md Q-P7; station.md §10 |
 
 Closed since the 2026-08-20 tracker: rational time (Q12), record on a
 composite (Q7), large-LCM warning (frame-health badge), windowed-lane

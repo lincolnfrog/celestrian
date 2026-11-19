@@ -157,13 +157,16 @@ test('the mock answers the engine\'s report shape, one archetype per name', asyn
 
     const heavy = await callNative('getAudioReport', '/x/02 Bass Heavy.wav');
     assert.equal(heavy.tier, 'warn');
-    assert.deepEqual(heavy.warnings.map(w => w.code), ['bass-heavy', 'car']);
-    assert.equal(heavy.warnings[1].car, true, 'the car\'s line is flagged');
-    assert.match(heavy.warnings[1].text, /^In a car: /);
+    assert.deepEqual(heavy.warnings.map(w => w.code), ['sub-heavy', 'bass-heavy', 'car']);
+    assert.equal(heavy.warnings[2].car, true, 'the car\'s line is flagged');
+    assert.match(heavy.warnings[2].text, /^In a car: /);
 
     const clipped = await callNative('getAudioReport', '/x/03 Clipped.wav');
     assert.equal(clipped.tier, 'fault');
-    assert.deepEqual(clipped.faults.map(f => f.code), ['clip-peak', 'clipped']);
+    assert.deepEqual(clipped.faults.map(f => f.code), ['clipped'],
+        'clipped samples are the fault');
+    assert.deepEqual(clipped.warnings.map(w => w.code), ['clip-peak'],
+        'a true peak over full scale is a warning, as on the reference');
 
     const quiet = await callNative('getAudioReport', '/x/quiet one.wav');
     assert.equal(quiet.tier, 'good', 'quiet is information, not a warning');

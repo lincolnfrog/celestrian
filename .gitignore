@@ -52,6 +52,10 @@ test-results/
 ui/node_modules/
 celestrian_state.json
 
+# Audio for calibrating the loudness report (docs/mastering.md): the
+# owner's masters and commercial references. Never committed.
+mastering/corpus/
+
 # Claude
 .claude/
 

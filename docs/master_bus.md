@@ -29,7 +29,7 @@ children ─→ [Source trim, per child] ─→ sum ─→ gate ─→ rack …
 | **Source trim** (§3) | on a group, trims the child that causes a peak | 1 ms lookahead, ≤ 4 dB × Amount per child |
 | **HPF** | subsonic hygiene | 28 Hz, 12 dB/oct |
 | **Level** | slow gain toward the working level, from a K-weighted (BS.1770) loudness reading | −18 LUFS, ±12 dB, ~3 s reading, falls in ~1.5 s, rises in ~4 s; gated (below) |
-| **Tone** | five broad bands measured against a −4.5 dB/oct slope; half the deviation is corrected | sub / low / mid / presence / air; ±3 dB × Amount; ~10 s |
+| **Tone** | five broad bands measured against the house balance (the reference's, below); half the deviation is corrected | sub / low / mid / presence / air; ±3 dB × Amount; ~10 s |
 | **Glue** | stereo-linked RMS compressor, sidechain high-passed at 90 Hz so the kick does not pump the mix | ratio 1 + 1.5 × Amount, 6 dB knee, 30 ms attack, dual release (100 ms / 1.5 s) |
 | **Makeup** | static gain from the working level to the target | target + 18 dB |
 | **Limiter** | lookahead brickwall, the guarantee | 1 ms, ceiling −1 dBFS (sample peak) |
@@ -47,6 +47,16 @@ report (mastering.md §2): a tree of 24 dB/octave crossovers at 80, 300,
 2 k and 7 k Hz. (Until 2026-11-18 the split was a subtractive
 12 dB/octave one, which leaked a pushed low end into the mids and read
 it at about half its size.) The K-weighting is shared the same way.
+
+**The house balance (ruled 2026-11-19, mastering.md Q-M22).** *"We
+should consider Random Access Memories the gold standard for all
+Celestrian music."* The balance Tone steers toward is that album's
+median song, as the report reads it: a −4.5 dB/octave slope moved band
+by band — sub −0.1, low +0.9, presence −4.0, air −5.4 dB against the
+mids (`ToneBands::kReferenceDb`). Until that day Tone steered toward
+the plain slope, which is brighter at the top: a mix already balanced
+like the reference was given up to 1.5 dB more presence and air at the
+default Amount (3 dB at full). **Not yet heard by the owner.**
 
 **Controls** (the parameter table in `fx_chain.cc`):
 
@@ -160,7 +170,7 @@ different until it is switched on.
   overs. An oversampled detector is the follow-up.
 - The trim predicts the ceiling without Tone and without any slot that
   sits between the sum and Finish.
-- Tone corrects sparse material toward a full-mix slope, bounded by its
-  ±3 dB range: a solo kick loop gets a little air it does not need.
+- Tone corrects sparse material toward a full mix's balance, bounded by
+  its ±3 dB range: a solo kick loop gets a little air it does not need.
 - Later: the per-track view could find which track causes low-end mud
   instead of EQing the mix.
