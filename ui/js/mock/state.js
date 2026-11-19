@@ -58,6 +58,8 @@ export const state = {
     mockAlignLags: null,
     lastImport: null,
     lastBounce: null,
+    carCheck: false,         // the Car listening mode (mock/report.js)
+    reportPicks: null,       // what the report's chooser answers; null = default
     get nodes() { return this.root.nodes; },
     set nodes(list) { this.root.nodes = list; },
 };

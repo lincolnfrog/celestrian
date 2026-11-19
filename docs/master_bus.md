@@ -41,6 +41,13 @@ by the floor alone, so a passage that stays quiet reopens it). The gaps
 between a kick's hits are not the mix. While nothing counts, the
 followers hold: in silence no gain moves.
 
+**The bands.** Tone's five bands and the balance they are judged
+against are `ToneBands` (`src/dsp/loudness.h`), shared with the offline
+report (mastering.md §2): a tree of 24 dB/octave crossovers at 80, 300,
+2 k and 7 k Hz. (Until 2026-11-18 the split was a subtractive
+12 dB/octave one, which leaked a pushed low end into the mids and read
+it at about half its size.) The K-weighting is shared the same way.
+
 **Controls** (the parameter table in `fx_chain.cc`):
 
 - `amount` 0…1 (default 0.5): scales the glue ratio, the tone range and

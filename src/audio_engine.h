@@ -11,6 +11,7 @@
 
 #include "audio_node.h"
 #include "clip_node.h"
+#include "dsp/car_check.h"
 #include "dsp/vst3_slot.h"
 #include "edit.h"
 #include "midi_input_queue.h"
@@ -243,6 +244,21 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    */
   bool importAudio(const juce::String& uuid, const juce::String& path,
                    int64_t origin_samples);
+  /**
+   * THE REPORT of the most recent successful bounce (docs/mastering.md
+   * §2): what the offline meter read of the file as written, with the
+   * three-tier verdict (master_report.h). `false` before any bounce.
+   */
+  juce::var lastBounceReport() const { return last_bounce_report_; }
+  /**
+   * THE CAR CHECK (docs/mastering.md §2a): hear the output as a car
+   * will play it — a cabin's low-end lead and road noise — on the
+   * monitor path only. A listening toggle: not undoable, not saved,
+   * never in a bounce or a take, and the master meters go on reading
+   * the master itself.
+   */
+  void setCarCheck(bool on) { car_check_on_.store(on); }
+  bool carCheck() const { return car_check_on_.load(); }
   /**
    * A MIDI clip's notes for the piano-roll tile (docs/vst3.md §8.5):
    * [[posQnum, posQden, note, velocity, lenQnum, lenQden], ...], note-on
@@ -994,6 +1010,17 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // directly.
   std::atomic<float> master_vu_l_{0.0f};
   std::atomic<float> master_vu_r_{0.0f};
+
+  // THE CAR CHECK (docs/mastering.md §2a): the listening mode, run on
+  // the device's output after the meters above — so they go on showing
+  // the master, and no bounce or take can ever hold it. The switch is
+  // the message thread's; the DSP is the audio thread's.
+  std::atomic<bool> car_check_on_{false};
+  celestrian::dsp::CarCheck car_check_;
+
+  // The report of the most recent successful bounce (mastering.md §2);
+  // false before one. Message thread only.
+  juce::var last_bounce_report_{false};
 
   // --- Pre-record ring (docs/performance.md §3): device input captured
   // continuously, so a recording clip maps its positions to input ARRIVAL

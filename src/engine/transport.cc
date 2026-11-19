@@ -164,6 +164,10 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // 0..1), written by the callback.
   state.setProperty("masterVuL", (double)master_vu_l_.load());
   state.setProperty("masterVuR", (double)master_vu_r_.load());
+  // The Car check's switch (docs/mastering.md §2a): a listening mode on
+  // the monitor path, so the page can show that the speakers are not
+  // playing the master as it is.
+  state.setProperty("carCheck", car_check_on_.load());
   state.setProperty("canUndo", canUndo());
   state.setProperty("canRedo", canRedo());
   state.setProperty("perf", makePerfState());

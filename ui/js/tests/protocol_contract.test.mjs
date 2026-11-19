@@ -231,6 +231,7 @@ test('the mock answers true for a verb nothing can refuse, and a uuid for the ve
         setSlotParam: s => [s.a, eqOf(s.a), 'low', 3],
         setMidiArmed: s => [s.a, true],
         setEffectScope: s => [s.a, true],
+        setCarCheck: () => [true],
         scanPlugins: () => [],
         nativeLog: () => ['a line'],
         renameProject: () => ['a name'],

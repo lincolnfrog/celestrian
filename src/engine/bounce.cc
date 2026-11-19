@@ -16,6 +16,7 @@
 #include "../clip_node.h"
 #include "../graph_snapshot.h"
 #include "../heard_index.h"
+#include "../master_report.h"
 #include "../stack_node.h"
 #include "../timing.h"
 #include "engine_internal.h"
@@ -252,6 +253,18 @@ bool AudioEngine::bounce(const juce::String& uuid,
   const juce::File file(wav_path);
   const bool ok =
       writeStereoWav(file, sample_rate, audio, head, (int)(kept - head));
+  // THE REPORT (docs/mastering.md §2): the file as written, read by the
+  // offline meter — what the page shows once the bounce answers.
+  if (ok) {
+    celestrian::master_report::FileFacts facts;
+    facts.name = file.getFileName();
+    facts.path = file.getFullPathName();
+    facts.bit_depth = 32;
+    facts.format = "WAV 32-bit float " +
+                   juce::String(sample_rate / 1000.0, 1) + " kHz stereo";
+    last_bounce_report_ = celestrian::master_report::reportOfBuffer(
+        audio, head, (int)(kept - head), sample_rate, facts);
+  }
   juce::Logger::writeToLog(
       "AudioEngine: bounce of " + uuid + " -> " + file.getFullPathName() +
       (ok ? " (" + juce::String(span) + " span + " + juce::String(kept - body) +

@@ -76,6 +76,14 @@ the file still starts on the node's top. Every Finish returns to its
 live state afterwards. Without a Finish the bounce is one pass, as
 below.
 
+## The report
+
+Every bounce that writes its file is read by the offline meter as
+written (mastering.md §2): `getLastBounceReport` answers its loudness,
+true peak, range, balance and three-tier verdict, and the page shows it
+as a card, the status line saying how the file came out ("Bounced —
+good"). The report changes nothing in the file.
+
 ## The tail
 
 Past the span every block carries `ProcessContext::content_silent`:

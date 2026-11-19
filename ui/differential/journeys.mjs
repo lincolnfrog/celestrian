@@ -1786,6 +1786,20 @@ journey('fx/finish', async s => {
     await s.callLive('setSlotEnabled', '@ROOT', s.slot('@ROOT', 'finish'), false);
 });
 
+// The Car check (docs/mastering.md §2a): a listening switch, published
+// as `carCheck` — on, off, and only `true` turns it on. No undo step.
+// (The report verbs answer values read from audio; they are held to
+// the protocol's shape on each side: js/tests/report.test.mjs for the
+// mock, e2e_engine/report.spec.js for the engine.)
+journey('monitor/car-check', async s => {
+    await s.take('@A', Q);
+    await s.callLive('setCarCheck', true);
+    await s.callLive('setCarCheck', false);
+    await s.callLive('setCarCheck', 'yes');
+    await s.callLive('setCarCheck', true);
+    await s.callLive('undo');                      // the take — never the switch
+});
+
 // ------------------------------------------------------- refusals and undo
 
 // A refused edit records nothing. From an empty history every undoable

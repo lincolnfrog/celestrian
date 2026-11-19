@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include "effects.h"
+#include "loudness.h"
 
 namespace celestrian::dsp {
 
@@ -65,7 +66,7 @@ class LookaheadGain {
  */
 class FxFinish {
  public:
-  static constexpr int kToneBands = 5;
+  static constexpr int kToneBands = ToneBands::kCount;
 
   /** The level every later stage is tuned for, LUFS. */
   static constexpr float kWorkingLufs = -18.0f;
@@ -147,8 +148,7 @@ class FxFinish {
   std::array<std::array<Biquad, kToneBands>, 2> tone_;
   std::array<std::array<Biquad, 2>, 2> k_in_, k_out_;
   std::array<Biquad, 2> sidechain_hpf_;
-  std::array<Biquad, kToneBands - 1> band_lp_;  // the measuring crossovers
-  std::array<double, kToneBands> band_target_{};  // shares, sum 1
+  ToneBands bands_;  // the measuring bands and their target balance
 
   // One-pole coefficients at the prepared rate.
   float c_gate_ = 0, c_loud_ = 0, c_band_ = 0, c_rms_ = 0, c_out_ = 0;

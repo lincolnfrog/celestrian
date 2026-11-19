@@ -133,11 +133,13 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/take_storage.cc
     src/stack_node.cc
     src/session_io.cc
+    src/master_report.cc
     src/project_manager.cc
     src/plugin_host_service.cc
     src/plugin_scan_worker.cc
     src/dsp/effects.cc
     src/dsp/finish.cc
+    src/dsp/loudness.cc
     src/dsp/fx_chain.cc
     src/dsp/vst3_slot.cc
     src/dsp/mic_align.cc
@@ -289,6 +291,7 @@ target_sources(CelestrianTests PRIVATE
     tests/effects_stereo_tests.cc
     tests/effects_tests.cc
     tests/finish_tests.cc
+    tests/loudness_tests.cc
     tests/stereo_pan_tests.cc
     tests/output_stage_tests.cc
     tests/one_shot_tests.cc

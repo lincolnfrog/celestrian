@@ -26,21 +26,15 @@ constexpr double kLevelRiseSeconds = 4.0;
 constexpr double kLoudReady = 0.05;
 
 // --- Tone ---
-// The measuring crossovers between the five bands, Hz.
-constexpr std::array<double, FxFinish::kToneBands - 1> kBandEdgeHz = {
-    80.0, 300.0, 2000.0, 7000.0};
-// The correcting filters: a shelf at each end, a wide bell per middle
-// band (centre = the band's geometric middle).
+// The measuring bands and the balance Tone steers toward are ToneBands
+// (loudness.h), shared with the offline report. The correcting
+// filters: a shelf at each end, a wide bell per middle band (centre =
+// the band's geometric middle).
 constexpr double kToneSubShelfHz = 80.0;
 constexpr double kToneLowHz = 155.0, kToneLowQ = 0.9;
 constexpr double kToneMidHz = 775.0, kToneMidQ = 0.5;
 constexpr double kTonePresenceHz = 3700.0, kTonePresenceQ = 0.8;
 constexpr double kToneAirShelfHz = 7000.0;
-// The balance Tone steers toward: power falling this fast with
-// frequency (S ∝ f^-1.5 is −4.5 dB per octave).
-constexpr double kTargetSlopeExponent = -1.5;
-constexpr double kTargetLowHz = 30.0, kTargetHighHz = 18000.0;
-constexpr int kTargetPoints = 400;
 constexpr float kToneRangeDb = 3.0f;
 // Half of a deviation is corrected: toward the slope, not onto it.
 constexpr float kToneCorrection = 0.5f;
@@ -68,47 +62,13 @@ constexpr double kLimiterReleaseSeconds = 0.080;
 // --- Readouts ---
 constexpr double kOutSeconds = 1.0;
 constexpr float kShownFallDbPerSecond = 12.0f;
-constexpr float kSilenceLufs = -120.0f;
 
 constexpr double kTinyPower = 1.0e-12;
 
 float dbToGain(float db) { return std::exp(db * 0.11512925f); }
 
-/** BS.1770 loudness of a K-weighted mean square summed over channels. */
-float msToLufs(double ms) {
-  return ms > kTinyPower ? -0.691f + 10.0f * (float)std::log10(ms)
-                         : kSilenceLufs;
-}
-
-double lufsToMs(float lufs) { return std::pow(10.0, (lufs + 0.691) / 10.0); }
-
 float onePole(double seconds, double sample_rate) {
   return (float)(1.0 - std::exp(-1.0 / (seconds * sample_rate)));
-}
-
-/** The K-weighting pair of BS.1770 at any rate (the analog prototypes,
- * bilinear-transformed): a +4 dB shelf near 1.7 kHz, then a high-pass
- * near 38 Hz. */
-void setKWeighting(std::array<Biquad, 2>& k, double sr) {
-  const double pi = juce::MathConstants<double>::pi;
-  {
-    const double f0 = 1681.974450955533, gain_db = 3.999843853973347;
-    const double q = 0.7071752369554196;
-    const double K = std::tan(pi * f0 / sr);
-    const double Vh = std::pow(10.0, gain_db / 20.0);
-    const double Vb = std::pow(Vh, 0.4996667741545416);
-    k[0].setCoefficients(Vh + Vb * K / q + K * K, 2.0 * (K * K - Vh),
-                         Vh - Vb * K / q + K * K, 1.0 + K / q + K * K,
-                         2.0 * (K * K - 1.0), 1.0 - K / q + K * K);
-  }
-  {
-    const double f0 = 38.13547087602444, q = 0.5003270373238773;
-    const double K = std::tan(pi * f0 / sr);
-    const double a0 = 1.0 + K / q + K * K;
-    // The standard leaves this numerator unnormalized (1, −2, 1).
-    k[1].setCoefficients(a0, -2.0 * a0, a0, a0, 2.0 * (K * K - 1.0),
-                         1.0 - K / q + K * K);
-  }
 }
 }  // namespace
 
@@ -196,36 +156,9 @@ void FxFinish::prepare(double sample_rate) {
     for (auto& f : k_out_[(size_t)ch]) f.reset();
     for (auto& f : tone_[(size_t)ch]) f.reset();
   }
-  for (size_t b = 0; b < band_lp_.size(); ++b) {
-    band_lp_[b].setLowPass(sr_, kBandEdgeHz[b], kButterworthQ);
-    band_lp_[b].reset();
-  }
-
-  // THE TARGET BALANCE: the share of power each measuring band holds of
-  // a signal on the target slope, through the bands as they really are
-  // at this rate (their leakage included) — so a signal on the slope
-  // reads as balanced by construction.
-  {
-    std::array<double, kToneBands> share{};
-    const double high = std::min(kTargetHighHz, 0.45 * sr_);
-    for (int j = 0; j < kTargetPoints; ++j) {
-      const double f = kTargetLowHz *
-                       std::pow(high / kTargetLowHz,
-                                (double)j / (double)(kTargetPoints - 1));
-      const double w = 2.0 * juce::MathConstants<double>::pi * f / sr_;
-      // Log-spaced points: each stands for a slice of width ∝ f.
-      const double power = std::pow(f, kTargetSlopeExponent) * f;
-      std::array<std::complex<double>, kToneBands - 1> lp;
-      for (size_t b = 0; b < lp.size(); ++b) lp[b] = band_lp_[b].response(w);
-      share[0] += power * std::norm(lp[0]);
-      for (size_t b = 1; b < lp.size(); ++b)
-        share[b] += power * std::norm(lp[b] - lp[b - 1]);
-      share[kToneBands - 1] += power * std::norm(1.0 - lp[lp.size() - 1]);
-    }
-    double total = 0.0;
-    for (double s : share) total += s;
-    for (size_t b = 0; b < share.size(); ++b) band_target_[b] = share[b] / total;
-  }
+  // The measuring bands and THE TARGET BALANCE they are judged against
+  // (ToneBands, loudness.h).
+  bands_.prepare(sr_);
 
   c_gate_ = onePole(kGateSeconds, sr_);
   c_loud_ = onePole(kLoudSeconds, sr_);
@@ -278,7 +211,8 @@ std::array<float, FxFinish::kToneBands> FxFinish::toneWanted(
   for (size_t b = 0; b < want.size(); ++b) {
     const double share = band_ms[b] / total;
     const float deviation_db =
-        10.0f * (float)std::log10(std::max(share, 1.0e-12) / band_target_[b]);
+        10.0f * (float)std::log10(std::max(share, 1.0e-12) /
+                                  bands_.targetShare((int)b));
     if (deviation_db < kToneAbsentDb) continue;
     want[b] = juce::jlimit(-range_db, range_db, -kToneCorrection * deviation_db);
   }
@@ -349,8 +283,7 @@ void FxFinish::run(float* l, float* r, int n) {
     // The measuring bands run always (their state is continuous); what
     // they read counts only over the gate.
     const float mid = 0.5f * (xl + xr);
-    std::array<float, kToneBands - 1> lp;
-    for (size_t b = 0; b < lp.size(); ++b) lp[b] = band_lp_[b].processSample(mid);
+    const std::array<float, kToneBands> band = bands_.split(mid);
     // THE GATE: over the absolute floor, the mix's ungated loudness is
     // read (`open_ms`); what is within the relative gate of THAT is what
     // Level and Tone measure. Silence closes both, so nothing drifts;
@@ -364,10 +297,6 @@ void FxFinish::run(float* l, float* r, int n) {
     }
     if (counted) {
       heard_ = true;
-      std::array<float, kToneBands> band;
-      band[0] = lp[0];
-      for (size_t b = 1; b < lp.size(); ++b) band[b] = lp[b] - lp[b - 1];
-      band[kToneBands - 1] = mid - lp[lp.size() - 1];
       live_.loud_ms += c_loud_ * (power - live_.loud_ms);
       live_.loud_weight *= 1.0 - c_loud_;
       for (size_t b = 0; b < band.size(); ++b) {

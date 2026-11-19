@@ -52,6 +52,7 @@
 #include "../audio_engine.h"
 #include "../bridge_dispatch.h"
 #include "../clip_node.h"
+#include "../master_report.h"
 #include "../period_law.h"
 #include "../plugin_host_service.h"
 #include "../plugin_scan_worker.h"
@@ -137,6 +138,8 @@ class Host {
     handlers_["bounceWithDialog"] = refuse(false);
     handlers_["importAudioWithDialog"] = refuse(false);
     handlers_["chooseProjectsRoot"] = refuse(juce::String());
+    handlers_["chooseAudioForReport"] =
+        refuse(juce::var(juce::Array<juce::var>()));
     handlers_["warpPointer"] = refuse(false);
     handlers_["openPluginEditor"] = refuse(false);
     engine_.setOnSessionLoaded(
@@ -858,6 +861,46 @@ void checkProtocol(const Options& o, Host& host) {
 
 void onSignal(int) { g_quit.store(true); }
 
+/**
+ * `--report PATH…` (docs/mastering.md §2): read audio files — and the
+ * audio in any folder named — with the offline meter and print each
+ * one's report, then exit. No engine, no server. `--json` prints the
+ * reports as one JSON array instead. Exits 1 when a file could not be
+ * read, else 0 (a FAULT verdict is a finding, not a failure to run).
+ */
+int runReport(const juce::StringArray& args) {
+  juce::Array<juce::File> picked;
+  const bool json = args.contains("--json");
+  for (int i = args.indexOf("--report") + 1; i < args.size(); ++i) {
+    if (args[i].startsWith("--")) continue;
+    picked.add(juce::File::getCurrentWorkingDirectory().getChildFile(args[i]));
+  }
+  const juce::StringArray paths =
+      celestrian::master_report::audioFilesIn(picked);
+  if (paths.isEmpty()) {
+    std::cerr << "report: no audio files (wav, aif, aiff, flac) in what was named\n";
+    return 1;
+  }
+  juce::Array<juce::var> reports;
+  bool unread = false;
+  for (const auto& path : paths) {
+    const juce::var report =
+        celestrian::master_report::reportOfFile(juce::File(path));
+    unread = unread || !report.isObject();
+    if (json) {
+      reports.add(report);
+    } else if (report.isObject()) {
+      std::cout << celestrian::master_report::toText(report) << "\n";
+    } else {
+      std::cout << "UNREAD " << juce::File(path).getFileName()
+                << "\n  (could not be read)\n\n";
+    }
+    std::cout.flush();
+  }
+  if (json) std::cout << juce::JSON::toString(juce::var(reports)) << "\n";
+  return unread ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -866,6 +909,8 @@ int main(int argc, char* argv[]) {
   // The plugin scan re-launches this executable as its worker.
   if (celestrian::scan_worker::isWorkerInvocation(args))
     return celestrian::scan_worker::run(args);
+  // The offline report: a command of its own, no engine behind it.
+  if (args.contains("--report")) return runReport(args);
 
   const juce::ScopedJuceInitialiser_GUI juce_runtime;
   StdoutLogger logger;

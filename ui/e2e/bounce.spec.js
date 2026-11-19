@@ -29,7 +29,9 @@ test('"Bounce selected…" starts at the ↺ AS SHOWN — a loop that slots in o
     // The song opens on the same sample: the stem lines up with it.
     await bounce('Bounce song…');
     await bounced('mock-root', 5);
-    await expect(page.locator('#log-line')).toHaveText('Bounced');
+    // The bounce's report follows it, and the line says how the file
+    // came out (docs/mastering.md §2; report.spec.js).
+    await expect(page.locator('#log-line')).toHaveText('Bounced — good');
     // The placing loop opens on its own ↺ — moved 1Q into its region,
     // the frame follows it (6Q), and so does every stem.
     await call(page, 'setTiming', b, 0, 5 * Q);

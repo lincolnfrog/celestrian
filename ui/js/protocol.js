@@ -105,6 +105,19 @@ export const BRIDGE_METHODS = [
     { name: 'importAudio', params: ['uuid', 'path', 'originSamples'], returns: 'bool — the file became a take' },
     { name: 'importAudioWithDialog', params: ['uuid', 'originSamples'], returns: 'bool — the file became a take' },
 
+    // The report (docs/mastering.md §2): what the offline meter reads
+    // of an audio file — integrated loudness, true peak, range, the
+    // balance — with the three-tier verdict (faults, warnings, what
+    // each service does to the level). getLastBounceReport is the same
+    // of the most recent bounce as written. chooseAudioForReport opens
+    // the native chooser (files and folders) and answers the audio paths.
+    { name: 'getAudioReport', params: ['path'], read: true, returns: '{ok, name, path, format, sampleRate, channels, bitDepth, seconds, integrated, momentaryMax, shortTermMax, range, truePeak, samplePeak, peakToLoudness, dc, clipped, headSilence, tailSilence, monoLoss, balanceRead, bands: [{name, db}], lowEnd, tier, faults: [{code, text}], warnings: [{code, text, car?}], services: [{name, target, change, text}]}; false unreadable' },
+    { name: 'getLastBounceReport', params: [], read: true, returns: 'the report of the last bounce (as getAudioReport); false before one' },
+    { name: 'chooseAudioForReport', params: [], returns: '[path, ...] — the audio files picked or inside the folders picked; [] cancelled' },
+    // The Car check (docs/mastering.md §2a): hear the output as a car
+    // plays it, on the monitor path only. Published as `carCheck`.
+    { name: 'setCarCheck', params: ['on'] },
+
     // A MIDI clip's notes, paired (docs/vst3.md §8.5). Empty for an
     // audio clip or while a take is live on it.
     { name: 'getMidiNotes', params: ['uuid'], read: true, returns: '[[posQnum, posQden, note, velocity, lenQnum, lenQden], ...]' },

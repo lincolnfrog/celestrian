@@ -159,6 +159,8 @@ export const FIELDS = [
     // ---- the root's own facts ----
     { field: 'gain', on: 'root', read: st => f32(st.gain === undefined ? 1 : st.gain),
       note: 'the master fader' },
+    { field: 'carCheck', on: 'island', read: st => bool(st.carCheck),
+      note: 'the Car check\'s switch: a listening mode on the monitor path (docs/mastering.md §2a)' },
     { field: 'anchored', on: 'root', read: st => bool(st.anchored),
       note: 'the root carries a song\'s anchor' },
     { field: 'origin', on: 'root', read: st => (st.anchored ? fromZero(st.origin, st) : undefined),

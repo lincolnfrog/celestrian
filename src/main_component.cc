@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "bridge_dispatch.h"
+#include "master_report.h"
 
 // ---------------------------------------------------------------------------
 // The WebView bridge: every entry of the shared table
@@ -116,6 +117,11 @@ juce::WebBrowserComponent::Options MainComponent::browserOptions() {
   bindWindowVerb("chooseProjectsRoot", 0, juce::var(),
                  [this](const Args&, Completion completion) {
                    chooseProjectsRoot(std::move(completion));
+                 });
+  bindWindowVerb("chooseAudioForReport", 0,
+                 juce::var(juce::Array<juce::var>()),
+                 [this](const Args&, Completion completion) {
+                   chooseAudioForReport(std::move(completion));
                  });
   // False when there is no editor to show: no such plugin slot, or a
   // placeholder whose plugin is missing.
@@ -304,6 +310,35 @@ void MainComponent::chooseProjectsRoot(Completion done) {
         answer(project_manager_.setBase(dir)
                    ? project_manager_.baseFolder().getFullPathName()
                    : juce::String());
+      });
+}
+
+void MainComponent::chooseAudioForReport(Completion done) {
+  // Several picks, files and folders alike: chooseThen hands on one
+  // file, so this chooser is opened here, by the same one-at-a-time
+  // rule (the call of a chooser it replaces is answered cancelled).
+  const juce::var none{juce::Array<juce::var>()};
+  if (auto answer = std::exchange(cancel_open_chooser_, nullptr)) answer();
+  chooser_ = std::make_unique<juce::FileChooser>(
+      "Audio to report on",
+      project_manager_.born()
+          ? project_manager_.folder()
+          : juce::File::getSpecialLocation(juce::File::userMusicDirectory),
+      "*.wav;*.aif;*.aiff;*.flac");
+  cancel_open_chooser_ = [done, none] { done(none); };
+  chooser_->launchAsync(
+      juce::FileBrowserComponent::openMode |
+          juce::FileBrowserComponent::canSelectFiles |
+          juce::FileBrowserComponent::canSelectDirectories |
+          juce::FileBrowserComponent::canSelectMultipleItems,
+      [this, done](const juce::FileChooser& fc) {
+        cancel_open_chooser_ = nullptr;
+        juce::Array<juce::var> paths;
+        for (const auto& path :
+             celestrian::master_report::audioFilesIn(fc.getResults())) {
+          paths.add(path);
+        }
+        done(juce::var(paths));
       });
 }
 

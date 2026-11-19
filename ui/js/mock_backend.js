@@ -76,6 +76,8 @@ import {
 } from './mock/projects.js';
 import { bounce, bounceWithDialog } from './mock/bounce.js';
 import { importAudio, importAudioWithDialog } from './mock/import.js';
+import { getAudioReport, getLastBounceReport, chooseAudioForReport, setCarCheck }
+    from './mock/report.js';
 import { getMidiNotes } from './mock/midi.js';
 import './mock/scenarios.js';  // loading it boots the empty session
 
@@ -87,6 +89,7 @@ export { startTransport, pauseTransport, advanceBy, stepClock,
 export { loadScenario } from './mock/scenarios.js';
 export { getLastBounce } from './mock/bounce.js';
 export { getLastImport } from './mock/import.js';
+export { setReportPicks } from './mock/report.js';
 // Set the rate BEFORE loadScenario: fixture lengths are read at load.
 export { getSampleRate, setSampleRate, quantumSamples } from './mock/rate.js';
 
@@ -124,6 +127,10 @@ export const handlers = {
     bounceWithDialog,
     importAudio,
     importAudioWithDialog,
+    getAudioReport,
+    getLastBounceReport,
+    chooseAudioForReport,
+    setCarCheck,
     getMidiNotes,
     setProjectsRoot,
     chooseProjectsRoot,

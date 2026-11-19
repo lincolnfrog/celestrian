@@ -58,6 +58,8 @@ export function loadScenario(name) {
     state.islandQ = 0;
     state.definerDesignation = '';
     state.mockAlignLags = null;
+    state.carCheck = false;
+    state.reportPicks = null;
     state.nextId = 1;
     state.root = freshRoot();
     ensureEffects(state.root);

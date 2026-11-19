@@ -94,6 +94,10 @@ class MainComponent : public juce::Component, public juce::Timer {
   /** Preferences (docs/projects.md): a directory for the projects
    * root; answers the path now in force. */
   void chooseProjectsRoot(Completion done);
+  /** The report (docs/mastering.md §2): audio files, or folders of
+   * them, to read — answered as the list of audio file paths they hold
+   * (master_report::audioFilesIn), [] when dismissed. */
+  void chooseAudioForReport(Completion done);
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

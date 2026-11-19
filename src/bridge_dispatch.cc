@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "dsp/vst3_slot.h"
+#include "master_report.h"
 #include "timing.h"
 
 namespace celestrian::bridge {
@@ -296,6 +297,26 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    return e->importAudio(args[0].toString(), args[1].toString(),
                                          (int64_t)(double)args[2]);
+                 }),
+      // THE REPORT (docs/mastering.md §2): what the offline meter reads
+      // of an audio file, with the three-tier verdict; false when the
+      // file cannot be read. And the same of the last bounce, as
+      // written; false before one.
+      valueMethod(
+          "getAudioReport", 1,
+          [](const auto& args) {
+            return celestrian::master_report::reportOfFile(
+                juce::File(args[0].toString()));
+          },
+          juce::var(false)),
+      valueMethod("getLastBounceReport", 0,
+                  [e](const auto&) { return e->lastBounceReport(); }),
+      // The Car check (mastering.md §2a): a listening mode on the
+      // monitor path. A knob: nothing refuses it; only `true` turns it
+      // on.
+      voidMethod("setCarCheck", 1,
+                 [e](const auto& args) {
+                   e->setCarCheck(args[0].isBool() && (bool)args[0]);
                  }),
       // MIDI lane rendering (docs/vst3.md §8.5): notes on demand.
       valueMethod(

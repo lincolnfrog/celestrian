@@ -288,6 +288,27 @@ Small, concrete, each a half-day or less unless marked. None blocks
     projects — both the owner's call after listening.
   - [ ] **Per-track mud:** the same per-child view could find which
     track clouds the lows instead of EQing the mix (§7).
+- [ ] **Master & Release** (docs/mastering.md; Part A ruled
+  2026-11-18, order M1 → M2 → M3):
+  - [x] **M1 — the report and the Car check: ✅ 2026-11-18**
+    (mastering.md §2b): the offline BS.1770 meter (`LoudnessMeter`,
+    pinned by the EBU signals and against ffmpeg), the three-tier
+    verdict (`master_report.cc`), a card per bounce and per file from
+    Project ▾ → Loudness report…, `CelestrianHeadless --report`, the
+    Car listening mode on the monitor path. `ToneBands` and the
+    K-weighting are now shared with Finish (steeper crossovers).
+  - [ ] **Calibrate M1 by ear and by the two LANDR albums** — the
+    owner's to run: `--report` over both, and over masters he likes;
+    set the warning thresholds and the Car curve from what they say.
+  - [ ] **Confirm Apple Music's and YouTube's normalization** before
+    anything is tuned to their lines (from memory today; Spotify's is
+    from its own page).
+  - [ ] **M2** — true-peak ceiling in Finish; the Master verb (hold,
+    verify, correct); 24-bit; the song-once span; hold + A/B; the
+    Brightness and Bass sliders.
+  - [ ] **M3** — profiles; warnings that name the track; the fix
+    button. **M4** stem-aware moves. **M5** the release folder and the
+    outside checker.
 - [ ] **A Q-top pulse** — the one meter-free click (Q21 leaves it as a
   possible later option; only if field use asks).
 - [ ] **Theme toggle** in Preferences (theme.js has none; the panel has

@@ -190,6 +190,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     }
   }
 
+  // THE CAR CHECK (docs/mastering.md §2a), last of all: a listening
+  // mode on what reaches the device. The graph, the fades and the
+  // meters above are done, so nothing but the speakers hears it.
+  car_check_.process(output_channel_data, num_output_channels, num_samples,
+                     car_check_on_.load(std::memory_order_relaxed));
+
   updatePerfMeters(entry_ticks, num_samples);
 }
 

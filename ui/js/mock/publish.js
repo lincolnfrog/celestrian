@@ -224,6 +224,7 @@ export function readState() {
         masterPos: viewMasterPos(),
         masterVuL: mockMasterVu(0),
         masterVuR: mockMasterVu(1.3),
+        carCheck: !!state.carCheck,
         islandPos: state.masterPos - state.islandZero,
         islandZero: state.islandZero,
         definerId: definer ? definer.id : '',
