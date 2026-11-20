@@ -53,12 +53,12 @@ test('a batch of files: a card each, by tier; the panel stays up until it is clo
     await expect(heavy).toHaveAttribute('data-tier', 'warn');
     await expect(heavy.locator('.rp-tier')).toHaveText('not great');
     await expect(heavy.locator('.rp-finding.warn[data-code="bass-heavy"]'))
-        .toHaveText('Bass (80-300 Hz) is 1.4 dB over the reference\'s heaviest song');
+        .toHaveText('Bass (80-300 Hz) is 0.3 dB over the reference\'s heaviest song');
     await expect(heavy.locator('.rp-finding.car')).toHaveText(/^In a car: the deep bass will boom/);
     // Its sub bar stands up from the line; its presence bar hangs down.
     await expect(heavy.locator('.rp-band[data-band="sub"] .rp-bar')).not.toHaveClass(/down/);
     await expect(heavy.locator('.rp-band[data-band="presence"] .rp-bar')).toHaveClass(/down/);
-    await expect(heavy.locator('.rp-band[data-band="sub"] .rp-band-db')).toHaveText('+5.1');
+    await expect(heavy.locator('.rp-band[data-band="sub"] .rp-band-db')).toHaveText('+4.2');
 
     // Do not upload.
     const clipped = card(page, '03 Clipped.wav');

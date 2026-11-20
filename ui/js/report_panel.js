@@ -135,13 +135,14 @@ export function buildReportCard(report, path = '') {
     card.appendChild(el('div', 'rp-format mono', {
         textContent: [report.format, duration(report.seconds)].filter(Boolean).join(' · ') }));
 
-    // The balance: each band against the mids, against the reference
-    // album's median song (docs/mastering.md §2a). A bar up is more
-    // than the reference has, down is less.
+    // The balance: the piece's tonal SHAPE against the reference
+    // album's median song (docs/mastering.md §2a). No band is the
+    // yardstick — the mids are a bar like the others. A bar up is more
+    // of that band than the reference has, down is less.
     if (report.balanceRead && Array.isArray(report.bands) && numbers.length) {
         const balance = el('div', 'rp-balance mono', {
-            title: 'Tonal balance against the reference album, the mids as the ' +
-                   'anchor: up = more of that band than the reference has' });
+            title: 'Tonal shape against the reference album: ' +
+                   'up = more of that band than the reference has, down = less' });
         report.bands.forEach(band => {
             const cell = el('span', 'rp-band');
             cell.dataset.band = band.name;

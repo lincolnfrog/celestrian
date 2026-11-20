@@ -37,12 +37,13 @@ function goodReport(path) {
         range: 6.3, truePeak: -1.2, samplePeak: -1.5, peakToLoudness: 12.9,
         dc: 0, clipped: 0, headSilence: 0.02, tailSilence: 0.4, monoLoss: 0.6,
         balanceRead: true,
+        // The shape against the reference's median song. As the engine
+        // reads it, the middle three of the five average to 0.
         bands: [
             { name: 'sub', db: 0.4 }, { name: 'low', db: -0.3 },
-            { name: 'mid', db: 0 }, { name: 'presence', db: 0.6 },
+            { name: 'mid', db: -0.1 }, { name: 'presence', db: 0.6 },
             { name: 'air', db: -0.8 },
         ],
-        lowEnd: 0.1,
         tier: 'good',
         faults: [],
         warnings: [],
@@ -78,19 +79,19 @@ export function mockReport(path) {
         });
     } else if (name.includes('bass')) {
         Object.assign(report, {
-            lowEnd: 4.2, tier: 'warn',
+            tier: 'warn',
             bands: [
-                { name: 'sub', db: 5.1 }, { name: 'low', db: 3.6 },
-                { name: 'mid', db: 0 }, { name: 'presence', db: -2.4 },
-                { name: 'air', db: -1.9 },
+                { name: 'sub', db: 4.2 }, { name: 'low', db: 1.8 },
+                { name: 'mid', db: -0.8 }, { name: 'presence', db: -1.0 },
+                { name: 'air', db: -2.9 },
             ],
             // Each band by how far it lies outside the reference's range
-            // (engine: master_report kReferenceRange — sub to +4.3, low to +2.2).
+            // (engine: master_report kReferenceRange — sub and low to +1.5).
             warnings: [
                 { code: 'sub-heavy',
-                  text: 'Deep bass (under 80 Hz) is 0.8 dB over the reference\'s heaviest song' },
+                  text: 'Deep bass (under 80 Hz) is 2.7 dB over the reference\'s heaviest song' },
                 { code: 'bass-heavy',
-                  text: 'Bass (80-300 Hz) is 1.4 dB over the reference\'s heaviest song' },
+                  text: 'Bass (80-300 Hz) is 0.3 dB over the reference\'s heaviest song' },
                 { code: 'car', car: true, text: 'In a car: the deep bass will boom' },
             ],
         });

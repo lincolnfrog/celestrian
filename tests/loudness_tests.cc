@@ -82,31 +82,18 @@ dsp::LoudnessReading offCrestSine(double sr, double rate_fraction,
   return meter.read();
 }
 
-/** Seconds of many sines whose power follows the HOUSE balance — the
- * 4.5 dB/octave slope, each band moved onto the reference
- * (ToneBands::kReferenceDb) — every component under `tilt_below_hz`
- * raised by `tilt_db`: a mix on the balance, or one with its low end
- * pushed. `on_reference` false leaves it on the plain slope. */
-std::vector<float> balancedMix(double sr, double seconds, float tilt_db = 0.0f,
-                               double tilt_below_hz = 0.0,
-                               bool on_reference = true) {
+/** Seconds of many sines whose power falls 4.5 dB per octave: something
+ * mix-like to read. */
+std::vector<float> slopeMix(double sr, double seconds) {
   const int n = (int)(seconds * sr);
   const int count = 160;
   const double low = 30.0, high = 18000.0;
-  // ToneBands' crossovers (loudness.cc kBandEdgeHz).
-  const std::array<double, 4> edges = {80.0, 300.0, 2000.0, 7000.0};
   std::vector<float> x((size_t)n, 0.0f);
   juce::Random random(21);
   for (int j = 0; j < count; ++j) {
     const double f = low * std::pow(high / low, (double)j / (count - 1));
     // Log-spaced components: power ∝ f^-1.5 × the slice's width (∝ f).
-    double amp = std::sqrt(std::pow(f, -1.5) * f);
-    if (on_reference) {
-      size_t band = 0;
-      while (band < edges.size() && f >= edges[band]) ++band;
-      amp *= gainOf(dsp::ToneBands::kReferenceDb[band]);
-    }
-    if (f < tilt_below_hz) amp *= gainOf(tilt_db);
+    const double amp = std::sqrt(std::pow(f, -1.5) * f);
     const double phase = kTwoPi * random.nextDouble();
     const double step = kTwoPi * f / sr;
     for (int i = 0; i < n; ++i)
@@ -115,6 +102,29 @@ std::vector<float> balancedMix(double sr, double seconds, float tilt_db = 0.0f,
   float peak = 0.0f;
   for (float v : x) peak = std::max(peak, std::abs(v));
   for (float& v : x) v *= 0.25f / peak;
+  return x;
+}
+
+/** Seconds of FIVE TONES, one in the middle of each of ToneBands' bands,
+ * at the levels the reference's median song has there
+ * (LoudnessMeter::referenceShapeDb), each moved by `offset_db`; a band
+ * marked `kNoTone` has no tone at all. A piece whose shape is the
+ * reference's, or is off it by exactly what is asked. */
+constexpr float kNoTone = -1000.0f;
+std::vector<float> shapeTones(double sr, double seconds,
+                              const std::array<float, 5>& offset_db,
+                              float gain = 0.08f) {
+  const std::array<double, 5> hz = {45.0, 155.0, 775.0, 3700.0, 11000.0};
+  const int n = (int)(seconds * sr);
+  std::vector<float> x((size_t)n, 0.0f);
+  for (size_t b = 0; b < hz.size(); ++b) {
+    if (offset_db[b] <= kNoTone) continue;
+    const double amp =
+        gain * gainOf(dsp::LoudnessMeter::referenceShapeDb((int)b) + offset_db[b]);
+    const double step = kTwoPi * hz[b] / sr;
+    for (int i = 0; i < n; ++i)
+      x[(size_t)i] += (float)(amp * std::sin(0.7 * (double)b + step * (double)i));
+  }
   return x;
 }
 
@@ -220,7 +230,7 @@ class LoudnessTests : public juce::UnitTest {
 
     beginTest("The reading does not depend on how the audio is fed");
     {
-      const std::vector<float> mix = balancedMix(sr, 3.0);
+      const std::vector<float> mix = slopeMix(sr, 3.0);
       dsp::LoudnessMeter whole(sr), pieces(sr);
       whole.process(mix.data(), mix.data(), (int)mix.size());
       for (size_t at = 0; at < mix.size();) {
@@ -232,7 +242,7 @@ class LoudnessTests : public juce::UnitTest {
       expectEquals(a.integrated, b.integrated, "integrated");
       expectEquals(a.true_peak, b.true_peak, "true peak");
       expectEquals(a.range, b.range, "range");
-      expectEquals(a.low_end_db, b.low_end_db, "balance");
+      expect(a.balance_read && a.band_db == b.band_db, "balance");
       // Reading twice changes nothing: read() is a look, not a step.
       expectEquals(whole.read().true_peak, a.true_peak);
     }
@@ -276,7 +286,7 @@ class LoudnessTests : public juce::UnitTest {
 
     beginTest("The mono fold: what one speaker loses");
     {
-      const std::vector<float> mix = balancedMix(sr, 2.0);
+      const std::vector<float> mix = slopeMix(sr, 2.0);
       std::vector<float> silent(mix.size(), 0.0f), flipped(mix.size());
       for (size_t i = 0; i < mix.size(); ++i) flipped[i] = -mix[i];
       const auto read = [&](const float* l, const float* r) {
@@ -292,56 +302,93 @@ class LoudnessTests : public juce::UnitTest {
              "sides out of phase: it all cancels");
     }
 
-    beginTest("The balance: a mix on the reference reads flat; the plain slope reads brighter; a pushed low end reads pushed");
+    beginTest("The balance: the reference's shape reads flat; an odd band reads as itself; no band is the yardstick");
     {
       const auto read = [&](const std::vector<float>& x) {
         dsp::LoudnessMeter meter(sr);
         meter.process(x.data(), x.data(), (int)x.size());
         return meter.read();
       };
-      const auto flat = read(balancedMix(sr, 4.0));
-      expect(flat.balance_read, "there are mids to anchor on");
+      const char* const balance_codes[] = {
+          "sub-heavy", "sub-thin", "bass-heavy", "bass-thin", "mid-high",
+          "mid-low", "presence-high", "presence-low", "air-high", "air-low"};
+      const auto saidOfBalance = [&](const dsp::LoudnessReading& r) {
+        int said = 0;
+        for (const char* code : balance_codes)
+          if (hasCode(master_report::judge(r).warnings, code)) ++said;
+        return said;
+      };
+      const auto bandName = [](int b) { return juce::String(dsp::ToneBands::name(b)); };
+
+      // Five tones at the reference's own band levels: nothing to say.
+      const auto flat = read(shapeTones(sr, 4.0, {0, 0, 0, 0, 0}));
+      expect(flat.balance_read, "five bands to read a shape from");
       for (int b = 0; b < dsp::ToneBands::kCount; ++b) {
         expectWithinAbsoluteError(flat.band_db[(size_t)b], 0.0f, 1.0f,
-                                  juce::String(dsp::ToneBands::name(b)) + " on the reference");
+                                  bandName(b) + " on the reference");
       }
-      expectWithinAbsoluteError(flat.low_end_db, 0.0f, 1.0f, "low end on the reference");
-      expectEquals(master_report::judge(flat).tier, juce::String("good"),
-                   "a mix on the reference has nothing said about its balance");
+      expectEquals(saidOfBalance(flat), 0, "the reference's shape has nothing said of it");
 
-      // The 4.5 dB/octave slope the house balance is built from is
-      // BRIGHTER than the reference: each band reads off by exactly
-      // what moved it (presence about 4 dB up, the top over 5).
-      const auto slope = read(balancedMix(sr, 4.0, 0.0f, 0.0, /*on_reference=*/false));
+      // The shape is the reading: the same piece 12 dB down reads alike.
+      const auto quiet = read(shapeTones(sr, 4.0, {0, 0, 0, 0, 0}, 0.02f));
       for (int b = 0; b < dsp::ToneBands::kCount; ++b) {
-        expectWithinAbsoluteError(slope.band_db[(size_t)b],
-                                  -dsp::ToneBands::kReferenceDb[(size_t)b], 1.0f,
-                                  juce::String(dsp::ToneBands::name(b)) + " on the plain slope");
+        expectWithinAbsoluteError(quiet.band_db[(size_t)b], flat.band_db[(size_t)b],
+                                  0.05f, bandName(b) + " at another level");
       }
-      expect(hasCode(master_report::judge(slope).warnings, "air-high"),
-             "…and its top is over the reference's brightest song");
 
-      // Everything under 200 Hz raised 6 dB. (The low end runs to
-      // 300 Hz, so its top third is untouched: a little under 6.)
-      const auto heavy = read(balancedMix(sr, 4.0, 6.0f, 200.0));
-      expect(heavy.low_end_db > 4.0f && heavy.low_end_db < 6.5f,
-             "6 dB more low end reads as about that (" +
-                 juce::String(heavy.low_end_db, 2) + " dB)");
-      expectWithinAbsoluteError(heavy.band_db[0], 6.0f, 1.0f, "the deep bass, all of it");
-      expectWithinAbsoluteError(heavy.band_db[3], 0.0f, 1.0f, "presence untouched");
+      // SCOOPED MIDS, 6 dB. They read as the mids, 6 down, and no other
+      // band moves. (With the mids as the yardstick, as until
+      // 2026-11-19, this read as nothing in the mids and +6 in all four
+      // others: one fact counted four times.)
+      const auto scooped = read(shapeTones(sr, 4.0, {0, 0, -6, 0, 0}));
+      expectWithinAbsoluteError(scooped.band_db[2] - flat.band_db[2], -6.0f, 0.5f,
+                                "the mids carry their own scoop");
+      for (int b : {0, 1, 3, 4}) {
+        expectWithinAbsoluteError(scooped.band_db[(size_t)b], flat.band_db[(size_t)b],
+                                  0.5f, bandName(b) + " does not move");
+      }
+      expect(hasCode(master_report::judge(scooped).warnings, "mid-low"),
+             "…and the verdict names the mids");
+      expectEquals(saidOfBalance(scooped), 1, "…and nothing else");
+
+      // A PUSHED LOW END, 6 dB in both low bands. Two of five bands
+      // are a third of the middle three, so they read 4 up and the
+      // rest 2 down; the verdict and the car both say so.
+      const auto heavy = read(shapeTones(sr, 4.0, {6, 6, 0, 0, 0}));
+      for (int b : {0, 1}) {
+        expectWithinAbsoluteError(heavy.band_db[(size_t)b] - flat.band_db[(size_t)b],
+                                  4.0f, 0.5f, bandName(b) + " pushed");
+      }
       const auto verdict = master_report::judge(heavy);
       expect(hasCode(verdict.warnings, "sub-heavy") && hasCode(verdict.warnings, "bass-heavy"),
-             "…and the verdict says so, band by band");
+             "the verdict says so, band by band");
       expect(hasCode(verdict.warnings, "car"), "…and what a car will do with it");
 
-      // A lone tone has no balance to speak of in the other bands, and
-      // a sub-only signal has no mids to anchor on.
+      // A MISSING TOP reads far down and lifts nothing: the other four
+      // still read as the reference's. (What is left up there is the
+      // presence tone through the crossover's skirt.)
+      const auto topless = read(shapeTones(sr, 4.0, {0, 0, 0, 0, kNoTone}));
+      expect(topless.balance_read, "four bands are a shape");
+      for (int b : {0, 1, 2, 3}) {
+        expectWithinAbsoluteError(topless.band_db[(size_t)b], flat.band_db[(size_t)b],
+                                  0.5f, bandName(b) + " without a top");
+      }
+      expect(topless.band_db[4] < -12.0f, "the top reads far down");
+      expect(hasCode(master_report::judge(topless).warnings, "air-low"));
+
+      // The middle three far apart is no mix: a lone tone, a kick-like
+      // pair of low tones, a rumble. Nothing is said of their balance.
+      const auto lone = read(shapeTones(sr, 2.0, {kNoTone, kNoTone, 0, kNoTone, kNoTone}));
+      expect(!lone.balance_read, "one band: the balance is not read");
+      expectEquals(saidOfBalance(lone), 0);
+      const auto kick = read(shapeTones(sr, 2.0, {0, 0, kNoTone, kNoTone, kNoTone}));
+      expect(!kick.balance_read, "two low bands: the balance is not read");
       dsp::LoudnessMeter rumble(sr);
       std::vector<float> low((size_t)sr * 2);
       for (size_t i = 0; i < low.size(); ++i)
         low[i] = 0.3f * (float)std::sin(kTwoPi * 40.0 * (double)i / sr);
       rumble.process(low.data(), low.data(), (int)low.size());
-      expect(!rumble.read().balance_read, "no mids: the balance is not read");
+      expect(!rumble.read().balance_read, "a rumble: the balance is not read");
     }
 
     beginTest("Verdict: a good master says nothing; each fault and warning has its rule");
@@ -397,12 +444,11 @@ class LoudnessTests : public juce::UnitTest {
       // reference's own songs span, either side; the reference's own
       // extreme is inside it.
       using master_report::kReferenceRange;
-      const char* const over_codes[] = {"sub-heavy", "bass-heavy", "",
+      const char* const over_codes[] = {"sub-heavy", "bass-heavy", "mid-high",
                                         "presence-high", "air-high"};
-      const char* const under_codes[] = {"sub-thin", "bass-thin", "",
+      const char* const under_codes[] = {"sub-thin", "bass-thin", "mid-low",
                                          "presence-low", "air-low"};
       for (int b = 0; b < dsp::ToneBands::kCount; ++b) {
-        if (b == dsp::ToneBands::kMid) continue;
         const auto range = kReferenceRange[(size_t)b];
         const juce::String band = dsp::ToneBands::name(b);
         r = goodReading();
@@ -425,11 +471,14 @@ class LoudnessTests : public juce::UnitTest {
       expectEquals(judge(r).warnings.front().text,
                    juce::String("Presence (2-7 kHz) is 1.5 dB under the reference's softest "
                                 "song: detail will be hard to hear"));
-      // The mids are the anchor; an unread balance warns of nothing.
+      // The mids are a band like the others.
       r = goodReading();
-      r.band_db[2] = 9.0f;
-      r.low_end_db = 9.0f;
-      expect(judge(r).tier == "good", "neither the mids nor the summed low end is judged");
+      r.band_db[2] = kReferenceRange[2].low - 2.0f;
+      expectEquals(judge(r).warnings.front().text,
+                   juce::String("Midrange (300 Hz-2 kHz) is 2.0 dB under the reference's most "
+                                "scooped song: it may sound hollow"));
+      // An unread balance warns of nothing.
+      r = goodReading();
       r.band_db[0] = 20.0f;
       r.balance_read = false;
       expect(judge(r).tier == "good", "an unread balance warns of nothing");
@@ -526,7 +575,7 @@ class LoudnessTests : public juce::UnitTest {
     beginTest("The report: a file is read; its facts ride along; a folder is its audio");
     {
       const juce::File dir = test_utils::freshTempDir("loudness_report");
-      const std::vector<float> mix = balancedMix(44100.0, 2.0);
+      const std::vector<float> mix = slopeMix(44100.0, 2.0);
       const auto write = [&](const char* name, int bits) {
         const juce::File file = dir.getChildFile(name);
         juce::AudioBuffer<float> audio(2, (int)mix.size());
@@ -553,7 +602,7 @@ class LoudnessTests : public juce::UnitTest {
              report.getProperty("format", "").toString());
       expectWithinAbsoluteError((double)report.getProperty("seconds", 0.0), 2.0, 0.01);
       for (const char* key : {"integrated", "truePeak", "samplePeak", "range",
-                              "peakToLoudness", "monoLoss", "lowEnd", "tier",
+                              "peakToLoudness", "monoLoss", "tier",
                               "faults", "warnings", "services", "bands",
                               "headSilence", "tailSilence", "clipped", "dc"}) {
         expect(report.hasProperty(key), juce::String("the report carries ") + key);
@@ -749,7 +798,7 @@ class CarCheckTests : public juce::UnitTest {
       expect(!engine.lastBounceReport().isObject(), "no bounce yet: false");
 
       // One second of a mix on the balance, as a take.
-      const std::vector<float> mix = balancedMix(44100.0, 1.0);
+      const std::vector<float> mix = slopeMix(44100.0, 1.0);
       const juce::File source = dir.getChildFile("mix.wav");
       {
         juce::AudioBuffer<float> audio(2, (int)mix.size());

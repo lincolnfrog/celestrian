@@ -47,7 +47,9 @@ constexpr std::array<BandWords, ToneBands::kCount> kBandWords = {{
      "sub-thin", "lightest song", ""},
     {"Bass (80-300 Hz)", "bass-heavy", "heaviest song", "",
      "bass-thin", "lightest song", ": it may sound thin"},
-    {"", "", "", "", "", "", ""},  // the mids: the anchor
+    {"Midrange (300 Hz-2 kHz)", "mid-high", "fullest song",
+     ": it may sound boxy", "mid-low", "most scooped song",
+     ": it may sound hollow"},
     {"Presence (2-7 kHz)", "presence-high", "brightest song",
      ": it may sound harsh", "presence-low", "softest song",
      ": detail will be hard to hear"},
@@ -182,7 +184,6 @@ Verdict judge(const LoudnessReading& r, const FileFacts& facts) {
                           : 0.0f;
   };
   for (int b = 0; b < ToneBands::kCount; ++b) {
-    if (b == ToneBands::kMid) continue;
     const BandWords& words = kBandWords[(size_t)b];
     if (over(b) > kAsIsDb) {
       v.warnings.push_back(
@@ -285,7 +286,6 @@ juce::var toVar(const LoudnessReading& r, const FileFacts& facts) {
     bands.add(juce::var(band.get()));
   }
   o->setProperty("bands", bands);
-  o->setProperty("lowEnd", rounded(r.low_end_db, 1));
 
   o->setProperty("tier", v.tier);
   o->setProperty("faults", findingsVar(v.faults));
@@ -386,7 +386,7 @@ juce::String toText(const juce::var& report) {
       << " LU   peak-to-loudness " << num("peakToLoudness", 1) << " dB   "
       << report.getProperty("format", "").toString() << "\n";
   if ((bool)report.getProperty("balanceRead", false)) {
-    out << "  balance vs the reference (mids = 0):";
+    out << "  shape vs the reference, dB:";
     if (auto* bands = report.getProperty("bands", juce::var()).getArray()) {
       for (const auto& b : *bands) {
         const double db = (double)b.getProperty("db", 0.0);
@@ -394,8 +394,7 @@ juce::String toText(const juce::var& report) {
             << (db >= 0 ? "+" : "") << juce::String(db, 1);
       }
     }
-    out << "   low end " << ((double)report.getProperty("lowEnd", 0.0) >= 0 ? "+" : "")
-        << num("lowEnd", 1) << " dB\n";
+    out << "\n";
   }
   const auto lines = [&](const char* key, const char* mark) {
     if (auto* list = report.getProperty(key, juce::var()).getArray())

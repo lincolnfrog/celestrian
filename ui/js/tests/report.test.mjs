@@ -36,7 +36,7 @@ const REPORT_KEYS = [
     'ok', 'name', 'path', 'format', 'sampleRate', 'channels', 'bitDepth', 'seconds',
     'integrated', 'momentaryMax', 'shortTermMax', 'range', 'truePeak', 'samplePeak',
     'peakToLoudness', 'dc', 'clipped', 'headSilence', 'tailSilence', 'monoLoss',
-    'balanceRead', 'bands', 'lowEnd', 'tier', 'faults', 'warnings', 'services',
+    'balanceRead', 'bands', 'tier', 'faults', 'warnings', 'services',
 ];
 
 test('levels read with a real minus, a unit, and no negative zero', () => {

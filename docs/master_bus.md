@@ -51,7 +51,9 @@ it at about half its size.) The K-weighting is shared the same way.
 **The house balance (ruled 2026-11-19, mastering.md Q-M22).** *"We
 should consider Random Access Memories the gold standard for all
 Celestrian music."* The balance Tone steers toward is that album's
-median song, as the report reads it: a −4.5 dB/octave slope moved band
+median song, as the report first read it (against the mids; the report
+has since moved to a reading with no band as the yardstick, mastering.md
+Q-M23, and Tone has not followed yet): a −4.5 dB/octave slope moved band
 by band — sub −0.1, low +0.9, presence −4.0, air −5.4 dB against the
 mids (`ToneBands::kReferenceDb`). Until that day Tone steered toward
 the plain slope, which is brighter at the top: a mix already balanced

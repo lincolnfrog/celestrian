@@ -25,11 +25,13 @@ namespace celestrian::master_report {
  *            is where a service normalizes to, not a rule.
  *
  * THE REFERENCE (ruled 2026-11-19): Random Access Memories is the gold
- * standard for all Celestrian music. The balance a band is read against
- * is the reference's median (ToneBands::kReferenceDb), and a band warns
- * when it lies OUTSIDE THE RANGE THE REFERENCE'S OWN SONGS SPAN
- * (`kReferenceRange`): no song of the reference warns for its balance
- * or its range. It does warn for its peaks (up to +0.4 dBTP), which is
+ * standard for all Celestrian music. A piece's tonal SHAPE is read
+ * against the reference's median song (LoudnessMeter::referenceShapeDb;
+ * the piece's overall offset out as the average of its middle three
+ * bands, so no band is the yardstick), and a band warns when it lies
+ * OUTSIDE THE RANGE THE
+ * REFERENCE'S OWN SONGS SPAN (`kReferenceRange`): no song of the
+ * reference warns for its balance or its range. It does warn for its peaks (up to +0.4 dBTP), which is
  * why a peak over full scale is a warning and not a fault. Learned
  * profiles are phase M3 (mastering.md §3); the other dynamics
  * thresholds are still first tunings.
@@ -75,18 +77,19 @@ inline constexpr float kCeilingDbtp = -1.0f;
 inline constexpr float kClipDbtp = 0.0f;
 
 /** The lowest and the highest a band reads over the reference's 13
- * songs, dB against the house balance (ToneBands' order; measured
- * 2026-11-19). A band outside it warns. The mids are the anchor and
- * are never judged. */
+ * songs, dB (LoudnessReading::band_db: the song's shape against the
+ * reference's median song, no band the yardstick; ToneBands' order;
+ * measured 2026-11-19). A band outside it warns — the mids too. Eight
+ * different songs set these ten limits. */
 struct BandRange {
   float low, high;
 };
 inline constexpr std::array<BandRange, dsp::ToneBands::kCount> kReferenceRange = {{
-    {-3.8f, 4.3f},  // sub: under 80 Hz
-    {-6.4f, 2.2f},  // low: 80–300 Hz
-    {0.0f, 0.0f},   // mid
-    {-6.7f, 5.2f},  // presence: 2–7 kHz
-    {-6.0f, 2.6f},  // air: over 7 kHz
+    {-1.8f, 1.5f},  // sub: under 80 Hz
+    {-7.4f, 1.5f},  // low: 80–300 Hz
+    {-2.9f, 3.5f},  // mid: 300 Hz–2 kHz
+    {-5.2f, 2.3f},  // presence: 2–7 kHz
+    {-4.2f, 3.0f},  // air: over 7 kHz
 }};
 /** The reference's widest song, LU (loudness range): wider warns. */
 inline constexpr float kWideRangeLu = 13.9f;

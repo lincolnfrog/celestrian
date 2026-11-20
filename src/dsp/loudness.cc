@@ -137,6 +137,13 @@ void ToneBands::prepare(double sample_rate) {
 
 // ===== LoudnessMeter =====
 
+float LoudnessMeter::referenceShapeDb(int band) {
+  // Sub, low, mid, presence, air. MEASURED — see the header.
+  static constexpr std::array<float, ToneBands::kCount> kShape = {
+      6.9f, 6.4f, 3.7f, -6.3f, -10.8f};
+  return band >= 0 && band < ToneBands::kCount ? kShape[(size_t)band] : 0.0f;
+}
+
 LoudnessMeter::LoudnessMeter(double sample_rate)
     : sr_(sample_rate),
       hop_(std::max(1, (int)std::lround(kHopSeconds * sample_rate))) {
@@ -350,22 +357,35 @@ LoudnessReading LoudnessMeter::read() const {
           ? std::max(0.0f, 10.0f * (float)std::log10(stereo_power / mono_power))
           : 60.0f;
 
-  // --- Balance: each band against the mids, against the balance.
+  // --- Balance: the piece's SHAPE against the reference's. Each band
+  // against where the reference has it; then the piece's overall
+  // offset out, as the average of those figures with the HIGHEST AND
+  // THE LOWEST LEFT OUT (the middle three of five) — so no band is the
+  // yardstick, and one odd band moves no other.
   double total = 0.0;
   for (double e : energy) total += e;
-  const double mid = energy[(size_t)ToneBands::kMid];
-  if (total > kTinyPower && mid > 1.0e-4 * total) {
-    const double target_mid = bands_.targetShare(ToneBands::kMid);
-    const auto against = [&](double e, double target) {
-      const double ratio = (e / mid) / (target / target_mid);
-      return (float)juce::jlimit(-40.0, 40.0,
-                                 10.0 * std::log10(std::max(ratio, 1.0e-4)));
-    };
-    for (int b = 0; b < ToneBands::kCount; ++b)
-      out.band_db[(size_t)b] = against(energy[(size_t)b], bands_.targetShare(b));
-    out.low_end_db = against(energy[0] + energy[1],
-                             bands_.targetShare(0) + bands_.targetShare(1));
-    out.balance_read = true;
+  if (total > kTinyPower) {
+    std::array<double, ToneBands::kCount> off{};
+    for (size_t b = 0; b < energy.size(); ++b) {
+      off[b] = 10.0 * std::log10(std::max(energy[b] / total, 1.0e-12)) -
+               (double)referenceShapeDb((int)b);
+    }
+    // The bands that are THERE: within reach of the strongest. Fewer
+    // than three is not a mix, and has no balance to speak of.
+    const double top = *std::max_element(off.begin(), off.end());
+    std::array<double, ToneBands::kCount> there{};
+    size_t count = 0;
+    for (double o : off)
+      if (o > top - (double)kBalanceSpanDb) there[count++] = o;
+    if (count >= 3) {
+      std::sort(there.begin(), there.begin() + (std::ptrdiff_t)count);
+      double anchor = 0.0;
+      for (size_t i = 1; i + 1 < count; ++i) anchor += there[i];
+      anchor /= (double)(count - 2);
+      for (size_t b = 0; b < off.size(); ++b)
+        out.band_db[b] = (float)juce::jlimit(-40.0, 40.0, off[b] - anchor);
+      out.balance_read = true;
+    }
   }
 
   // --- Short-term loudness (3 s, every 100 ms) and the loudness range:

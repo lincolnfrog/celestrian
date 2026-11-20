@@ -341,6 +341,20 @@ Small, concrete, each a half-day or less unless marked. None blocks
     reference's own songs span (`master_report::kReferenceRange`), a
     range only past its widest song; a true peak over full scale is
     amber; the car's line speaks only when a finding does.
+  - [x] **No band the yardstick: ✅ 2026-11-19** (mastering.md §2a,
+    Q-M23). The report read every band against the MIDS, so a song with
+    scooped mids read as too much of everything else (the reference's
+    opener set four upper limits that way). Now each band is set
+    against the reference and the song's overall offset is the average
+    of the five less the highest and the lowest
+    (`LoudnessMeter::referenceShapeDb`); the mids are judged; a piece
+    with fewer than three bands there has no balance read; `lowEnd` is
+    gone from the report.
+  - [ ] **One reading of the reference for Tone and the report.**
+    Finish's Tone still steers by `ToneBands::kReferenceDb` (the
+    reference read against the mids); the report reads by
+    `referenceShapeDb`. Derive Tone's target from the latter when Tone
+    is next listened to — it moves Tone's target by a little.
   - [ ] **Calibrate what is left of M1 by ear** — the owner's: squashed,
     mono and the silent head are still first tunings; the Car curve and
     how much SOONER the car's line should warn wait on his car; Finish's

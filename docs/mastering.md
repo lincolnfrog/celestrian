@@ -108,6 +108,37 @@ guessed; a profile of the owner's choosing (M3) will stand in its place.
 One album is one taste: its top octave comes largely from a live kit's
 cymbals, and a looped set without them should not chase that number.
 
+**No band is the yardstick (Q-M23, 2026-11-19).** A song's tonal balance
+is a SHAPE, and what it is measured against decides what the report
+says:
+
+- *Against the mids* (as first built). A song with scooped mids then
+  reads as too much of everything else. The reference's opener, *Give
+  Life Back to Music*, has the album's lowest mids, and so set the upper
+  limit of all four other bands: one fact, counted four times. On the
+  owner's songs 04 and 07 (scooped the same way) the bass read 5.5 and
+  4.3 dB over the reference's heaviest.
+- *Against the song's loudness* (the first remedy proposed). About 70 %
+  of the reference's K-weighted loudness sits under 300 Hz, so loudness
+  is the bass by another name: too much bass would read as too little
+  of everything else. The mirror image of the first fault.
+- *Against the song's own middle* (as built). Each band is set against
+  where the reference's median song has it, and the song's overall
+  offset is taken out as the average of those five figures WITH THE
+  HIGHEST AND THE LOWEST LEFT OUT. One odd band then reads as itself and
+  moves no other: mids scooped 6 dB read −6 in the mids and 0 elsewhere.
+  Two odd bands still lean on the rest (a low end pushed 6 dB in both
+  its bands reads +4 there and −2 elsewhere).
+
+So the mids are a band like the others, and warn like them. Read this
+way, eight different songs set the reference's ten limits; the opener
+sets one (the lowest mids). Songs 04 and 07 read bass 3.5 and 1.9 dB
+over the reference's heaviest, with mids low but inside its range.
+
+A band counts as THERE when it lies within 18 dB of the strongest (each
+against the reference). Fewer than three there is no mix — a test tone,
+a rumble, a kick on its own — and nothing is said of its balance.
+
 **The fix button (Q-M21).** A mix can be further off than the master's
 broad EQ may correct (Q-M7: about 3 dB): bass 6 dB heavy comes out 3 dB
 heavy. The warning then offers ONE move on the track that causes it —
@@ -132,6 +163,12 @@ loudness (medians −10.6 and −10.9 LUFS; peak-to-loudness 10.3 and
 owner's album has about 2 dB more in the 125 Hz octave and 3 to 5 dB
 less from 1 kHz to 8 kHz (octave bands by `ffmpeg`, which agrees with
 the report's bands on how songs differ: correlation 0.97 to 1.00).
+"At equal loudness" leans on the bass (Q-M23): the same tilt, read with
+no band as the yardstick, is the album's median song at deep bass +1.7,
+bass +3.3, mids +0.6, presence −1.8, top end −5.2 dB against the
+reference's. As the report now reads it: bass over the reference's
+heaviest song on 8 of the 10, deep bass on 5, the top end under its
+darkest on 7, the mids over its fullest on 2.
 
 ### 2b. M1 as built (2026-11-18)
 
@@ -157,7 +194,7 @@ other numbers are first tunings.
 | fault | format | under 44.1 kHz, or under 16-bit |
 | warn | a peak over full scale | true peak over 0 dBTP (the reference runs to +0.4) |
 | warn | over the streaming ceiling | true peak over −1 dBTP — over −2 dBTP for a master louder than −14 LUFS (Spotify's published advice) |
-| warn | a band outside the reference's range | deep bass (under 80 Hz) outside −3.8…+4.3 dB; bass (80–300 Hz) outside −6.4…+2.2; presence (2–7 kHz) outside −6.7…+5.2; top end (over 7 kHz) outside −6.0…+2.6 — against the house balance, the mids as the anchor (`kReferenceRange`) |
+| warn | a band outside the reference's range | deep bass (under 80 Hz) outside −1.8…+1.5 dB; bass (80–300 Hz) outside −7.4…+1.5; midrange (300 Hz–2 kHz) outside −2.9…+3.5; presence (2–7 kHz) outside −5.2…+2.3; top end (over 7 kHz) outside −4.2…+3.0 — the song's shape against the reference's median song, no band the yardstick (`kReferenceRange`, §2a) |
 | warn | squashed | the peaks under 8 dB over the loudness |
 | warn | too wide for a noisy room | loudness range over 13.9 LU, the reference's widest song |
 | warn | loses level in mono | more than 3 LU |
@@ -174,15 +211,21 @@ other numbers are first tunings.
 
 - **The balance** is the reference's (§2a) until a profile is chosen
   (M3): five bands split by 24 dB/octave crossovers at 80, 300, 2 k and
-  7 k Hz, each read against the MIDS and against the house balance,
-  from the audio that passes the loudness gates. The house balance is a
-  −4.5 dB/octave slope moved, band by band, onto the reference's median
-  song: sub −0.1, low +0.9, presence −4.0, air −5.4 dB
-  (`ToneBands::kReferenceDb`; the slope alone was the first tuning, and
-  it is brighter at the top than the reference). "Bass +4" means the
-  low end stands 4 dB further over the mids than the reference's median
-  song's does. The summed low end (`lowEnd`) is still reported; it is
-  no longer judged.
+  7 k Hz, read from the audio that passes the loudness gates, as a
+  SHAPE with no band the yardstick (§2a, Q-M23). Each band's share of
+  the power is set against the reference's
+  (`LoudnessMeter::referenceShapeDb`: sub +6.9, low +6.4, mid +3.7,
+  presence −6.3, air −10.8 dB, fitted so each band's median over the 13
+  songs reads 0), then the average of those five figures less the
+  highest and the lowest is taken out. "Bass +4" means the song has
+  4 dB more bass, for its own middle, than the reference's median song.
+  The summed low end (`lowEnd`) is gone from the report: nothing read
+  it.
+- **Finish's Tone** still steers by the first re-centre's figures — the
+  −4.5 dB/octave slope moved onto the reference's median song as read
+  against the mids (`ToneBands::kReferenceDb`: sub −0.1, low +0.9,
+  presence −4.0, air −5.4 dB). Two views of one album; to be made one
+  when Tone is next heard (tasks.md).
 - **The services.** Spotify's line follows its own page (read
   2026-11-18): −14 LUFS, and a quiet track lifted only while 1 dB of
   headroom is left. Apple Music's −16, YouTube's −14 and "YouTube only
@@ -376,3 +419,4 @@ station → the server). It meets Part A at "Master renders a song".
 | Q-M20 | The order. | **M1 → M2** (LANDR is replaced), then **R1** (Tape + Keep), then **M3** (profiles), then the crate. | **M1 → M2 → M3** (2026-11-18): the report with its warnings and the Car check first, on any audio file; then the Master button; then profiles and the fix button. The Station is out of this order (deferred). |
 | Q-M21 | Raised by the Q-M6 ruling. *Your mix has bass 6 dB heavier than your profile; the master's broad EQ may take off about 3 dB; the stems show the Bass track is the cause.* Warn only, offer a fix, or fix it inside the export? | **Warn and offer a fix**: one visible, undoable fader move on the track that causes it, then Master again. | **As recommended** (2026-11-18; §2a). |
 | Q-M22 | Raised by the first readings (§2a). *The first tunings mark 12 of Random Access Memories' 13 songs "do not upload" for peaks 0.1 to 0.4 dB over full scale, and 8 of them "presence low".* What is the house balance, and what counts as outside it? | **Re-centre the report on the reference**: its median per band is the balance; the range its own songs span is what is fine; a peak over full scale becomes amber; the car's line stops firing on everything. | ***"We should consider Random Access Memories the gold standard for all Celestrian music. Go ahead and re-center"*** (2026-11-19). Taken for the report AND for Finish's Tone, which shares the balance (master_bus.md §2) — heard by no one yet. |
+| Q-M23 | Raised by the owner: *"Should we consider excluding Give Life Back to Music if it's an outlier?"* It is an outlier in deep bass alone, yet set the upper limit of all four bands, because every band was read against the MIDS and its mids are the album's lowest. Drop the song, or change the yardstick? | **Keep all 13 songs; read each band against the song's loudness and judge the mids too.** | ***"Yes, re-anchor"*** (2026-11-19). **Built differently from the recommendation, the owner's to overrule:** measured before building, loudness turned out to be about 70 % bass, which would have mirrored the fault. Built with NO band as the yardstick — each band against the reference, the song's overall offset out as the average of the five less the highest and the lowest (§2a). The mids are judged. |

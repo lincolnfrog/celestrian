@@ -111,7 +111,7 @@ export const BRIDGE_METHODS = [
     // each service does to the level). getLastBounceReport is the same
     // of the most recent bounce as written. chooseAudioForReport opens
     // the native chooser (files and folders) and answers the audio paths.
-    { name: 'getAudioReport', params: ['path'], read: true, returns: '{ok, name, path, format, sampleRate, channels, bitDepth, seconds, integrated, momentaryMax, shortTermMax, range, truePeak, samplePeak, peakToLoudness, dc, clipped, headSilence, tailSilence, monoLoss, balanceRead, bands: [{name, db}], lowEnd, tier, faults: [{code, text}], warnings: [{code, text, car?}], services: [{name, target, change, text}]}; false unreadable' },
+    { name: 'getAudioReport', params: ['path'], read: true, returns: '{ok, name, path, format, sampleRate, channels, bitDepth, seconds, integrated, momentaryMax, shortTermMax, range, truePeak, samplePeak, peakToLoudness, dc, clipped, headSilence, tailSilence, monoLoss, balanceRead, bands: [{name, db}], tier, faults: [{code, text}], warnings: [{code, text, car?}], services: [{name, target, change, text}]}; false unreadable' },
     { name: 'getLastBounceReport', params: [], read: true, returns: 'the report of the last bounce (as getAudioReport); false before one' },
     { name: 'chooseAudioForReport', params: [], returns: '[path, ...] — the audio files picked or inside the folders picked; [] cancelled' },
     // The Car check (docs/mastering.md §2a): hear the output as a car
