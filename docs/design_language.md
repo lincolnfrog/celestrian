@@ -271,6 +271,29 @@ Q3, Q5, Q6, Q10 not yet reviewed).
 §5 is the ruling INDEX (docs/README.md ground rules): a ruling may live
 in the doc that owns its feature, but each has a pointer here.
 
+- **THE STATION (owner, 2026-11-18 and 2026-11-19; docs/station.md
+  §13, Q-S1–Q-S25):** radio, live performance and the loop library
+  designed as one thing; nothing of it is built. **Always on air** —
+  *"Imagine I am doing a live stream while playing at all times,
+  ideally the whole performance including my usage of the tool is
+  musical"*: no gesture asks him to stop, redo or wait, every one
+  lands on a bar line, and nothing silences the output. **Capture is a
+  RECORD mode of the sequencer** — *"Performing and building the song
+  should be one-and-the-same"*: a pad lands on the next bar line and
+  writes a step; a take under Record opens one. **A song is an
+  island** (Q10's transition, ruled): New song always means a new bar;
+  what still sounds becomes the bed and fades over the new song's
+  first four bars; one song on screen under a set strip; a project
+  holds its songs — *"projects within projects"*; each song keeps its
+  own Finish. **The crate** holds every committed loop as it sounded,
+  weeded by ear; a pulled loop is fitted once and saved as a take
+  (reach is a likelihood: full within 8 % and 2 semitones, rare out to
+  15 % and 4). **Fill only; thumbs, not dials** — the station keeps
+  score, and a log is kept for a later trained net. The radio inside a
+  song shows the section that is playing (scenarios.md §2 item 1). The
+  station also runs live from a server, for celestrian.com.
+  **station.md.**
+
 - **MIC ALIGNMENT (owner, 2026-11-04; docs/mic_align.md §11):** a
   group's mics are aligned post hoc, on playback only — a per-track
   `align` fact (whole samples) and `polarity`, read as
@@ -560,6 +583,12 @@ in the doc that owns its feature, but each has a pointer here.
 - **Display laws 13 / 14** (2026-08-21 / 2026-08-27): session_view.md
   §6 — a window sets the part's length for groups exactly as for
   clips; the ruler is the seek surface.
+- **Q-P1–P4 — Pocket** (2026-11-19; design, unbuilt): pocket.md §12 —
+  the best loop of a long drum take, set as an ordinary loop region:
+  the Length is the owner's (4Q by default), the groove played most
+  wins, one-off fills are passed over, and a pick is made even when
+  nothing is clean, with the verdict naming the weakest seam. No meter
+  is added (Q21 stands). Open there: Q-P5–Q-P8.
 
 ### Resolved
 
@@ -718,6 +747,9 @@ islands impossible.** The kernel satisfies this: an island is a subtree
 with its own `(Q, zero)`; concurrent islands are subtrees with
 different zeros on the same monotonic clock — nothing global assumes
 one Q. Cross-island transitions remain far-future (tasks.md).
+*(2026-11-18: the transition is now designed and ruled — New song, the
+bed and its fade, "a song is an island" — in station.md §4. It is not
+built; the kernel pass it needs is station.md §4.7.)*
 
 ### Third review round (2026-07-16)
 

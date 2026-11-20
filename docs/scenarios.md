@@ -114,12 +114,17 @@ exists (S29).
 
 Still open:
 
-1. **A radio (period-less song).** A root song whose successor graph
-   has a chance branch has no period; the engine unrolls it to a
-   256-visit horizon and today the island cycle is lcm(Q, that
-   horizon length) — masterPos wraps only there. Alternatives: no wrap
-   at all (the cursor runs on), or wrap on the loops beneath and let
-   the song run over them. Which?
+1. **A radio (period-less song)** — RULED 2026-11-19 (station.md
+   Q-S18, §8): the frame of a radio is the VISIT that is playing — the
+   lanes show that step's span and gates as a step audition does, and
+   a clock counts from the start of the run; the 256-visit program
+   repeats as built; with sequencer Record on, what the radio plays is
+   written down as plain steps, and that is what is rendered. Not an
+   endless run, and not the whole unroll as one ruler. **Not built:**
+   until station.md's phase S2 the engine still unrolls to the horizon
+   and the island cycle is lcm(Q, that horizon length), masterPos
+   wrapping only there. No scenario pins the ruling yet; one comes
+   with the build.
 2. **The frame on growth** — RULED 2026-09-16 (frame.md): no island
    fact moves at commit; the view seats the new take in the cycle it
    started in (armed at 2Q of the third 4Q bar → the 8Q frame shows the
@@ -131,7 +136,7 @@ Still open:
    boundary (S3 re-pinned, S32 pins the audible consequence). The same
    round found the field bug behind the owner's sequencer report —
    S30/S31 and the display contract above. The radio's cycle (item 1)
-   is punted to a separate design pass.
+   was punted to a separate design pass, which ruled it.
 4. **A one-shot stack with a sequence** — undefined (owner,
    2026-09-08); S25 uses a plain one-shot group only.
 
