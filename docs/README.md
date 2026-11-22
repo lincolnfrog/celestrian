@@ -88,7 +88,7 @@ Q1–Q17, Q22 — design_language.md §5 · S1–S22 — sequencer.md §0/§9/§
 Q-V1–V5 — vst3.md §9 · map coherence — engine_lcm_guard.md · projects
 model — projects.md · display laws 13/14 — session_view.md §6 · the
 answer law — ui.md · selection and handles — loop_selection.md §15 ·
-Q-M1–M21 — mastering.md §8 · Q-S1–S25 — station.md §13 ·
+Q-M1–M24 — mastering.md §8 · Q-S1–S25 — station.md §13 ·
 Q-P1–P4 — pocket.md §12.
 
 ## Ground rules for editing docs

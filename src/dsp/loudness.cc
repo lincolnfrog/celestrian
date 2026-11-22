@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <complex>
 
 namespace celestrian::dsp {
 
@@ -15,12 +14,6 @@ constexpr double kButterworthQ = 0.70710678;
 // The crossovers between the five bands, Hz.
 constexpr std::array<double, ToneBands::kCount - 1> kBandEdgeHz = {
     80.0, 300.0, 2000.0, 7000.0};
-// The scaffold of the balance the bands are judged against: power
-// falling this fast with frequency (S ∝ f^-1.5 is −4.5 dB per octave).
-// ToneBands::kReferenceDb then moves each band onto the reference.
-constexpr double kTargetSlopeExponent = -1.5;
-constexpr double kTargetLowHz = 30.0, kTargetHighHz = 18000.0;
-constexpr int kTargetPoints = 400;
 
 // --- LoudnessMeter (BS.1770-4, EBU Tech 3342) ---
 constexpr double kHopSeconds = 0.1;  // 400 ms blocks at 75 % overlap
@@ -107,42 +100,53 @@ void ToneBands::prepare(double sample_rate) {
       f.setHighPass(sample_rate, kBandEdgeHz[b], kButterworthQ);
   }
   reset();
-  std::array<double, kCount> share{};
-  const double high = std::min(kTargetHighHz, 0.45 * sample_rate);
-  for (int j = 0; j < kTargetPoints; ++j) {
-    const double f =
-        kTargetLowHz *
-        std::pow(high / kTargetLowHz, (double)j / (double)(kTargetPoints - 1));
-    const double w = 2.0 * kPi * f / sample_rate;
-    // Log-spaced points: each stands for a slice of width ∝ f.
-    const double power = std::pow(f, kTargetSlopeExponent) * f;
-    // The tree, as split() walks it.
-    std::complex<double> rest = 1.0;
-    for (size_t b = 0; b < cross_.size(); ++b) {
-      const Crossover& c = cross_[b];
-      share[b] += power * std::norm(rest * c.low[0].response(w) *
-                                    c.low[1].response(w));
-      rest *= c.high[0].response(w) * c.high[1].response(w);
-    }
-    share[kCount - 1] += power * std::norm(rest);
-  }
-  // From the slope onto the reference: each band by where the
-  // reference's median song sits against the slope.
-  for (size_t b = 0; b < share.size(); ++b)
-    share[b] *= std::pow(10.0, (double)kReferenceDb[b] / 10.0);
+}
+
+ToneBands::Balance ToneBands::balanceOf(
+    const std::array<double, kCount>& energy) {
+  Balance out;
   double total = 0.0;
-  for (double s : share) total += s;
-  for (size_t b = 0; b < share.size(); ++b) target_[b] = share[b] / total;
+  for (double e : energy) total += e;
+  if (total <= kTinyPower) return out;
+
+  // Each band against where the reference has it.
+  std::array<double, kCount> off{};
+  double top = -1.0e9;
+  for (size_t b = 0; b < off.size(); ++b) {
+    off[b] = 10.0 * std::log10(std::max(energy[b] / total, 1.0e-12)) -
+             (double)kReferenceShapeDb[b];
+    top = std::max(top, off[b]);
+  }
+  // The bands that are THERE: within reach of the strongest. Fewer than
+  // three is not a mix, and has no balance to speak of.
+  int count = 0;
+  double sum = 0.0, highest = -1.0e9, lowest = 1.0e9;
+  for (size_t b = 0; b < off.size(); ++b) {
+    out.there[b] = off[b] > top - (double)kThereSpanDb;
+    if (!out.there[b]) continue;
+    ++count;
+    sum += off[b];
+    highest = std::max(highest, off[b]);
+    lowest = std::min(lowest, off[b]);
+  }
+  if (count < 3) return out;
+  // The piece's overall offset out, as the average of those figures
+  // with the HIGHEST AND THE LOWEST LEFT OUT — so no band is the
+  // yardstick, and one odd band moves no other.
+  const double anchor = (sum - highest - lowest) / (double)(count - 2);
+  for (size_t b = 0; b < off.size(); ++b)
+    out.db[b] = (float)juce::jlimit(-40.0, 40.0, off[b] - anchor);
+  out.read = true;
+  return out;
+}
+
+float ToneBands::outsideDb(int b, float db) {
+  if (b < 0 || b >= kCount) return 0.0f;
+  const BandRange range = kReferenceRange[(size_t)b];
+  return db > range.high ? db - range.high : db < range.low ? db - range.low : 0.0f;
 }
 
 // ===== LoudnessMeter =====
-
-float LoudnessMeter::referenceShapeDb(int band) {
-  // Sub, low, mid, presence, air. MEASURED — see the header.
-  static constexpr std::array<float, ToneBands::kCount> kShape = {
-      6.9f, 6.4f, 3.7f, -6.3f, -10.8f};
-  return band >= 0 && band < ToneBands::kCount ? kShape[(size_t)band] : 0.0f;
-}
 
 LoudnessMeter::LoudnessMeter(double sample_rate)
     : sr_(sample_rate),
@@ -357,36 +361,11 @@ LoudnessReading LoudnessMeter::read() const {
           ? std::max(0.0f, 10.0f * (float)std::log10(stereo_power / mono_power))
           : 60.0f;
 
-  // --- Balance: the piece's SHAPE against the reference's. Each band
-  // against where the reference has it; then the piece's overall
-  // offset out, as the average of those figures with the HIGHEST AND
-  // THE LOWEST LEFT OUT (the middle three of five) — so no band is the
-  // yardstick, and one odd band moves no other.
-  double total = 0.0;
-  for (double e : energy) total += e;
-  if (total > kTinyPower) {
-    std::array<double, ToneBands::kCount> off{};
-    for (size_t b = 0; b < energy.size(); ++b) {
-      off[b] = 10.0 * std::log10(std::max(energy[b] / total, 1.0e-12)) -
-               (double)referenceShapeDb((int)b);
-    }
-    // The bands that are THERE: within reach of the strongest. Fewer
-    // than three is not a mix, and has no balance to speak of.
-    const double top = *std::max_element(off.begin(), off.end());
-    std::array<double, ToneBands::kCount> there{};
-    size_t count = 0;
-    for (double o : off)
-      if (o > top - (double)kBalanceSpanDb) there[count++] = o;
-    if (count >= 3) {
-      std::sort(there.begin(), there.begin() + (std::ptrdiff_t)count);
-      double anchor = 0.0;
-      for (size_t i = 1; i + 1 < count; ++i) anchor += there[i];
-      anchor /= (double)(count - 2);
-      for (size_t b = 0; b < off.size(); ++b)
-        out.band_db[b] = (float)juce::jlimit(-40.0, 40.0, off[b] - anchor);
-      out.balance_read = true;
-    }
-  }
+  // --- Balance: the piece's SHAPE against the reference's, read as
+  // Finish's Tone reads it (ToneBands::balanceOf).
+  const ToneBands::Balance balance = ToneBands::balanceOf(energy);
+  out.band_db = balance.db;
+  out.balance_read = balance.read;
 
   // --- Short-term loudness (3 s, every 100 ms) and the loudness range:
   // its own gates (−70 absolute, 20 LU relative), then the spread

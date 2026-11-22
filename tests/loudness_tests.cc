@@ -107,7 +107,7 @@ std::vector<float> slopeMix(double sr, double seconds) {
 
 /** Seconds of FIVE TONES, one in the middle of each of ToneBands' bands,
  * at the levels the reference's median song has there
- * (LoudnessMeter::referenceShapeDb), each moved by `offset_db`; a band
+ * (ToneBands::kReferenceShapeDb), each moved by `offset_db`; a band
  * marked `kNoTone` has no tone at all. A piece whose shape is the
  * reference's, or is off it by exactly what is asked. */
 constexpr float kNoTone = -1000.0f;
@@ -120,7 +120,7 @@ std::vector<float> shapeTones(double sr, double seconds,
   for (size_t b = 0; b < hz.size(); ++b) {
     if (offset_db[b] <= kNoTone) continue;
     const double amp =
-        gain * gainOf(dsp::LoudnessMeter::referenceShapeDb((int)b) + offset_db[b]);
+        gain * gainOf(dsp::ToneBands::kReferenceShapeDb[b] + offset_db[b]);
     const double step = kTwoPi * hz[b] / sr;
     for (int i = 0; i < n; ++i)
       x[(size_t)i] += (float)(amp * std::sin(0.7 * (double)b + step * (double)i));
@@ -443,7 +443,7 @@ class LoudnessTests : public juce::UnitTest {
       // WARNINGS: the balance. A band warns OUTSIDE the range the
       // reference's own songs span, either side; the reference's own
       // extreme is inside it.
-      using master_report::kReferenceRange;
+      const auto& kReferenceRange = dsp::ToneBands::kReferenceRange;
       const char* const over_codes[] = {"sub-heavy", "bass-heavy", "mid-high",
                                         "presence-high", "air-high"};
       const char* const under_codes[] = {"sub-thin", "bass-thin", "mid-low",

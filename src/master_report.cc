@@ -16,8 +16,8 @@ using dsp::ToneBands;
 // ===== THE THRESHOLDS (mastering.md §2a) =====
 //
 // The balance and the loudness range are judged against THE REFERENCE
-// (master_report.h: kReferenceRange, kWideRangeLu). The rest are first
-// tunings.
+// (ToneBands::kReferenceRange — the range Finish's Tone corrects to —
+// and kWideRangeLu). The rest are first tunings.
 //
 // Faults.
 constexpr float kDcFault = 0.003f;        // about −50 dBFS of offset
@@ -174,15 +174,13 @@ Verdict judge(const LoudnessReading& r, const FileFacts& facts) {
                      ": lossy encoding may distort it"});
   }
   // The balance: a band outside the range the reference's own songs
-  // span, by how far it is outside.
-  const auto over = [&](int b) {
-    return r.balance_read ? r.band_db[(size_t)b] - kReferenceRange[(size_t)b].high
-                          : 0.0f;
+  // span, by how far it is outside (ToneBands::outsideDb — the figure
+  // Finish's Tone takes off, finish.cc toneWanted).
+  const auto outside = [&](int b) {
+    return r.balance_read ? ToneBands::outsideDb(b, r.band_db[(size_t)b]) : 0.0f;
   };
-  const auto under = [&](int b) {
-    return r.balance_read ? kReferenceRange[(size_t)b].low - r.band_db[(size_t)b]
-                          : 0.0f;
-  };
+  const auto over = [&](int b) { return outside(b); };
+  const auto under = [&](int b) { return -outside(b); };
   for (int b = 0; b < ToneBands::kCount; ++b) {
     const BandWords& words = kBandWords[(size_t)b];
     if (over(b) > kAsIsDb) {

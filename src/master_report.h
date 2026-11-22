@@ -26,15 +26,16 @@ namespace celestrian::master_report {
  *
  * THE REFERENCE (ruled 2026-11-19): Random Access Memories is the gold
  * standard for all Celestrian music. A piece's tonal SHAPE is read
- * against the reference's median song (LoudnessMeter::referenceShapeDb;
- * the piece's overall offset out as the average of its middle three
- * bands, so no band is the yardstick), and a band warns when it lies
- * OUTSIDE THE RANGE THE
- * REFERENCE'S OWN SONGS SPAN (`kReferenceRange`): no song of the
- * reference warns for its balance or its range. It does warn for its peaks (up to +0.4 dBTP), which is
- * why a peak over full scale is a warning and not a fault. Learned
- * profiles are phase M3 (mastering.md §3); the other dynamics
- * thresholds are still first tunings.
+ * against the reference's median song (dsp::ToneBands::balanceOf: no
+ * band is the yardstick), and a band warns when it lies OUTSIDE THE
+ * RANGE THE REFERENCE'S OWN SONGS SPAN (ToneBands::kReferenceRange,
+ * ToneBands::outsideDb): no song of the reference warns for its balance
+ * or its range. Finish's Tone reads a mix through the same two
+ * functions and corrects what this report would warn about. The
+ * reference does warn for its peaks (up to +0.4 dBTP), which is why a
+ * peak over full scale is a warning and not a fault. Learned profiles
+ * are phase M3 (mastering.md §3); the other dynamics thresholds are
+ * still first tunings.
  *
  * Message thread: reading a file allocates and takes its time.
  */
@@ -76,22 +77,8 @@ inline constexpr float kCeilingDbtp = -1.0f;
  * player or a lossy encoder may clip it). The FAULT is clipped samples. */
 inline constexpr float kClipDbtp = 0.0f;
 
-/** The lowest and the highest a band reads over the reference's 13
- * songs, dB (LoudnessReading::band_db: the song's shape against the
- * reference's median song, no band the yardstick; ToneBands' order;
- * measured 2026-11-19). A band outside it warns — the mids too. Eight
- * different songs set these ten limits. */
-struct BandRange {
-  float low, high;
-};
-inline constexpr std::array<BandRange, dsp::ToneBands::kCount> kReferenceRange = {{
-    {-1.8f, 1.5f},  // sub: under 80 Hz
-    {-7.4f, 1.5f},  // low: 80–300 Hz
-    {-2.9f, 3.5f},  // mid: 300 Hz–2 kHz
-    {-5.2f, 2.3f},  // presence: 2–7 kHz
-    {-4.2f, 3.0f},  // air: over 7 kHz
-}};
-/** The reference's widest song, LU (loudness range): wider warns. */
+/** The reference's widest song, LU (loudness range): wider warns. (A
+ * band warns outside dsp::ToneBands::kReferenceRange — the mids too.) */
 inline constexpr float kWideRangeLu = 13.9f;
 
 Verdict judge(const dsp::LoudnessReading& reading, const FileFacts& facts = {});

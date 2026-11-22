@@ -26,20 +26,17 @@ constexpr double kLevelRiseSeconds = 4.0;
 constexpr double kLoudReady = 0.05;
 
 // --- Tone ---
-// The measuring bands and the balance Tone steers toward are ToneBands
-// (loudness.h), shared with the offline report. The correcting
-// filters: a shelf at each end, a wide bell per middle band (centre =
-// the band's geometric middle).
+// The measuring bands, the reading of a mix's balance and the reference
+// it is read against are ToneBands (loudness.h), shared with the
+// offline report: what the report warns about is what Tone corrects
+// (toneWanted, below). The correcting filters: a shelf at each end, a
+// wide bell per middle band (centre = the band's geometric middle).
 constexpr double kToneSubShelfHz = 80.0;
 constexpr double kToneLowHz = 155.0, kToneLowQ = 0.9;
 constexpr double kToneMidHz = 775.0, kToneMidQ = 0.5;
 constexpr double kTonePresenceHz = 3700.0, kTonePresenceQ = 0.8;
 constexpr double kToneAirShelfHz = 7000.0;
 constexpr float kToneRangeDb = 3.0f;
-// Half of a deviation is corrected: toward the slope, not onto it.
-constexpr float kToneCorrection = 0.5f;
-// A band this far under its share is ABSENT, not unbalanced: no boost.
-constexpr float kToneAbsentDb = -24.0f;
 constexpr double kBandSeconds = 8.0;
 constexpr double kToneSeconds = 4.0;
 constexpr double kToneReady = 0.1;
@@ -156,8 +153,7 @@ void FxFinish::prepare(double sample_rate) {
     for (auto& f : k_out_[(size_t)ch]) f.reset();
     for (auto& f : tone_[(size_t)ch]) f.reset();
   }
-  // The measuring bands and THE TARGET BALANCE they are judged against
-  // (ToneBands, loudness.h).
+  // The measuring bands (ToneBands, loudness.h).
   bands_.prepare(sr_);
 
   c_gate_ = onePole(kGateSeconds, sr_);
@@ -202,19 +198,29 @@ void FxFinish::updateToneFilters() {
   tone_dirty_ = false;
 }
 
+// WHAT THE REPORT WARNS ABOUT IS WHAT TONE CORRECTS (mastering.md
+// Q-M24). The mix is read as the report reads a file — its shape
+// against the reference's median song, no band the yardstick — and a
+// band is moved only when it lies OUTSIDE the range the reference's own
+// songs span, by how far it is outside (the figure a warning states),
+// up to Tone's range. Inside the range nothing is touched: a mix
+// balanced like any song of the reference passes as it is. Tone stops
+// at the edge of the range and not at the median, so the gain is
+// continuous as a band crosses the edge (a live follower must not jump
+// there), and where it stops is still something the reference does.
 std::array<float, FxFinish::kToneBands> FxFinish::toneWanted(
-    const std::array<double, kToneBands>& band_ms, float range_db) const {
+    const std::array<double, kToneBands>& band_ms, float range_db) {
   std::array<float, kToneBands> want{};
-  double total = 0.0;
-  for (double e : band_ms) total += e;
-  if (total <= kTinyPower || range_db <= 0.0f) return want;
+  if (range_db <= 0.0f) return want;
+  const ToneBands::Balance balance = ToneBands::balanceOf(band_ms);
+  // No mix (a tone, a rumble, a kick on its own): no balance, no Tone.
+  if (!balance.read) return want;
   for (size_t b = 0; b < want.size(); ++b) {
-    const double share = band_ms[b] / total;
-    const float deviation_db =
-        10.0f * (float)std::log10(std::max(share, 1.0e-12) /
-                                  bands_.targetShare((int)b));
-    if (deviation_db < kToneAbsentDb) continue;
-    want[b] = juce::jlimit(-range_db, range_db, -kToneCorrection * deviation_db);
+    // A band that is not there is ABSENT, not unbalanced: nothing to
+    // lift but the noise.
+    if (!balance.there[b]) continue;
+    want[b] = juce::jlimit(-range_db, range_db,
+                           -ToneBands::outsideDb((int)b, balance.db[b]));
   }
   return want;
 }

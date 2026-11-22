@@ -309,8 +309,8 @@ Small, concrete, each a half-day or less unless marked. None blocks
   Follow-ups:
   - [ ] **Field listening.** Every number in master_bus.md §2 is a
     first tuning (thresholds, time constants, the trim's depth and
-    release; Tone's target is the reference's balance since
-    2026-11-19, unheard): verified by tests for their
+    release; Tone corrects only outside the reference's range since
+    2026-11-20, unheard): verified by tests for their
     promises, not yet by ear on real sessions.
   - [ ] **True-peak ceiling.** The limiter reads sample peaks; an
     oversampled detector would hold inter-sample overs too.
@@ -336,9 +336,9 @@ Small, concrete, each a half-day or less unless marked. None blocks
     Celestrian music*). Read over the owner's second album and over the
     reference (`mastering/corpus/`, git-ignored), the first tunings
     marked 12 of the reference's 13 songs red. Now: the house balance
-    is the reference's median song (`ToneBands::kReferenceDb`, shared
-    with Finish's Tone); a band warns only outside the range the
-    reference's own songs span (`master_report::kReferenceRange`), a
+    is the reference's median song (shared with Finish's Tone); a band
+    warns only outside the range the reference's own songs span
+    (`ToneBands::kReferenceRange`), a
     range only past its widest song; a true peak over full scale is
     amber; the car's line speaks only when a finding does.
   - [x] **No band the yardstick: ✅ 2026-11-19** (mastering.md §2a,
@@ -347,14 +347,19 @@ Small, concrete, each a half-day or less unless marked. None blocks
     opener set four upper limits that way). Now each band is set
     against the reference and the song's overall offset is the average
     of the five less the highest and the lowest
-    (`LoudnessMeter::referenceShapeDb`); the mids are judged; a piece
+    (`ToneBands::kReferenceShapeDb`); the mids are judged; a piece
     with fewer than three bands there has no balance read; `lowEnd` is
     gone from the report.
-  - [ ] **One reading of the reference for Tone and the report.**
-    Finish's Tone still steers by `ToneBands::kReferenceDb` (the
-    reference read against the mids); the report reads by
-    `referenceShapeDb`. Derive Tone's target from the latter when Tone
-    is next listened to — it moves Tone's target by a little.
+  - [x] **One reading for Tone and the report: ✅ 2026-11-20**
+    (mastering.md Q-M24, master_bus.md §2). Finish's Tone reads the mix
+    through the report's own functions (`ToneBands::balanceOf`,
+    `outsideDb`) and corrects what the report would warn about: a band
+    outside the range the reference's songs span, by how far it is
+    outside, up to ±3 dB × Amount. Inside the range nothing is touched,
+    so no song of the reference is re-equalized (the old Tone moved all
+    13); a band that is not there is not lifted; fewer than three bands
+    gets no Tone. `kReferenceDb`, the slope and `targetShare` are gone.
+    Unheard.
   - [ ] **Calibrate what is left of M1 by ear** — the owner's: squashed,
     mono and the silent head are still first tunings; the Car curve and
     how much SOONER the car's line should warn wait on his car; Finish's

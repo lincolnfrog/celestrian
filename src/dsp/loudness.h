@@ -13,8 +13,8 @@ namespace celestrian::dsp {
  * (docs/mastering.md §2, offline) measure with, so both hear a signal
  * the same way —
  *   - the K-weighting pair of ITU-R BS.1770;
- *   - ToneBands, the five broad bands and the balance they are judged
- *     against;
+ *   - ToneBands, the five broad bands, THE REFERENCE they are judged
+ *     against, and the one reading of a balance both use;
  *   - LoudnessMeter, the OFFLINE analyser: the standard exactly
  *     (integrated loudness, true peak, loudness range), not Finish's
  *     running approximation.
@@ -31,35 +31,94 @@ inline constexpr float kSilenceLufs = -120.0f;
 float msToLufs(double mean_square);
 double lufsToMs(float lufs);
 
+/** The lowest and the highest a band reads, dB (ToneBands::Balance). */
+struct BandRange {
+  float low, high;
+};
+
 /**
  * THE FIVE BROAD BANDS — sub, low, mid, presence, air — split from a
  * mono signal by a tree of four 24 dB/octave crossovers (Linkwitz-
  * Riley: steep enough that a pushed low end is read as low end and not
- * as mids), and the HOUSE BALANCE they are judged against — THE
- * REFERENCE's (mastering.md §2a, ruled 2026-11-19: Random Access
- * Memories is the gold standard for all Celestrian music). It is built
- * in two steps: the share of power each band holds of a signal whose
- * power falls 4.5 dB per octave, measured through these same bands at
- * this rate (their leakage included); then each band moved by
- * `kReferenceDb`, where the reference's songs sit against that slope.
- * A signal balanced like the reference's median song reads as balanced
- * by construction.
+ * as mids) — and THE REFERENCE they are judged against (mastering.md
+ * §2a, ruled 2026-11-19: Random Access Memories is the gold standard
+ * for all Celestrian music).
  *
- * split() is audio-thread safe; prepare() is not (it integrates).
+ * ONE READING, TWO USERS (mastering.md Q-M24). `balanceOf` reads a
+ * piece's tonal shape against the reference's median song, and
+ * `outsideDb` says how far a band lies outside the range the
+ * reference's own songs span. The report WARNS about what lies outside
+ * (master_report); Finish's Tone CORRECTS what lies outside (finish.h).
+ * Inside the range neither says nor does anything: no song of the
+ * reference is warned about, and none is re-equalized.
+ *
+ * split(), balanceOf() and outsideDb() are audio-thread safe.
  */
 class ToneBands {
  public:
   static constexpr int kCount = 5;
-  /** The band both ends are compared with (300 Hz – 2 kHz). */
-  static constexpr int kMid = 2;
 
-  /** Where the reference sits against the 4.5 dB/octave slope, dB per
-   * band with the mids as the anchor: the MEDIAN over the album's 13
-   * songs (the 24-bit / 88.2 kHz release, read by LoudnessMeter,
-   * 2026-11-19). Its top is softer than the slope; its low end is on
-   * it. The spread around these is master_report's (`kReferenceRange`). */
-  static constexpr std::array<float, kCount> kReferenceDb = {
-      -0.1f, 0.9f, 0.0f, -4.0f, -5.4f};
+  /** THE REFERENCE'S SHAPE: where each band sits among the five on the
+   * reference's median song, dB of its share of the power (a common
+   * constant is of no account) — fitted so that each band's MEDIAN
+   * reading over the album's 13 songs is 0 (the 24-bit / 88.2 kHz
+   * release, read by LoudnessMeter, 2026-11-19). A piece with these
+   * band levels reads 0 in every band. Sub, low, mid, presence, air. */
+  static constexpr std::array<float, kCount> kReferenceShapeDb = {
+      6.9f, 6.4f, 3.7f, -6.3f, -10.8f};
+
+  /** THE REFERENCE'S RANGE: the lowest and the highest each band reads
+   * over its 13 songs (Balance::db; measured 2026-11-19). Eight
+   * different songs set these ten limits. Inside it a band is fine. */
+  static constexpr std::array<BandRange, kCount> kReferenceRange = {{
+      {-1.8f, 1.5f},  // sub: under 80 Hz
+      {-7.4f, 1.5f},  // low: 80–300 Hz
+      {-2.9f, 3.5f},  // mid: 300 Hz–2 kHz
+      {-5.2f, 2.3f},  // presence: 2–7 kHz
+      {-4.2f, 3.0f},  // air: over 7 kHz
+  }};
+
+  /** A band within this of the strongest (each set against the
+   * reference) is THERE; three must be for a balance to be read. It
+   * sits above what a lone tone leaves in the band next door through
+   * the crossover's skirt (21 to 27 dB down), so a skirt is never
+   * taken for a band. */
+  static constexpr float kThereSpanDb = 18.0f;
+
+  /**
+   * A piece's tonal balance: its SHAPE against the reference's median
+   * song, dB per band. No band is the yardstick: each band's share of
+   * the power is set against where the reference has it
+   * (`kReferenceShapeDb`), and the piece's overall offset is taken out
+   * as the average of those figures WITH THE HIGHEST AND THE LOWEST
+   * LEFT OUT. So one odd band reads as itself and moves no other: mids
+   * scooped 6 dB read −6 there and 0 elsewhere, and a top that is
+   * missing reads far down without lifting the rest. (A single-band
+   * yardstick — the mids, until 2026-11-19 — read that scoop as nothing
+   * in the mids and +6 in all four others. The share of the total
+   * power, or loudness, as the yardstick is the bass by another name:
+   * most of a mix's power sits under 300 Hz, so too much bass reads as
+   * too little of everything else.)
+   *
+   * A band is THERE when it is within `kThereSpanDb` of the strongest;
+   * the average is over the bands that are there, and `read` is false
+   * when fewer than three are: that is no mix (a test tone, a rumble, a
+   * kick on its own), nothing is said of its balance, and `db` is 0.
+   */
+  struct Balance {
+    std::array<float, kCount> db{};
+    std::array<bool, kCount> there{};
+    bool read = false;
+  };
+  /** The balance of a piece whose bands hold `energy` (any one unit:
+   * sums or means of the band samples' squares). */
+  static Balance balanceOf(const std::array<double, kCount>& energy);
+
+  /** How far a reading of `db` in band `b` lies OUTSIDE the reference's
+   * range: positive over its highest song, negative under its lowest,
+   * 0 inside. What the report states in a warning, and what Tone takes
+   * off. */
+  static float outsideDb(int b, float db);
 
   void prepare(double sample_rate);
   void reset();
@@ -78,10 +137,6 @@ class ToneBands {
     return band;
   }
 
-  /** Band `b`'s share of a balanced signal's power (the house balance);
-   * the shares sum to 1. */
-  double targetShare(int b) const { return target_[(size_t)b]; }
-
   static const char* name(int b);
 
  private:
@@ -90,7 +145,6 @@ class ToneBands {
     std::array<Biquad, 2> low, high;
   };
   std::array<Crossover, kCount - 1> cross_;
-  std::array<double, kCount> target_{};
 };
 
 /** What the meter read of one piece of audio. Levels are dB; a level
@@ -116,23 +170,10 @@ struct LoudnessReading {
   // How the same audio reads from ONE speaker: stereo − mono, LU ≥ 0.
   float mono_loss = 0.0f;
 
-  // Tonal balance: the SHAPE of the piece against the reference's
-  // median song, dB per band. No band is the yardstick: each band is
-  // set against where the reference has it
-  // (LoudnessMeter::referenceShapeDb), and the piece's overall offset
-  // is taken out as the AVERAGE OF THE MIDDLE THREE of those five
-  // figures — the highest and the lowest are left out of the average.
-  // So one odd band reads as itself and moves no other: mids scooped
-  // 6 dB read −6 there and 0 elsewhere, and a top that is missing reads
-  // far down without lifting the rest. (A single-band yardstick — the
-  // mids, until 2026-11-19 — read that scoop as nothing in the mids and
-  // +6 in all four others. Loudness as the yardstick would be the bass
-  // by another name: about 70 % of a mix's K-weighted loudness sits
-  // under 300 Hz.) A band counts as THERE when it is within
-  // `kBalanceSpanDb` of the strongest; the average is over the bands
-  // that are there, and `balance_read` is false when fewer than three
-  // are: that is no mix (a test tone, a rumble, a kick on its own), and
-  // nothing is said of its balance.
+  // Tonal balance (ToneBands::Balance): the SHAPE of the piece against
+  // the reference's median song, dB per band, read from the audio that
+  // passes the loudness gates. `balance_read` is false when fewer than
+  // three bands are there — no mix, and nothing is said of its balance.
   std::array<float, ToneBands::kCount> band_db{};
   bool balance_read = false;
 
@@ -163,23 +204,6 @@ class LoudnessMeter {
 
   /** The true-peak oversampling in use at this rate (4, 2 or 1). */
   int oversampling() const { return oversample_; }
-
-  /** THE REFERENCE'S SHAPE, as the report reads it: where band `b`
-   * sits among the five, dB (a common constant is of no account) —
-   * fitted so that each band's MEDIAN reading over the reference
-   * album's 13 songs is 0 (mastering.md §2a; the 24-bit / 88.2 kHz
-   * release, read by this meter, 2026-11-19). A piece with these band
-   * levels reads 0 in every band. (Finish's Tone steers toward the
-   * same album through ToneBands::kReferenceDb, an older view of it;
-   * the two are to be made one when Tone is next heard.) */
-  static float referenceShapeDb(int band);
-
-  /** A band within this of the strongest (each set against the
-   * reference) is THERE; three must be for a balance to be read. It
-   * sits above what a lone tone leaves in the band next door through
-   * the crossover's skirt (21 to 27 dB down), so a skirt is never
-   * taken for a band. */
-  static constexpr float kBalanceSpanDb = 18.0f;
 
  private:
   static constexpr int kPhaseTaps = 12;  // per phase, as BS.1770 Annex 2

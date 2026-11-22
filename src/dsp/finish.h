@@ -58,6 +58,9 @@ class LookaheadGain {
  * HPF → Level → Tone → Glue → Makeup → Limiter, on fixed tuned settings
  * behind two parameters. The parameters follow the effects.h house
  * style (public atomics, clamped by the slot's table in fx_chain.cc).
+ * Tone reads the mix as the offline report reads a file
+ * (ToneBands::balanceOf) and corrects what the report would warn about:
+ * a band outside the range the reference's songs span.
  *
  * prepare runs on the MESSAGE thread and precedes the first enable;
  * process / processStereo run on the audio thread. The MEASURE / FREEZE
@@ -134,10 +137,10 @@ class FxFinish {
 
   void run(float* l, float* r, int n);
   void updateToneFilters();
-  /** The Tone gains (dB, before the amount's range) a band-energy
-   * picture asks for. */
-  std::array<float, kToneBands> toneWanted(
-      const std::array<double, kToneBands>& band_ms, float range_db) const;
+  /** The Tone gains (dB, within ±`range_db`) a band-energy picture asks
+   * for: what lies outside the reference's range, taken off. */
+  static std::array<float, kToneBands> toneWanted(
+      const std::array<double, kToneBands>& band_ms, float range_db);
 
   double sr_ = 44100.0;
   std::atomic<int> lookahead_{0};
@@ -148,7 +151,7 @@ class FxFinish {
   std::array<std::array<Biquad, kToneBands>, 2> tone_;
   std::array<std::array<Biquad, 2>, 2> k_in_, k_out_;
   std::array<Biquad, 2> sidechain_hpf_;
-  ToneBands bands_;  // the measuring bands and their target balance
+  ToneBands bands_;  // the measuring bands
 
   // One-pole coefficients at the prepared rate.
   float c_gate_ = 0, c_loud_ = 0, c_band_ = 0, c_rms_ = 0, c_out_ = 0;

@@ -36,7 +36,7 @@ release file is a short list:
 | The ceiling | sample peak, −1 dBFS | true peak, −1 dBTP (already a Finish follow-up) |
 | Landing on the target | Level aims at −18 LUFS in; the output is near the target | measured on the output and corrected, so the file IS at the target |
 | The verdict | none | integrated loudness, true peak, loudness range, and what each service will do to the file |
-| The tone target | one slope (−4.5 dB/oct) | a PROFILE (§3) |
+| The tone target | the reference's range, built in (§2a, Q-M24; one slope, −4.5 dB/oct, until 2026-11-19) | a PROFILE of the owner's choosing (§3) |
 | Compare | none | a level-matched A/B |
 | The file | 32-bit float, one cycle + tail | 24-bit, the song once through + tail (Q-M10, Q-M11) |
 
@@ -139,6 +139,31 @@ A band counts as THERE when it lies within 18 dB of the strongest (each
 against the reference). Fewer than three there is no mix — a test tone,
 a rumble, a kick on its own — and nothing is said of its balance.
 
+**One reading, for the report and for Finish (Q-M24, 2026-11-20).**
+*"It makes sense to unify Finish and our new concept of mastering."*
+Finish's Tone (master_bus.md §2) reads the mix through the same two
+functions as the report (`ToneBands::balanceOf`, `outsideDb`), and
+**corrects what the report would warn about**: a band outside the range
+the reference's songs span, by how far it is outside, up to its own
+range (±3 dB × Amount). Inside the range it touches nothing.
+
+- *Doin' it Right*, the reference's lightest in the bass (7.4 dB under
+  its median song): until this ruling Tone gave it 1.5 dB more bass at
+  the default Amount, and moved all 13 of the reference's songs. Now it
+  moves none of them.
+- The owner's *I Am Thought* (bass 3.5 dB over the reference's
+  heaviest, deep bass 0.6 over): Tone takes 1.5 dB off the bass and
+  0.6 off the deep bass at the default Amount, 3.0 and 0.6 at full.
+  What is left of the bass (about 2 dB over at the default, about 0.5
+  at full, if the filters do exactly what is asked of them) is what the
+  fix button, below, is for.
+- Tone stops at the EDGE of the range, not at the median: the gain is
+  continuous as a band crosses the edge, and the edge is still
+  something the reference does.
+
+(Those figures are computed from the report's readings of the files;
+nothing was rendered through Finish, and nobody has heard it.)
+
 **The fix button (Q-M21).** A mix can be further off than the master's
 broad EQ may correct (Q-M7: about 3 dB): bass 6 dB heavy comes out 3 dB
 heavy. The warning then offers ONE move on the track that causes it —
@@ -214,18 +239,18 @@ other numbers are first tunings.
   7 k Hz, read from the audio that passes the loudness gates, as a
   SHAPE with no band the yardstick (§2a, Q-M23). Each band's share of
   the power is set against the reference's
-  (`LoudnessMeter::referenceShapeDb`: sub +6.9, low +6.4, mid +3.7,
+  (`ToneBands::kReferenceShapeDb`: sub +6.9, low +6.4, mid +3.7,
   presence −6.3, air −10.8 dB, fitted so each band's median over the 13
   songs reads 0), then the average of those five figures less the
-  highest and the lowest is taken out. "Bass +4" means the song has
-  4 dB more bass, for its own middle, than the reference's median song.
-  The summed low end (`lowEnd`) is gone from the report: nothing read
-  it.
-- **Finish's Tone** still steers by the first re-centre's figures — the
-  −4.5 dB/octave slope moved onto the reference's median song as read
-  against the mids (`ToneBands::kReferenceDb`: sub −0.1, low +0.9,
-  presence −4.0, air −5.4 dB). Two views of one album; to be made one
-  when Tone is next heard (tasks.md).
+  highest and the lowest is taken out (`ToneBands::balanceOf`). "Bass
+  +4" means the song has 4 dB more bass, for its own middle, than the
+  reference's median song. The summed low end (`lowEnd`) is gone from
+  the report: nothing read it.
+- **Finish's Tone** reads a mix through the same functions and corrects
+  what lies outside the same range (`ToneBands::kReferenceRange`,
+  `outsideDb`; §2a, Q-M24). The reference is stated once, in
+  `ToneBands`; the slope, `kReferenceDb` and the mids-anchored view are
+  gone.
 - **The services.** Spotify's line follows its own page (read
   2026-11-18): −14 LUFS, and a quiet track lifted only while 1 dB of
   headroom is left. Apple Music's −16, YouTube's −14 and "YouTube only
@@ -300,8 +325,10 @@ The middle is a **profile**: statistics, not a model.
      case; it needs no feature of its own.
 - **How it is used:** Tone corrects toward the mean only when a band is
   OUTSIDE the spread, and never by more than its range. Inside the
-  spread nothing is touched. (Finish today corrects half of any
-  deviation; a profile's spread replaces that rule of thumb.)
+  spread nothing is touched. (Built for the built-in profile on
+  2026-11-20, Q-M24: what lies outside is taken off, so a corrected
+  band lands on the edge of the spread, not on the mean. Until then
+  Finish corrected half of any deviation.)
 
 **Matchering** (the suggested model). Its repository states **GPL-3.0**
 (github.com/sergree/matchering, read 2026-11-18) and describes the
@@ -384,7 +411,7 @@ What Part A must take from it:
 
 | Phase | What | Sound changes? |
 |---|---|---|
-| M1 ✅ built 2026-11-18 (§2b) | The offline meter; the three-tier report card on any bounce AND on any audio file or folder (so the two LANDR albums can be read first); warnings against the built-in balance — the reference's since 2026-11-19 (§2a), which moved Finish's Tone target with it; the Car listening mode | Finish's Tone, since the re-centre |
+| M1 ✅ built 2026-11-18 (§2b) | The offline meter; the three-tier report card on any bounce AND on any audio file or folder (so the two LANDR albums can be read first); warnings against the built-in balance — the reference's since 2026-11-19 (§2a); Finish's Tone on the same reading and the same range since 2026-11-20 (Q-M24); the Car listening mode | Finish's Tone: it corrects only outside the reference's range |
 | M2 | True-peak ceiling in Finish; the Master verb (hold, verify, correct); 24-bit; the song-once span; hold + A/B on the live bus; the Brightness and Bass sliders | only with Finish on |
 | M3 | Profiles: built-in, learned from a folder, one track; warnings against YOUR profile, naming the track; the fix button | Tone's target |
 | M4 | Stem-aware moves: per-track mud; width by band | optional |
@@ -420,3 +447,4 @@ station → the server). It meets Part A at "Master renders a song".
 | Q-M21 | Raised by the Q-M6 ruling. *Your mix has bass 6 dB heavier than your profile; the master's broad EQ may take off about 3 dB; the stems show the Bass track is the cause.* Warn only, offer a fix, or fix it inside the export? | **Warn and offer a fix**: one visible, undoable fader move on the track that causes it, then Master again. | **As recommended** (2026-11-18; §2a). |
 | Q-M22 | Raised by the first readings (§2a). *The first tunings mark 12 of Random Access Memories' 13 songs "do not upload" for peaks 0.1 to 0.4 dB over full scale, and 8 of them "presence low".* What is the house balance, and what counts as outside it? | **Re-centre the report on the reference**: its median per band is the balance; the range its own songs span is what is fine; a peak over full scale becomes amber; the car's line stops firing on everything. | ***"We should consider Random Access Memories the gold standard for all Celestrian music. Go ahead and re-center"*** (2026-11-19). Taken for the report AND for Finish's Tone, which shares the balance (master_bus.md §2) — heard by no one yet. |
 | Q-M23 | Raised by the owner: *"Should we consider excluding Give Life Back to Music if it's an outlier?"* It is an outlier in deep bass alone, yet set the upper limit of all four bands, because every band was read against the MIDS and its mids are the album's lowest. Drop the song, or change the yardstick? | **Keep all 13 songs; read each band against the song's loudness and judge the mids too.** | ***"Yes, re-anchor"*** (2026-11-19). **Built differently from the recommendation, the owner's to overrule:** measured before building, loudness turned out to be about 70 % bass, which would have mirrored the fault. Built with NO band as the yardstick — each band against the reference, the song's overall offset out as the average of the five less the highest and the lowest (§2a). The mids are judged. |
+| Q-M24 | Raised by the owner. After Q-M23 the report and Finish's Tone read the reference two ways, and Tone corrected half of ANY deviation from its median. *You run "Doin' it Right" — the reference's own song, its bass 7.4 dB under the median song's — through Finish at the default Amount: Tone gives it 1.5 dB more bass, and it moves all 13 of the reference's songs. Your own "Underberg", bass and deep bass both over the reference's heaviest: Tone cuts them 0.5 dB and lifts the mids, presence and top end 1.5 dB each.* Should Finish read and correct as the report reads and warns? | **One reading, and Tone corrects only what the report warns about**: a band outside the range the reference's songs span, by how far it is outside, up to ±3 dB × Amount; inside the range nothing is touched (§3's rule for a profile, applied to the built-in one). | ***"I think we should also update Finish - it makes sense to unify Finish and our new concept of 'mastering' right?"*** (2026-11-20). Built as recommended (§2a, master_bus.md §2). **Not put to the owner, his to overrule:** Tone stops at the EDGE of the range, not at the median — so a corrected mix can still sit at the heavy end of what the reference does. Unheard. |

@@ -4,8 +4,9 @@
  * Each stage is held to its defining promise — the lookahead smoother
  * never answers above the target it was fed; the limiter holds the
  * ceiling; Level brings a quiet mix and a loud one to the same target
- * and does not move in silence; Tone leans against a tilt and stays in
- * range; Glue follows the amount — then the source trim: the solver's
+ * and does not move in silence; Tone corrects what the report would
+ * warn about — a band outside the reference's range — and nothing
+ * else; Glue follows the amount — then the source trim: the solver's
  * blame (the biggest contributor comes down first, an opposing child is
  * left alone), and a real stack trimming the child that causes a peak
  * and not the one beside it. Last, through the engine: the root's
@@ -17,6 +18,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -25,6 +27,7 @@
 #include "../src/dsp/finish.h"
 #include "../src/dsp/fx_chain.h"
 #include "../src/dsp/source_trim.h"
+#include "../src/master_report.h"
 #include "../src/session_io.h"
 #include "../src/stack_node.h"
 #include "test_utils.h"
@@ -57,6 +60,43 @@ std::vector<float> mixNoise(int n, float gain, int seed = 7) {
     v = gain * (0.25f * white + 3.0f * low);
   }
   return x;
+}
+
+/** Seconds of FIVE TONES, one in the middle of each of ToneBands' bands,
+ * at the levels the reference's median song has there
+ * (ToneBands::kReferenceShapeDb), each moved by `offset_db`; a band
+ * marked `kNoTone` has no tone at all. A mix whose balance is the
+ * reference's, or is off it by exactly what is asked. */
+constexpr float kNoTone = -1000.0f;
+std::vector<float> referenceTones(double seconds,
+                                  const std::array<float, 5>& offset_db,
+                                  float gain = 0.08f) {
+  const std::array<double, 5> hz = {45.0, 155.0, 775.0, 3700.0, 11000.0};
+  const int n = (int)(seconds * SR);
+  std::vector<float> x((size_t)n, 0.0f);
+  for (size_t b = 0; b < hz.size(); ++b) {
+    if (offset_db[b] <= kNoTone) continue;
+    const double amp =
+        gain * std::pow(10.0, (double)(dsp::ToneBands::kReferenceShapeDb[b] +
+                                       offset_db[b]) / 20.0);
+    const double step = juce::MathConstants<double>::twoPi * hz[b] / SR;
+    for (int i = 0; i < n; ++i)
+      x[(size_t)i] += (float)(amp * std::sin(0.7 * (double)b + step * (double)i));
+  }
+  return x;
+}
+
+/** What the offline report reads of `n` samples of a mono piece. */
+dsp::LoudnessReading reportReads(const float* x, int n) {
+  dsp::LoudnessMeter meter(SR);
+  meter.process(x, nullptr, n);
+  return meter.read();
+}
+
+bool warnsOf(const dsp::LoudnessReading& reading, const char* code) {
+  for (const auto& w : master_report::judge(reading).warnings)
+    if (w.code == code) return true;
+  return false;
 }
 
 float dbOf(float linear) { return 20.0f * std::log10(std::max(linear, 1e-9f)); }
@@ -213,40 +253,119 @@ class FinishTests : public juce::UnitTest {
       expect(whisper.levelDb() > 11.0f, "and reaches it for a whisper");
     }
 
-    beginTest("Tone: leans against a tilt, in range; nothing at amount 0");
+    beginTest("Tone: what the report warns about is what Tone corrects");
     {
-      const auto toneAfter = [](float amount, bool bright) {
-        dsp::FxFinish finish;
-        finish.prepare(SR);
-        finish.amount.store(amount);
-        juce::Random random(11);
-        std::vector<float> x((size_t)SR * 40);
-        // White, or all lows: two poles at 70 Hz fall 12 dB an octave,
-        // far steeper than the slope Tone steers toward.
-        float low = 0.0f, lower = 0.0f;
-        for (auto& v : x) {
-          const float white = random.nextFloat() * 2.0f - 1.0f;
-          low += 0.01f * (white - low);
-          lower += 0.01f * (low - lower);
-          v = bright ? 0.05f * white : 4.0f * lower;
-        }
-        runMono(finish, x);
-        std::array<float, dsp::FxFinish::kToneBands> tone;
+      using Gains = std::array<float, dsp::FxFinish::kToneBands>;
+      const auto settled = [](dsp::FxFinish& finish) {
+        Gains tone;
         for (int b = 0; b < dsp::FxFinish::kToneBands; ++b)
           tone[(size_t)b] = finish.toneDb(b);
         return tone;
       };
-      const auto bright = toneAfter(1.0f, true);
-      expect(bright[4] < -0.5f, "white noise: the air comes down");
-      expect(bright[0] > 0.5f, "white noise: the sub comes up");
-      const auto dark = toneAfter(1.0f, false);
-      expect(dark[0] < -0.5f || dark[1] < -0.5f, "all lows: the lows come down");
-      for (float g : bright) expect(std::abs(g) <= 3.0f + 1e-3f, "within ±3 dB");
-      for (float g : dark) expect(std::abs(g) <= 3.0f + 1e-3f, "within ±3 dB");
-      const auto half = toneAfter(0.5f, true);
-      for (float g : half) expect(std::abs(g) <= 1.5f + 1e-3f, "amount scales the range");
-      const auto none = toneAfter(0.0f, true);
-      for (float g : none) expectEquals(g, 0.0f, "amount 0: Tone is flat");
+      // The gains Tone settles on for a mix off the reference by
+      // `offset_db`, 40 s in.
+      const auto toneFor = [&](const std::array<float, 5>& offset_db, float amount) {
+        dsp::FxFinish finish;
+        finish.prepare(SR);
+        finish.amount.store(amount);
+        std::vector<float> x = referenceTones(40.0, offset_db);
+        runMono(finish, x);
+        return settled(finish);
+      };
+      const auto bandName = [](int b) { return juce::String(dsp::ToneBands::name(b)); };
+      const auto expectFlat = [&](const Gains& tone, const juce::String& what) {
+        for (int b = 0; b < dsp::FxFinish::kToneBands; ++b)
+          expectEquals(tone[(size_t)b], 0.0f, what + ": " + bandName(b) + " is left alone");
+      };
+
+      // THE REFERENCE'S OWN BALANCE passes as it is, at any amount.
+      expectFlat(toneFor({0, 0, 0, 0, 0}, 1.0f), "the reference's shape");
+
+      // INSIDE THE RANGE the reference's songs span, nothing is touched:
+      // bass 5 dB under its median song and mids 2.5 dB over are both
+      // things a song of the reference does.
+      {
+        const std::array<float, 5> inside = {0, -5, 2.5f, 0, 0};
+        const std::vector<float> mix = referenceTones(4.0, inside);
+        const auto reading = reportReads(mix.data(), (int)mix.size());
+        expect(reading.balance_read, "a mix to read");
+        for (int b = 0; b < dsp::ToneBands::kCount; ++b)
+          expectEquals(dsp::ToneBands::outsideDb(b, reading.band_db[(size_t)b]), 0.0f,
+                       "the report finds " + bandName(b) + " inside");
+        expectFlat(toneFor(inside, 1.0f), "inside the range");
+      }
+
+      // OUTSIDE IT, Tone takes off what the report states: a bass 4 dB
+      // up reads about 2 dB over the reference's heaviest song, and
+      // what the report reads is what comes off. No other band moves.
+      {
+        const std::array<float, 5> heavy = {0, 4, 0, 0, 0};
+        const std::vector<float> mix = referenceTones(4.0, heavy);
+        const auto reading = reportReads(mix.data(), (int)mix.size());
+        const float over = dsp::ToneBands::outsideDb(1, reading.band_db[1]);
+        expect(over > 1.5f && over < 2.6f,
+               "the report: bass about 2 dB over (" + juce::String(over, 2) + ")");
+        expect(warnsOf(reading, "bass-heavy"), "…and it warns");
+
+        const Gains full = toneFor(heavy, 1.0f);
+        expectWithinAbsoluteError(full[1], -over, 0.3f,
+                                  "Tone takes off what the report states");
+        for (int b : {0, 2, 3, 4})
+          expectEquals(full[(size_t)b], 0.0f, bandName(b) + " does not move");
+        // The amount is how far Tone may go: ±3 dB at 1, ±1.5 at 0.5.
+        const Gains half = toneFor(heavy, 0.5f);
+        expectWithinAbsoluteError(half[1], -1.5f, 0.01f, "amount 0.5: 1.5 dB at most");
+        expectFlat(toneFor(heavy, 0.0f), "amount 0");
+      }
+
+      // A DULL TOP, 8 dB down, is 3.8 dB under the reference's darkest
+      // song: Tone lifts it as far as its range goes, and no further.
+      {
+        const Gains dull = toneFor({0, 0, 0, 0, -8}, 1.0f);
+        expectWithinAbsoluteError(dull[4], 3.0f, 0.01f, "lifted to the end of the range");
+        for (int b : {0, 1, 2, 3})
+          expectEquals(dull[(size_t)b], 0.0f, bandName(b) + " does not move");
+      }
+
+      // AN ABSENT BAND is not unbalanced: a mix with no top at all gets
+      // no lift there (there is nothing to lift but the noise).
+      expectFlat(toneFor({0, 0, 0, 0, kNoTone}, 1.0f), "no top at all");
+
+      // NO MIX, NO TONE: fewer than three bands is a tone, a kick on its
+      // own, a noise — the report says nothing of its balance, and Tone
+      // does nothing to it.
+      expectFlat(toneFor({kNoTone, kNoTone, 0, kNoTone, kNoTone}, 1.0f), "a lone tone");
+      expectFlat(toneFor({0, 0, kNoTone, kNoTone, kNoTone}, 1.0f), "a kick-like pair");
+      {
+        dsp::FxFinish finish;
+        finish.prepare(SR);
+        finish.amount.store(1.0f);
+        juce::Random random(11);
+        std::vector<float> white((size_t)SR * 20);
+        for (auto& v : white) v = 0.05f * (random.nextFloat() * 2.0f - 1.0f);
+        runMono(finish, white);
+        expectFlat(settled(finish), "white noise");
+      }
+
+      // END TO END: the mix the report warned about, through Finish,
+      // comes out a mix whose bass is back at the edge of the
+      // reference's range. (Read from the settled tail of the output.)
+      {
+        dsp::FxFinish finish;
+        finish.prepare(SR);
+        finish.amount.store(1.0f);
+        std::vector<float> x = referenceTones(40.0, {0, 4, 0, 0, 0});
+        const auto before = reportReads(x.data(), (int)x.size());
+        runMono(finish, x);
+        const int tail = (int)SR * 8;
+        const auto after = reportReads(x.data() + x.size() - (size_t)tail, tail);
+        expect(after.balance_read, "the output is a mix to read");
+        const float was = dsp::ToneBands::outsideDb(1, before.band_db[1]);
+        const float is = dsp::ToneBands::outsideDb(1, after.band_db[1]);
+        expect(was > 1.5f, "before: " + juce::String(was, 2) + " dB over");
+        expect(std::abs(is) < 0.4f,
+               "after: at the edge of the range (" + juce::String(is, 2) + " dB)");
+      }
     }
 
     beginTest("Glue: follows the amount, and is off at 0");

@@ -29,7 +29,7 @@ children ─→ [Source trim, per child] ─→ sum ─→ gate ─→ rack …
 | **Source trim** (§3) | on a group, trims the child that causes a peak | 1 ms lookahead, ≤ 4 dB × Amount per child |
 | **HPF** | subsonic hygiene | 28 Hz, 12 dB/oct |
 | **Level** | slow gain toward the working level, from a K-weighted (BS.1770) loudness reading | −18 LUFS, ±12 dB, ~3 s reading, falls in ~1.5 s, rises in ~4 s; gated (below) |
-| **Tone** | five broad bands measured against the house balance (the reference's, below); half the deviation is corrected | sub / low / mid / presence / air; ±3 dB × Amount; ~10 s |
+| **Tone** | the mix's five broad bands, read as the report reads a file; a band OUTSIDE the range the reference's songs span is brought back toward its edge, and nothing else is touched (below) | sub / low / mid / presence / air; ±3 dB × Amount; ~10 s |
 | **Glue** | stereo-linked RMS compressor, sidechain high-passed at 90 Hz so the kick does not pump the mix | ratio 1 + 1.5 × Amount, 6 dB knee, 30 ms attack, dual release (100 ms / 1.5 s) |
 | **Makeup** | static gain from the working level to the target | target + 18 dB |
 | **Limiter** | lookahead brickwall, the guarantee | 1 ms, ceiling −1 dBFS (sample peak) |
@@ -41,24 +41,53 @@ by the floor alone, so a passage that stays quiet reopens it). The gaps
 between a kick's hits are not the mix. While nothing counts, the
 followers hold: in silence no gain moves.
 
-**The bands.** Tone's five bands and the balance they are judged
-against are `ToneBands` (`src/dsp/loudness.h`), shared with the offline
-report (mastering.md §2): a tree of 24 dB/octave crossovers at 80, 300,
-2 k and 7 k Hz. (Until 2026-11-18 the split was a subtractive
-12 dB/octave one, which leaked a pushed low end into the mids and read
-it at about half its size.) The K-weighting is shared the same way.
+**The bands.** Tone's five bands, the reading of a balance and the
+reference it is read against are `ToneBands` (`src/dsp/loudness.h`),
+shared with the offline report (mastering.md §2): a tree of
+24 dB/octave crossovers at 80, 300, 2 k and 7 k Hz. (Until 2026-11-18
+the split was a subtractive 12 dB/octave one, which leaked a pushed low
+end into the mids and read it at about half its size.) The K-weighting
+is shared the same way.
 
-**The house balance (ruled 2026-11-19, mastering.md Q-M22).** *"We
-should consider Random Access Memories the gold standard for all
-Celestrian music."* The balance Tone steers toward is that album's
-median song, as the report first read it (against the mids; the report
-has since moved to a reading with no band as the yardstick, mastering.md
-Q-M23, and Tone has not followed yet): a −4.5 dB/octave slope moved band
-by band — sub −0.1, low +0.9, presence −4.0, air −5.4 dB against the
-mids (`ToneBands::kReferenceDb`). Until that day Tone steered toward
-the plain slope, which is brighter at the top: a mix already balanced
-like the reference was given up to 1.5 dB more presence and air at the
-default Amount (3 dB at full). **Not yet heard by the owner.**
+**What Tone corrects (ruled 2026-11-20, mastering.md Q-M24).** The
+reference is Random Access Memories — *"the gold standard for all
+Celestrian music"* (Q-M22) — and Tone reads the mix exactly as the
+report reads a file: its shape against the reference's median song, no
+band the yardstick (`ToneBands::balanceOf`, mastering.md §2a). Then:
+
+- **Inside the range the reference's own songs span, nothing is
+  touched.** A mix balanced like any song of the reference passes as it
+  is — the reference's 13 songs included.
+- **Outside it, Tone takes off what lies outside** — the figure the
+  report's warning states (`ToneBands::outsideDb`) — up to its range,
+  ±3 dB × Amount. *"Bass is 2.0 dB over the reference's heaviest song"*
+  is a 2 dB cut in the bass at Amount 1, and 1.5 dB at the default.
+- **It stops at the edge of the range, not at the median.** The gain is
+  then continuous as a band crosses the edge (a live follower must not
+  jump there), and where it stops is still something the reference
+  does.
+- **A band that is not there is left alone** (more than 18 dB under the
+  strongest, each against the reference): there is nothing to lift but
+  noise. **Fewer than three bands is no mix** — a kick or a hat on its
+  own, a tone, a noise — and gets no Tone at all.
+
+So what the report warns about is what Tone corrects, and a bounce
+through Finish comes out with that warning smaller by what Tone took.
+
+*Before 2026-11-20* Tone read each band's share of the TOTAL power and
+corrected half of any deviation from the reference's median. Most of a
+mix's power is bass, so that reading saw too much bass as too little of
+everything else; and "any deviation" meant it re-equalized the
+reference itself. Computed from the report's readings (nothing was
+rendered): at the default Amount the old Tone moved all 13 of the
+reference's songs, by up to its 1.5 dB limit — *Doin' it Right* was
+given 1.5 dB more bass — and the new one moves none. On the owner's
+second album the old Tone lifted the mids, presence and top end on
+nearly every song and barely cut the bass (*Underberg*: −0.5 and
+−0.4 dB in the two bass bands, +1.5 in each of the other three); the
+new one cuts the bass on 8 of the 10 and the deep bass on 5, lifts the
+top end on 7, and leaves the presence alone on all ten. **Not yet heard
+by the owner.**
 
 **Controls** (the parameter table in `fx_chain.cc`):
 
@@ -172,7 +201,14 @@ different until it is switched on.
   overs. An oversampled detector is the follow-up.
 - The trim predicts the ceiling without Tone and without any slot that
   sits between the sum and Finish.
-- Tone corrects sparse material toward a full mix's balance, bounded by
-  its ±3 dB range: a solo kick loop gets a little air it does not need.
+- Tone's correcting filters are broad bells and shelves, not the
+  measuring bands: on real music a 2 dB correction moves the band's
+  reading by somewhat less than 2 dB and leans on its neighbours. A
+  bounce can still carry a small warning for a band Tone corrected.
+- Tone reads a sparse part that has three bands as a mix. A part with
+  fewer (a solo kick loop) gets no Tone.
+- Tone brings a band to the EDGE of the reference's range — its most
+  extreme song — not to its median. A mix can pass through Finish and
+  still sit at the heavy end of what the reference does.
 - Later: the per-track view could find which track causes low-end mud
   instead of EQing the mix.
