@@ -793,6 +793,7 @@ records nothing).
 | 12 | ~~Grafting into the definer~~ **RULED + BUILT 2026-10-22** — a new track recorded directly inside the Q-defining group, while that group holds all the island's content, is not a second thing: no lock, it records one pass of the group's loop lined up with the group, silent where the window later widens; a sole defining track's window moves up to its group when the graft lands. The law lives in composition.md §5 and recording.md. | composition.md §5 |
 | 13 | Playing a long take again over a Pocket pick: ● on the kit is refused under its region today. Should ● record a fresh long take of any length while the old loop sounds, its pick replacing the old one? (Bends takes.md's one-period law.) | pocket.md Q-P5 |
 | 14 | When a Pocket pick or Another lands: at once, keeping the beat (P1), or on the next Q line — which needs an edit that can be asked for at a Q line, as Record's pads do. | pocket.md Q-P7; station.md §10 |
+| 15 | What a trimmed first take keeps on disk: today the lock-collapse rewrites its file as the loop alone (the cut material is undo state — projects.md Rule 3), so a reopened project cannot re-open its first loop past what was kept. Keep the whole recording? Costs disk and changes the session format. | pocket.md Q-P9; projects.md Rule 3 |
 
 Closed since the 2026-08-20 tracker: rational time (Q12), record on a
 composite (Q7), large-LCM warning (frame-health badge), windowed-lane

@@ -588,7 +588,9 @@ in the doc that owns its feature, but each has a pointer here.
   the Length is the owner's (4Q by default), the groove played most
   wins, one-off fills are passed over, and a pick is made even when
   nothing is clean, with the verdict naming the weakest seam. No meter
-  is added (Q21 stands). Open there: Q-P5–Q-P8.
+  is added (Q21 stands). Ruled 2026-11-26: Q-P10, a pick starts and
+  ends on Q lines and may drop whole Qs; Q-P11, the loop to aim for is
+  15–20 s. Open there: Q-P5–Q-P9.
 
 ### Resolved
 
