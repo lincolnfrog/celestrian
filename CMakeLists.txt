@@ -251,6 +251,39 @@ target_compile_definitions(CelestrianHeadless PRIVATE
 celestrian_enable_asio(CelestrianHeadless)
 celestrian_enable_au_hosting(CelestrianHeadless)
 
+# --- Pocket rig (docs/pocket.md §9, Phase P0) ----------------------------
+# The Pocket measurement run offline over real kit takes: the pure module
+# (CELESTRIAN_POCKET_SOURCES), a WAV reader and the survey's JSON — no
+# engine. The module joins CELESTRIAN_ENGINE_SOURCES when Phase P1 gives
+# it a verb; until then only this rig and the unit tests compile it.
+#   ./build/CelestrianPocketRig_artefacts/Debug/CelestrianPocketRig \
+#       --survey mastering/corpus/pocket_survey.json --out mastering/corpus/pocket_rig
+# The time-to-measure budget (pocket.md §3.8) is judged on a Release build.
+set(CELESTRIAN_POCKET_SOURCES
+    src/dsp/pocket.cc
+    src/dsp/pocket_choice.cc
+)
+
+juce_add_console_app(CelestrianPocketRig
+    PRODUCT_NAME "CelestrianPocketRig"
+)
+
+target_sources(CelestrianPocketRig PRIVATE
+    src/headless/pocket_rig.cc
+    ${CELESTRIAN_POCKET_SOURCES}
+)
+
+target_link_libraries(CelestrianPocketRig PRIVATE
+    juce::juce_audio_formats
+    juce::juce_audio_basics
+    juce::juce_core
+)
+
+target_compile_definitions(CelestrianPocketRig PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+
 # --- Unit Tests ---
 juce_add_console_app(CelestrianTests
     PRODUCT_NAME "CelestrianTests"
@@ -319,6 +352,8 @@ target_sources(CelestrianTests PRIVATE
     tests/monitor_tests.cc
     tests/import_tests.cc
     tests/mic_align_tests.cc
+    tests/pocket_tests.cc
+    ${CELESTRIAN_POCKET_SOURCES}
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 

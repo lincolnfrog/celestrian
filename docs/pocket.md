@@ -1,12 +1,15 @@
 # Pocket — the best loop out of a long drum take
 
-> Status: **design, ruled with the owner 2026-11-19. Nothing here is
-> built.** "Pocket" is a working name (Q-P8). §12 records each question,
-> the recommendation and the ruling; a section whose question is ruled
-> states law, and one that is not says so and carries a recommendation.
-> **Every number in §3.8 is a starting value.** Phase P0 exists to tune
-> them by ear on real takes, and nothing here promises how good a pick
-> sounds before that.
+> Status: **design, ruled with the owner 2026-11-19. Phase P0 — the
+> offline rig, for a take over an existing Q — is built (2026-11-26):
+> `src/dsp/pocket.h`, `src/headless/pocket_rig.cc`,
+> `tests/pocket_tests.cc`. Nothing is in the app, and nobody has
+> listened to a pick yet.** "Pocket" is a working name (Q-P8). §12
+> records each question, the recommendation and the ruling; a section
+> whose question is ruled states law, and one that is not says so and
+> carries a recommendation. **Every number in §3.8 is a starting
+> value.** Phase P0 exists to tune them by ear on real takes, and
+> nothing here promises how good a pick sounds before that.
 >
 > The brief (owner, 2026-11-19): a drum tool that *"automatically
 > selects the best loop from a drum performance. The criteria for the
@@ -49,8 +52,10 @@ Pocket is a switch on a drum group (or a single track): when a long
 take lands, it listens to the take, finds the stretch you played best,
 and sets it as the group's **loop region** — an ordinary region, made of
 up to eight pieces of the take, that you can drag, switch off or undo.
-The whole take is kept, nothing about Q moves when Q exists, and the
-only new thing in the engine is the listening.
+With Q the whole take is kept and nothing about Q moves. A first take
+keeps only its loop once the next track is recorded, as every trimmed
+first take does today (Q-P9). The only new thing in the engine is the
+listening.
 
 ### Vocabulary
 
@@ -147,7 +152,8 @@ The second row is what this example needs (Q-P6).
 ```text
 node += {
   pocket : { auto   : bool — pick by itself when a long take lands
-             length : whole Qs — 1, 2, 4, 8 or 16; default 4 }
+             length : whole Qs; by default the count that lands the
+                      loop in 15–20 s (Q-P11) }
 }
 ```
 
@@ -204,7 +210,7 @@ other.
 
 | fact | after a pick | consequence |
 |---|---|---|
-| the take | whole, on disk and in memory | every other candidate is still there; ⌘Z and the region switch give all of it back |
+| the take | whole, in memory and on disk — **except a first take once the next thing is recorded**: the lock-collapse saves it as its region alone, and what was cut is undo state, gone at the next load (`writeTakeWav`, `src/session_io.cc`; projects.md Rule 3) | with Q every other candidate is still there, and ⌘Z and the region switch give all of it back; for a first take that holds only while the project stays open (Q-P9) |
 | origins | with Q, moved by whole Qs if at all (the continuity re-anchor, time_maps.md §5): fixed when the pick does not hold what is sounding — a first landing, where the whole take has only just begun again — and the least whole-Q move when it does (an Another over the loop that is playing). Without Q, re-anchored by the Q13 law | nothing re-times; the drums stay on the Q lines you played them to |
 | Q and the zero | unchanged with Q; set by the pick without Q (Q13) | Q coherence is never in question |
 | `retime`, `align`, `polarity` | unchanged | "Timing as played" still reads the kit's groove; a constant lean is reported, never corrected (§3.7) |
@@ -234,19 +240,28 @@ its moment is where its attack starts.
 begins and ends on Q lines, so the cells are known before any
 listening. What a cell holds — in 4/4, in 7/4, swung — is never named.
 
-- **A cell's fingerprint** is its onset strength in the three bands:
-  what was hit, when, and how hard.
+- **A cell's fingerprint** is its hits in the three bands: what was
+  hit, when, and how hard.
+- **Alike is the take's own measure.** How alike two cells are is
+  judged against how alike cells ever are in that take (§3.8): a steady
+  player and a loose one are each held to their own best.
 - **The pattern.** Many grooves take two or four cells to come round —
   a kick figure that answers itself every other bar. Pocket finds the
   smallest count n at which cell c and cell c + n are, over the take,
-  as alike as cells ever are. Feel is judged over stretches of n cells,
-  so a two-bar figure is never broken into its halves.
-- **A groove** is the set of stretches that are alike. A take may hold
-  several (a verse beat, a chorus beat).
-- **An odd cell** is unlike the cells n before and n after it and unlike
-  its groove at that place in the pattern: a one-off fill, a flub, a
-  break. A fill you play the same way every fourth cell is part of the
-  pattern and is not odd.
+  as alike as cells ever are.
+- **A place** is the cells that play the same thing — one cell of a
+  pattern, wherever in the take it recurs — and its **usual cell** is
+  what they have in common. **A groove** is the places that follow one
+  another. A take may hold several grooves (a verse beat, a chorus
+  beat).
+- **An odd cell** is unlike the usual cell of every place: a one-off
+  fill, a flub, a break, a stretch of silence. A fill you play the same
+  way every fourth cell is a place of its groove and is not odd.
+
+*As built (P0).* Each cell is judged against its own place, not over a
+stretch of n cells. What keeps a two-bar figure whole is the cost of a
+jump that lands on its wrong half (§3.5) and a Length that is a whole
+number of patterns (Q-P11); a pick may still start on either half.
 
 ### 3.4 Tight
 
@@ -256,9 +271,16 @@ feel, not an error, and seven hits in a cell are seven usual places.
 
 - A cell's **lean** is the one shift that best lays its hits on the
   usual places: +14 ms is a cell played 14 ms behind the groove.
-- Its **scatter** is what is left once the lean is taken out.
+- Its **scatter** is what is left once the lean is taken out: a root
+  mean square, so one hit far out counts for more than several a little
+  out, and a usual place left with no hit in reach counts as one at the
+  reach's edge.
+- A hit counts by how hard it is usually played there: a backbeat for
+  more than a ghost note.
 - A cell's score falls with its lean (measured from the groove's own
-  middle lean), with its scatter, and with a level unlike the groove's.
+  middle lean), with its scatter, with a level unlike its place's, and
+  with how far it falls short of being as alike to its place as cells
+  ever are.
 
 ### 3.5 Choosing the cells
 
@@ -346,24 +368,59 @@ re-times unless you do (loop_selection.md §9), and the ↺ is yours.
 
 ### 3.8 Starting values
 
-To be tuned in Phase P0. None is law.
+To be tuned by ear. None is law. The values are those of **measurement
+v1** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
+they live; a change to any raises `kMeasurementVersion`, and a
+scoreboard row (§9.1) names the version it was measured with.
 
 | what | starting value |
 |---|---|
 | bands | below 150 Hz · 150 Hz–2.5 kHz · above 5 kHz |
 | onset strength read every | 1 ms |
-| fingerprint blur (so a few ms do not break a likeness) | ±10 ms |
-| alike, for one groove | likeness of 0.75 or more |
-| pattern lengths tried | 1, 2, 3, 4, 6, 8, 12, 16 cells |
+| a hit | a rise of 0.5 or more in the level compressed about a knee 30 dB under the band's loud level; two hits of a band at least 30 ms apart |
+| fingerprint blur (so a few ms do not break a likeness) | ±20 ms — half the lean's reach |
+| how alike cells ever are, in one take | the 90th percentile of its likenesses |
+| alike, for one groove | 0.75 or more **of how alike cells ever are in that take** |
+| two places that are one | usual cells 0.85 alike |
+| pattern lengths tried | 1, 2, 3, 4, 6, 8, 12, 16 cells; the smallest within 0.02 of the best |
 | lean searched | ±40 ms |
+| a usual place | where half or more of a place's cells have a hit; two of a band at least 20 ms apart |
+| a cell's cost, in ms | its lean off the groove's middle + its scatter + 1 per dB of level off the usual + 40 per unit of unlikeness |
 | lead | up to 30 ms before the line, and at least 4 ms (one fade) ahead of the earlier downbeat |
-| a ringing step that costs | 6 dB in any band, over the last 80 ms |
-| a lean step that costs | 12 ms |
+| a sliced hit | one that starts within 10 ms before a cut or inside the fade after it; a strong one costs 30 |
+| a ringing step that costs | 6 dB in any band, over the last 80 ms; 2 per dB over |
+| a lean step that costs | 12 ms; 2 per ms over |
+| a jump | 40 per unit of unlikeness to what would have come next, and a toll of 6 per splice |
 | a clean verdict | spread within 10 ms and no seam over either step |
+| the loop to aim for | 15 to 20 s (Q-P11) |
 | the bar, without Q | 0.8 s to 6 s |
 | a steady stretch, without Q | each bar within 1.5 % of the stretch's mean |
 | drift followed from bar to bar | 4 % |
 | time to measure | under 250 ms for six minutes of eight mics, off the audio thread |
+
+**What the real takes changed (P0, 2026-11-26).** Three of the first
+starting values did not survive the corpus:
+
+- **Likeness is judged against the take's own best**, not against a
+  fixed 0.75. In the middle, a steady take's cells are 0.84 alike to
+  their usual cell and a looser one's 0.45 to 0.6. At a fixed 0.75 (and
+  the ±10 ms blur) five of the eleven kits formed no groove at all and
+  the other six read two cells in three, or more, as odd; against the
+  take's own 90th percentile the groove played most holds most of what
+  was played (§9.1).
+- **The blur is ±20 ms**, half the lean's reach. At ±10 ms a hit played
+  15 ms out — an ordinary error in these takes — no longer counted as
+  the same hit: a cell and the next were 0.1 to 0.5 alike in the middle.
+- **A hit's timing counts by how hard it is usually played** (its usual
+  place's weight), and the scatter is a root mean square in which a
+  usual place left empty counts as a hit at the reach's edge. As a plain
+  mean over every hit, one rushed kick among a dozen hits moved a cell's
+  scatter by a millisecond or two — seen on the made takes (§10), not
+  yet judged by ear.
+
+The weights of a cell's cost and of a jump were put in at this pass and
+are the least tested numbers here: they decide when a splice pays, and
+only listening can set them.
 
 ---
 
@@ -415,7 +472,7 @@ is the part to design away).
 
 - **The chip.** `pocket` on the node's rail, beside the align chip
   (mic_align.md §7). Lit = pick by itself. Its menu: **Pick now**, and
-  the Length (1 · 2 · 4 · 8 · 16).
+  the Length, in Qs.
 - **The verdict** on the status line (§3.7).
 - **The strip**, in the edit bar (`#region-dock`, loop_selection.md
   §15) when the node is selected: one tick per cell over the whole
@@ -500,6 +557,13 @@ differently; a region already set never changes by itself.
 - **A new take is refused under the group's region** (`newTake`: an
   active map above a slot refuses it, takes.md §2). After a pick, ● on
   the kit does nothing but say so. Playing it again is Q-P5.
+- **A trimmed first take is saved as its loop.** At the arm of the
+  next thing the definer collapses to its region (composition.md §5),
+  and the mirror rewrites its file as that region alone: the cut
+  material is undo state, not session state (`writeTakeWav`,
+  `src/session_io.cc`; projects.md Rule 3). Reopened, a three-minute
+  first take is its four bars — no Another, no Longer, and no example
+  of a first-take choice for the pocket log (§5) to keep. Q-P9.
 - **The worker and the take's storage.** A settled take is compacted
   onto the heap and the old storage retired (`compactIdleTakes`,
   `GraphReclaimer`). The worker must hold what it reads, or measure
@@ -531,7 +595,7 @@ Each ships alone.
 
 | Phase | What | You can then | Needs |
 |---|---|---|---|
-| **P0** | The rig: the measurement and the choice, run by the headless engine over a project's long takes; the report printed; the top three candidates written as WAVs | judge picks by ear, and tune §3.8, before anything is in the app | a few real long takes |
+| **P0** | The rig: the measurement and the choice, run offline over a project's long takes; the report printed; the candidates written as WAVs. **Built for a take over an existing Q** (2026-11-26): `CelestrianPocketRig`, a console tool of its own — the pure module, a WAV reader and the survey's JSON, no engine | judge picks by ear, and tune §3.8, before anything is in the app | a few real long takes |
 | **P1** | Pocket with Q: the fact, the verbs, picking by itself, the chip, the verdict; **the group's seam fade** | play a long take over a loop and get the pick (§1.1) | P0 |
 | **P2** | The strip, Another, Shorter / Longer, the pocket log | see why, and choose between candidates | P1 |
 | **P3** | Q as a subdivision of the definer's loop (tasks.md Tier F) | arm and stop on bars of a long first loop | its own ruling (Q-P6) |
@@ -541,9 +605,107 @@ Each ships alone.
 P0 comes first because the scoring is the risk: whether the pick is the
 loop you would have chosen can only be heard.
 
+### 9.1 The corpus (surveyed 2026-11-26)
+
+The owner's 28 real projects, copied to `mastering/corpus/sessions`
+(git-ignored) and read by `scripts/pocket_survey.mjs` — read-only, from
+each `session.json` and the headers of its WAVs. A **unit** is a group
+recorded as one take, or a lone audio track. An **example** is a unit
+that stores a region shorter than its take: "chose this out of that".
+
+| | |
+|---|---|
+| units | 50, of them 22 kits (a "Drums" group of five mics) |
+| examples | 37, of them 16 kits; 2 spliced by hand (neither a kit) |
+| every take a session names has its WAV | yes |
+| kit examples drawn over an existing Q | 11 |
+| kit examples that are a trimmed first take, never built on | 5 — the whole take survives (§4's case) |
+| kits that are a first take cut down and locked | 3 — only the loop is left (Q-P9) |
+
+What the hand-made kit regions say against this design. The owner: do
+not over-index on them — they were made by hand, in the editor he
+dislikes, for reasons a measurement cannot see.
+
+- **Five of the eleven start off the Q line** — 1Q from 16.616Q, 5Q
+  from 41.929Q, 2Q from 83.568Q. The length is whole Qs; the start is
+  anywhere. §3's cells on Q lines, with a lead of a few ms, cannot make
+  these — and need not: the owner calls them outliers, and a pick
+  starts and ends on Q lines (Q-P10).
+- **Q is often a whole loop, not a bar.** In a third of the projects Q
+  is 10 s to 44 s, most often because the drums came first and their
+  trimmed loop became Q (§4, Q-P6). The lengths chosen over an existing
+  Q were 1, 1, 1, 1, 1, 2, 4, 4, 4, 5 and 8Q; in seconds the kit loops
+  run from 2 s to 44 s, about 10 s in the middle. A default of 4Q fits
+  neither a long Q nor the commonest choice. Nor is ten seconds the
+  aim: the regions are short because a longer good stretch was hard to
+  find by hand, and Pocket is to find 15 to 20 s (Q-P11).
+- **Playing it again is a second kit.** Four projects hold two Drums
+  groups, one muted or left whole (Q-P5).
+
+**P0 holds Pocket to these**, the eleven drawn over an existing Q
+first. The owner (2026-11-26): the case that starts with drums *"is
+going to be tricky"*, and *"probably it's easier if I already have a Q
+(a bass track or even an existing short scratch drum loop) and then I
+play a drum performance of a few minutes and we are trying to find a
+good loopable section."* For each kit example: where the owner's
+own region ranks among Pocket's candidates, and both bounced for a
+blind A/B where they differ; the result kept in a scoreboard stamped
+with the measurement's version, so a change to §3.8 cannot make things
+worse unnoticed. The pocket log (§5) adds rows as he plays. It is a
+check and a tiebreaker for the weights, not the definition of best.
+
+**The scoreboard.** One row per measurement version, from one run of
+the rig over the eleven kits drawn over an existing Q:
+
+```bash
+node scripts/pocket_survey.mjs mastering/corpus/sessions --json mastering/corpus/pocket_survey.json
+```
+
+```bash
+./build/CelestrianPocketRig_artefacts/Debug/CelestrianPocketRig --survey mastering/corpus/pocket_survey.json --out mastering/corpus/pocket_rig --cells
+```
+
+Each run leaves `scoreboard_v<version>_<stamp>.json` (per kit: the
+candidates, the owner's region scored and where it stands, the times),
+a summary, and in `wavs_v<version>/` three WAVs per kit, each looped
+twice — the owner's region as stored and Pocket's best of that length
+as `…_own_length_A` and `…_B`, and Pocket's best at 15–20 s as
+`…_long_<n>Q`. Which of A and B is whose is in
+`blind_key_v<version>.txt`, beside that folder and not in it. The rig
+is built with `cmake --build build --target CelestrianPocketRig`; its
+times are fair only from a Release build. All of it is under
+`mastering/corpus/`, which git
+ignores. A cost is in ms-equivalent per Q, lower is better; **it says
+what the measurement prefers, never how a loop sounds.**
+
+| | v1 · 2026-11-26 |
+|---|---|
+| kits measured | 11 of 11; the groove played most holds 10 to 82 cells, and 7 to 34 cells a take are odd (the silence before and after the playing among them) |
+| the 15–20 s pick | 2Q to 12Q, 15.2 s to 20.3 s; 5 unbroken runs, 6 spliced (two or three pieces); spread ±7 to ±12 ms, ±9 in the middle; 5 with every seam clean, 3 clean by §3.7's whole rule; the others name a ringing step (3), a lean step (2), a sliced hit (1) |
+| the owner's region, as whole cells | Pocket's own best loop of that length for 1 kit of 11 — and that one is a region drawn off the Q line; it holds a cell Pocket never chooses for 4; it costs 1.0 to 3.6 times Pocket's best per Q, 1.5 in the middle |
+| …among the take's unbroken runs of its length | in the cheapest quarter for 5 kits, the cheapest half for 7 |
+| …among the loops Pocket could set (one per first cell) | in the cheapest quarter for 3 kits, the cheapest half for 4 |
+| regions that start off the Q line | 5 of 11, scored as the nearest whole cells: a rough stand-in, not his region |
+| time to measure | 99 to 130 ms of processor time per six minutes of take, over two runs (a Release build, on a machine other work was saturating); with the rig's own summing scaled to eight mics, 165 to 340 ms — within §3.8's 250 ms for 6 kits of 11 in one run and 9 in the next. Not yet timed on a quiet machine. Choosing: 45 ms at most |
+| judged by ear | **no** |
+
+Pocket and the owner disagree on ten kits of eleven. That is what the
+scoreboard is for and proves nothing yet: the weights of §3.8 have not
+been heard, his regions were drawn for reasons a measurement cannot
+see, and five of them cannot be made of whole cells at all. The WAVs
+are there to settle it.
+
+The survey also found 35 WAVs in the projects that no track names —
+some thirty minutes of audio, apparently takes of deleted tracks. Not
+Pocket's business; noted for projects.md.
+
 ---
 
 ## 10. What will pin it
+
+The first three are pinned for the case with Q by
+`tests/pocket_tests.cc` (`--category=Pocket`), on the made takes of
+`tests/pocket_made_takes.h`; the rest wait for P1.
 
 - **Made takes with a known answer** (C++, on the pure module): a
   programmed pattern in three bands with a planted best stretch, a
@@ -576,8 +738,8 @@ loop you would have chosen can only be heard.
 - **One loop per take.** One loop per groove, as pads to perform with,
   is Q-P2's other answer and waits for Record (station.md §3).
 - **A loop that ends in a one-off fill** is Q-P3's other answer.
-- **Lengths** are 1, 2, 4, 8 and 16. Any other length is a drag of the
-  region afterwards.
+- **Lengths** are whole Qs. Shorter / Longer halve and double; any
+  other count is set on the chip.
 - **Under Record** (station.md §3) a pick is a region edit like any
   other. How a region edit is written into the song is S1's question.
 - **Playing it again** (Q-P5).
@@ -595,6 +757,8 @@ together, each with its recommendation, and accepted together.
 | Q-P2 | Two grooves in one take. *Groove A for cells 1–40, B for 41–120, A again to the end.* | **The best loop of the groove you played most**; Another steps to the other groove. | **As recommended** (2026-11-19). One loop per groove as pads is for later (§11). |
 | Q-P3 | Fills. *Cells 57–59 are groove; 60 is a clean fill into a crash.* | **Groove only for now**: 57–59 + 71. | **As recommended** (2026-11-19). Not a fill kept as the loop's last cell. |
 | Q-P4 | Nothing clean. *The whole take is loose; the best 4Q has a 14 ms lean step at its wrap.* | **Still pick the least bad**, and the verdict names the worst seam. | **As recommended** (2026-11-19). Not the whole take left looping. |
+| Q-P10 | Where a pick may start. *Q is 10 s. The best ten seconds of your take run from 6 s into one Q to 6 s into the next.* Five of the owner's eleven kit regions start off the Q line (§9.1). | **Anywhere**: whole Qs long, starting wherever the stretch is best. | **On Q lines** (2026-11-26). The owner: *"the cases where the start was not on a Q boundary are outliers IMO, it's fine if the auto selection plugin only considers options that start and end on a clean Q boundary (though it should consider cutting out entire Qs where the performance is bad)."* §3 stands as written: whole cells, and splices that drop the bad ones. |
+| Q-P11 | How long a loop to aim for; amends Q-P1's default. *The corpus's kit loops are about 10 s in the middle, and 1Q is the commonest choice.* | **About ten seconds** by default. | **15 to 20 seconds** (2026-11-26). The owner: *"I do think in general 10 seconds is too short. Ideally the drum loop is longer than that, I would say closer to 15-20 seconds would be ideal. The main reason lots of them are only 10 seconds is I am still learning drums … so sometimes it's tough to find a good section. Hopefully this tool will actually allow us to find longer loops! that's the goal."* The default Length is the whole number of Qs that lands the loop in 15–20 s — the nearest to it when none does, never under 1Q. The Length on the chip is still his. His hand-made regions are a floor for Pocket, not its target. |
 
 **Open, with a recommendation.**
 
@@ -604,10 +768,13 @@ together, each with its recommendation, and accepted together.
 | Q-P6 | What Q is after a first-take pick. *Pocket finds 2.1 s bars and picks four of them.* | Q is one bar and the loop is 4Q: Pocket sets the count, the Q chip shows it, and ÷2 / ×2 beside it correct a half or double guess. This is tasks.md Tier F's open control, answered from here. |
 | Q-P7 | When a pick or Another lands. *You press Another halfway through a bar.* | At once, keeping the beat, in P1 — what a handle drag does today. On the next Q line once an edit can be asked for there (station.md §10). |
 | Q-P8 | The name. | Pocket. |
+| Q-P9 | What a first take keeps on disk. *You play three minutes, the loop is bars 41–44, you record a bass over it, and you reopen the project next week.* Today the file holds bars 41–44 and nothing else (§7). | Keep the whole recording, with where the loop sits stored beside it, so a reopened project can re-open its first loop as an open one can and Pocket's other candidates survive. It costs disk — three minutes of eight mics is about 280 MB — and changes the session format, so it is a ruling for projects.md, not only for Pocket. |
+
 
 **Taken as recommended, not put** (say so if any should be otherwise):
 a take shorter than Length + 2 cells is left as played; the take's
-first and last cell are never chosen; the whole take is always kept;
+first and last cell are never chosen; the whole take is kept wherever
+the engine keeps it today (Q-P9 for a first take);
 each Another is its own undo step; feel is judged over the pattern, not
 the single cell (§3.3); the measurement listens before the rack (§3.1);
 the pocket log (§5); the ↺ on the longest run's first cell (§3.5).

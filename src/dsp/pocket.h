@@ -1,0 +1,480 @@
+#pragma once
+
+/**
+ * POCKET — THE MEASUREMENT AND THE CHOICE (docs/pocket.md §3): what a
+ * long drum take over an existing Q holds, and the best loop of a given
+ * length to set from it. Pure functions over one mono span — no engine
+ * types, no graph — so the unit tests feed them made takes and the rig
+ * (src/headless/pocket_rig.cc) only gathers and reports. Never on the
+ * audio thread: everything here allocates freely. The measurement is
+ * pocket.cc, the choice pocket_choice.cc.
+ *
+ * THE MEASUREMENT (measure):
+ *   - the take is split in three bands; in each the ONSET STRENGTH is
+ *     the rise of the level, read every millisecond; a HIT is a peak of
+ *     it, placed where its attack starts;
+ *   - the take is cut into whole-Q CELLS (cell k = [kQ, (k+1)Q)); a
+ *     cell's fingerprint is its hits — which band, when, how hard;
+ *   - the PATTERN is the smallest count of cells after which the playing
+ *     comes round; cells that are alike form the GROOVES; a cell alike
+ *     to none is ODD;
+ *   - a cell's LEAN and SCATTER are measured against its groove's own
+ *     usual places — where its hits fall most often — never an even
+ *     division of Q (design_language.md Q21: there is no meter).
+ *
+ * THE CHOICE (choose): the best closed chain of `length` cells — the sum
+ * of the cells' costs plus the cost of each seam, found exactly. The
+ * next cell of the take is no seam. A jump costs by how unlike its
+ * landing is to what would have come next, by the seam itself (a sliced
+ * hit, ringing that starts or stops, a lean step) and by a fixed toll.
+ * The engine's limits hold by construction: pieces in rising order, at
+ * most kMaxPieces, one backward jump (the wrap), every piece inside the
+ * take, the period a whole number of Q. Each seam is cut at a LEAD
+ * before its Q line, the same on both sides, so every jump stays a whole
+ * number of Q.
+ *
+ * Costs are in MILLISECONDS-EQUIVALENT, lower is better: a cell that
+ * leans 6 ms and scatters 4 ms costs about 10.
+ *
+ * Every number the measurement and the choice turn on is a field of
+ * Tuning — the starting values of pocket.md §3.8 — and
+ * kMeasurementVersion is raised whenever one of them, or the method,
+ * changes: a scoreboard row names the version it was measured with.
+ *
+ * The same take and tuning give the same report, every time: there is no
+ * chance in it, and every tie is broken toward the earlier cell.
+ */
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace celestrian::dsp::pocket {
+
+/** Raised with every change to Tuning's defaults or to the method. */
+inline constexpr int kMeasurementVersion = 1;
+
+inline constexpr int kBandCount = 3;  // low, mid, high
+inline constexpr int kLowBand = 0;
+inline constexpr int kMidBand = 1;
+inline constexpr int kHighBand = 2;
+
+/** The engine's bound on a region's pieces (timing::TimeMap::kMaxSegments;
+ * tests/pocket_tests.cc holds the two equal). */
+inline constexpr int kMaxPieces = 8;
+
+/** The onset strength is read this often. */
+inline constexpr int kFramesPerSecond = 1000;
+
+inline constexpr int kPatternLengthCount = 8;
+
+/** Every threshold and weight, in one place. All are starting values. */
+struct Tuning {
+  // --- The bands (pocket.md §3.2), second-order Butterworth edges.
+  double low_band_top_hz = 150.0;
+  double mid_band_bottom_hz = 150.0;
+  double mid_band_top_hz = 2500.0;
+  double high_band_bottom_hz = 5000.0;
+
+  // --- The level and its rise.
+  /** The level of a band is its mean square over this many milliseconds
+   * behind each frame (causal: a level never rises before its attack). */
+  double level_window_ms[kBandCount] = {20.0, 6.0, 3.0};
+  /** A band's LOUD level: this percentile of its level over the take. */
+  double loud_percentile = 0.98;
+  /** The level is compressed as log(1 + level / knee), the knee this far
+   * under the loud level: hits far under it barely register. */
+  double level_knee_db = -30.0;
+  /** A band whose loud level is this far under the loudest band's holds
+   * nothing to read. */
+  double empty_band_db = -40.0;
+  /** A take whose loudest band stays under this holds no hits. */
+  double silence_dbfs = -80.0;
+
+  // --- Hits.
+  /** The least rise (in the compressed level, natural-log units) a peak
+   * of the onset strength needs to be a hit. */
+  double hit_minimum_rise = 0.5;
+  /** Two hits of one band are at least this far apart. */
+  double hit_spacing_ms = 30.0;
+  /** A hit's attack starts where its rise first passes this share of
+   * its peak. */
+  double attack_start_share = 0.1;
+  /** A band's STRONG hit: this percentile of its hits' strengths. A
+   * hit's weight is its strength against it, at most 1. */
+  double strong_hit_percentile = 0.9;
+
+  // --- The fingerprint, likeness, the pattern (§3.3).
+  /** Each hit is blurred to a triangle this wide at half height on
+   * either side — half the lean's reach, so a hit played as far out as
+   * a lean is still followed counts as the same hit. */
+  double blur_ms = 20.0;
+  /** The fingerprint is sampled this often. */
+  double fingerprint_step_ms = 5.0;
+  /** HOW ALIKE CELLS EVER ARE in a take: this percentile of its
+   * likenesses — of each cell to the one a pattern on, and of each cell
+   * to its place's usual cell. A steady take and a loose one sit on
+   * different scales, so every likeness is judged against the take's
+   * own. */
+  double best_likeness_percentile = 0.9;
+  /** A cell is of a groove when its likeness to the groove's usual cell
+   * at that place is at least this share of the take's best; two single
+   * cells are the same playing at this share of the best between
+   * cells. */
+  double alike = 0.75;
+  /** Two places whose usual cells are this alike are one place. */
+  double same_place_likeness = 0.85;
+  /** The pattern lengths tried, in cells. */
+  int pattern_lengths[kPatternLengthCount] = {1, 2, 3, 4, 6, 8, 12, 16};
+  /** The pattern is the smallest length whose mean likeness is within
+   * this of the best length's. */
+  double pattern_tolerance = 0.02;
+  /** A place in a groove needs at least this many cells. */
+  int minimum_place_cells = 3;
+  /** Two places are one groove when this share of the smaller one's
+   * cells are followed by (or follow) a cell of the other. */
+  double succession_share = 0.25;
+
+  // --- Tight (§3.4).
+  /** Hits within this of the Q line before it count with the cell that
+   * follows; a hit is laid on a usual place within this of it. */
+  double lean_search_ms = 40.0;
+  /** A usual place is one where at least this share of a place's cells
+   * have a hit. */
+  double usual_place_share = 0.5;
+  /** Usual places of one band are at least this far apart. */
+  double usual_place_spacing_ms = 20.0;
+  /** The lean at a cell's start and at its end is read over this long
+   * (at most half the cell). */
+  double seam_lean_span_ms = 1000.0;
+  /** The scatter given to a cell with fewer than two hits on usual
+   * places: it could not be measured, which is not the same as tight. */
+  double unmeasured_scatter_ms = 20.0;
+
+  // --- A cell's cost, in ms-equivalent.
+  double lean_weight = 1.0;        // per ms of lean off the groove's middle
+  double scatter_weight = 1.0;     // per ms of scatter
+  double level_weight = 1.0;       // per dB of level off the place's usual
+  /** Per unit of unlikeness: how far a cell's likeness to its place
+   * falls short of the take's best, as a share of that best. */
+  double unlikeness_weight = 40.0;
+
+  // --- The seams (§3.6).
+  double lead_longest_ms = 30.0;
+  /** The engine's seam fade (kernel.md §2). A cut is at least one fade
+   * ahead of a hit that follows it. */
+  double fade_ms = 4.0;
+  /** A hit that started within this before a cut is sliced by it. */
+  double attack_ms = 10.0;
+  double ringing_step_db = 6.0;
+  double ringing_window_ms = 80.0;
+  /** Levels this far under a band's loud level ring inaudibly: steps
+   * are measured above it. */
+  double ringing_floor_db = -40.0;
+  double lean_step_ms = 12.0;
+  double sliced_hit_cost = 30.0;   // a strong hit sliced
+  double ringing_weight = 2.0;     // per dB over ringing_step_db
+  double lean_step_weight = 2.0;   // per ms over lean_step_ms
+  double quiet_weight = 0.2;       // per unit of compressed level at the cut
+
+  // --- A jump (§3.5).
+  /** Per unit of unlikeness between the landing and what would have
+   * come next (the mean of the two sides): how far their likeness falls
+   * short of the take's best between cells, as a share of that best. */
+  double jump_unlikeness_weight = 40.0;
+  /** The fixed toll of a splice: a pick is spliced only when the splice
+   * gains more. The wrap pays none — every loop has one. */
+  double splice_toll = 6.0;
+  /** A jump that is not a whole number of the company's cycles. */
+  double company_toll = 20.0;
+
+  // --- The verdict (§3.7).
+  double clean_spread_ms = 10.0;
+
+  // --- The length (Q-P11).
+  double loop_shortest_seconds = 15.0;
+  double loop_longest_seconds = 20.0;
+};
+
+/** The take: one mono span that begins and ends on Q lines. */
+struct Take {
+  const float* samples = nullptr;
+  int64_t sample_count = 0;
+  double sample_rate = 48000.0;
+  /** Q in samples. */
+  int64_t quantum = 0;
+  /** How many Qs the loops the take was played against take to come
+   * round (the take's contextCycle over Q, recording.md); 1 when every
+   * Q is alike to them, or when unknown. */
+  int company_cells = 1;
+};
+
+/** Why nothing can be picked from a take, or NONE. */
+enum class Refusal {
+  NONE,
+  NO_QUANTUM,   // no Q, or no samples
+  OFF_THE_GRID, // the take is not a whole number of Q
+  NO_HITS,      // silence, or nothing that attacks
+};
+
+struct Hit {
+  int band = 0;
+  /** The sample where the attack starts. */
+  int64_t position = 0;
+  /** The rise at its peak, in the compressed level's units. */
+  double strength = 0.0;
+  /** The strength against the band's strong hit, at most 1. */
+  double weight = 0.0;
+};
+
+/** One Q of the take. Every cell is measured — against its own place,
+ * or, when it is odd, against the place it is nearest to. */
+struct Cell {
+  /** Index into Measurement::grooves, −1 for an odd cell. */
+  int groove = -1;
+  /** Index into Measurement::places: the place this cell holds, or for
+   * an odd cell the one it was measured against (−1: none exists). */
+  int place = -1;
+  bool odd = true;
+  /** Likeness to the place's usual cell, and how far it falls short of
+   * the take's best, as a share of that best (0 = as alike as cells
+   * ever are). */
+  double likeness = 0.0;
+  double unlikeness = 1.0;
+  /** + is behind. */
+  double lean_ms = 0.0;
+  double head_lean_ms = 0.0;
+  double tail_lean_ms = 0.0;
+  /** The root mean square of what is left of each hit's distance from
+   * its usual place once the lean is out; a usual place with no hit in
+   * reach counts as one at the reach's edge. */
+  double scatter_ms = 0.0;
+  /** The cell's level against its place's usual level. */
+  double level_db = 0.0;
+  /** Hits laid on usual places, and usual places left without a hit. */
+  int matched_hits = 0;
+  int missed_places = 0;
+  /** The laid hits' weights summed (each counts by its usual place's
+   * weight), and the same sum over each one's distance from its place
+   * once the groove's middle lean is out: a pick's spread is one over
+   * the other. */
+  double matched_weight = 0.0;
+  double deviation_sum_ms = 0.0;
+  int hit_count = 0;
+  double cost = 0.0;
+};
+
+/** Where a place's hits usually fall. */
+struct UsualPlace {
+  int band = 0;
+  /** From the cell's Q line; negative is ahead of the line. */
+  double offset_ms = 0.0;
+  /** The share of the place's cells with a hit here. */
+  double share = 0.0;
+  /** The usual weight of the hit played here: a backbeat near 1, a
+   * ghost note near 0. A hit's timing counts by it. */
+  double weight = 0.0;
+};
+
+/** One recurring cell of a groove: the cells that play the same thing. */
+struct Place {
+  int groove = -1;
+  int cell_count = 0;
+  std::vector<UsualPlace> usual;
+  double level_db = 0.0;
+};
+
+struct Groove {
+  int cell_count = 0;
+  int first_cell = 0;
+  /** The groove's middle lean (its cells' leans are judged from it). */
+  double middle_lean_ms = 0.0;
+  /** How far the groove's downbeat usually sits from the Q line (+ is
+   * behind), and whether a downbeat was found. Reported, never acted on. */
+  double line_lean_ms = 0.0;
+  bool has_downbeat = false;
+};
+
+/** One seam of a candidate: the loop leaves `from_cell` at its end and
+ * picks up at the start of `to_cell`. */
+struct Seam {
+  int from_cell = 0;
+  int to_cell = 0;
+  bool wrap = false;
+  /** The cut is this far before both Q lines. */
+  int64_t lead = 0;  // samples
+  double lead_ms = 0.0;
+  /** The mean unlikeness of the landing to what would have come next. */
+  double unlikeness = 0.0;
+  /** The strongest hit the cut slices, by weight (0 = none). */
+  double sliced = 0.0;
+  /** The largest step in level across the cut, and its band. */
+  double ringing_step_db = 0.0;
+  int ringing_band = 0;
+  double lean_step_ms = 0.0;
+  bool in_company = true;
+  double cost = 0.0;
+};
+
+/** A piece of a region: take positions [start, end), in samples. */
+struct Piece {
+  int64_t start = 0;
+  int64_t end = 0;
+};
+
+/** One loop Pocket could set. */
+struct Candidate {
+  /** The cells, rising. The loop plays them in this order and wraps. */
+  std::vector<int> cells;
+  /** The region: rising, disjoint, summing to cells.size() · Q. */
+  std::vector<Piece> pieces;
+  /** The splices in order, then the wrap. */
+  std::vector<Seam> seams;
+  /** The ↺: the first cell of the longest run, and its Q line. */
+  int top_cell = 0;
+  int64_t top = 0;
+  int groove = -1;
+  /** Σ cells + Σ seams (+ the toll per splice). Lower is better. */
+  double cost = 0.0;
+  double cell_cost = 0.0;
+  double seam_cost = 0.0;
+  /** How far the pick's hits lie from the groove's usual places,
+   * typically (the mean distance). */
+  double spread_ms = 0.0;
+  /** Whether the pattern divides the length. */
+  bool whole_patterns = true;
+  /** Spread within Tuning::clean_spread_ms, no seam over either step,
+   * no hit sliced. */
+  bool clean = false;
+  /** Whether it holds a cell Pocket never chooses (an odd cell, the
+   * take's first or last): true only for a scored region, never for a
+   * candidate. */
+  bool holds_unchosen_cell = false;
+};
+
+/** What a take holds. */
+struct Measurement {
+  int version = kMeasurementVersion;
+  Refusal refusal = Refusal::NONE;
+  double sample_rate = 0.0;
+  int64_t quantum = 0;
+  int64_t sample_count = 0;
+  int cell_count = 0;
+  int company_cells = 1;
+
+  std::vector<Hit> hits;  // by position, then band
+  std::vector<Cell> cells;
+  std::vector<Place> places;
+  /** Most played first. */
+  std::vector<Groove> grooves;
+  /** In cells. */
+  int pattern = 1;
+  /** The mean likeness of cell c and cell c + n, per tried length (−1
+   * for a length the take is too short to try). */
+  double pattern_likeness[kPatternLengthCount] = {};
+  /** No place could be formed: every cell with hits is held as one
+   * groove so that the least bad loop can still be picked (Q-P4). */
+  bool loose = false;
+  /** How alike cells ever are in this take (Tuning::
+   * best_likeness_percentile): between a cell and the one a pattern on,
+   * and between a cell and its place's usual cell. */
+  double best_between_cells = 0.0;
+  double best_to_place = 0.0;
+
+  // The tables the choice reads.
+  /** cell_count × cell_count, row-major. */
+  std::vector<float> likeness;
+  /** Per Q line j (0…cell_count) and lead in whole ms (0…lead_count−1),
+   * at the cut j·Q − lead: the strongest hit the cut slices; each band's
+   * level over the ringing window before it, in dB; the compressed level
+   * at it. */
+  int lead_count = 0;
+  std::vector<float> line_sliced;
+  std::vector<float> line_ringing_db;  // × kBandCount
+  std::vector<float> line_quiet;
+  /** cell_count × cell_count: the cost of leaving cell a at its end for
+   * the start of cell b (no toll), and the lead in ms. */
+  std::vector<float> jump_cost;
+  std::vector<uint8_t> jump_lead_ms;
+
+  float likenessOf(int a, int b) const {
+    return likeness[(size_t)a * (size_t)cell_count + (size_t)b];
+  }
+};
+
+/** How long each stage of one measure() took, in ms — for holding it to
+ * its budget (pocket.md §3.8). Not part of the measurement: two runs
+ * over one take differ here and nowhere else. */
+struct StageTimes {
+  double bands_ms = 0.0;      // the three bands, read every millisecond
+  double hits_ms = 0.0;       // levels, their rise, the hits
+  double cells_ms = 0.0;      // fingerprints, likeness, the pattern
+  double places_ms = 0.0;     // places and grooves
+  double tightness_ms = 0.0;  // usual places, lean, scatter
+  double seams_ms = 0.0;      // every cut and every jump
+
+  double total() const {
+    return bands_ms + hits_ms + cells_ms + places_ms + tightness_ms + seams_ms;
+  }
+};
+
+/** Measures `take`. A refused take answers with `refusal` set and no
+ * cells. */
+Measurement measure(const Take& take, const Tuning& tuning = {},
+                    StageTimes* times = nullptr);
+
+/** The seam from the end of cell `from` to the start of cell `to`: the
+ * lead that costs least, and what the seam holds and costs at it (no
+ * toll). Measurement::jump_cost holds this cost for every pair. */
+Seam judgeSeam(const Measurement& measurement, int from, int to,
+               const Tuning& tuning = {});
+
+/** THE LENGTH (Q-P11), in cells: the whole number of Qs that lands the
+ * loop within Tuning's seconds — among several, a whole number of
+ * `pattern`s first, then the nearest to the middle; the nearest to the
+ * range when none lands; never under 1. */
+int lengthFor(int64_t quantum, double sample_rate, int pattern,
+              const Tuning& tuning = {});
+
+/** The candidates of `length` cells, in Another's order (Q-P2): the best
+ * loop of the groove played most, then the best of each other groove,
+ * then the second-best of each, … — each made of cells no earlier
+ * candidate of its groove holds. At most `count`. Empty when the take
+ * holds fewer than length + 2 cells or no groove holds `length` cells
+ * that may be chosen. Never chosen: odd cells, the take's first and last
+ * cell, a cell twice. */
+std::vector<Candidate> choose(const Measurement& measurement, int length,
+                              int count, const Tuning& tuning = {});
+
+/** The loop made of exactly `cells` (rising, each once), judged by the
+ * choice's own costs whether or not Pocket would choose them: a region
+ * drawn by hand, held against the candidates. */
+Candidate scoreCells(const Measurement& measurement,
+                     const std::vector<int>& cells, const Tuning& tuning = {});
+
+/** Where a cost stands among Pocket's own loops of `length` cells. */
+struct Standing {
+  /** 1 + the first cells whose best loop costs less, of `loop_count`
+   * first cells that have a loop. */
+  int rank = 0;
+  int loop_count = 0;
+  /** 1 + the unbroken runs that cost less, of `run_count` runs — every
+   * run of the take, chosen or not: like against like for a region drawn
+   * as one stretch. */
+  int run_rank = 0;
+  int run_count = 0;
+  double best_cost = 0.0;
+  double best_run_cost = 0.0;
+};
+Standing standingOf(const Measurement& measurement, int length, double cost,
+                    const Tuning& tuning = {});
+
+/** The status line's sentence about `candidate` (pocket.md §3.7). */
+std::string verdictOf(const Measurement& measurement,
+                      const Candidate& candidate, const Tuning& tuning = {});
+
+/** The sentence for a take nothing was picked from: `refusal`, or a take
+ * too short for `length`. */
+std::string refusalVerdict(const Measurement& measurement, int length);
+
+}  // namespace celestrian::dsp::pocket
