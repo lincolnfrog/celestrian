@@ -850,14 +850,29 @@ Run `20261203-110902`:
 | time to measure | 54 to 79 ms of processor time per six minutes of take; scaled to eight mics, 72 to 135 ms — within 250 ms for 10 of 10. Choosing: under 1 ms |
 | judged by ear | **no** |
 
-**20260922-04 is a miss.** The owner listened to the take (2026-12-03):
-its first half is experiments that settle on nothing, and about its last
-half is one clear groove — which is where his region lies. Pocket asks
-whether the take as a whole comes round, and this one reads as chance: a
-cell and the next are 0.06 alike in the middle, and no length up to 16Q
-does better; its Q is 1.47 s. Whether the groove half, measured alone,
-comes round by that Q has not been looked at, so it is not known whether
-the first half hides the groove or the groove is not on the Q's lines.
+**20260922-04 has a groove, and it is not on the Q's lines.** The owner
+listened to the take (2026-12-03): its first half is experiments that
+settle on nothing, and about its last half is one clear groove — which
+is where his region lies. Pocket reads the take as chance: a cell and
+the next are 0.06 alike in the middle, and no length up to 16Q does
+better; its Q is 1.47 s.
+
+A probe apart from Pocket's measurement says why (one onset curve of the
+summed kit, held against itself at every lag, not only at whole Qs; a
+scratch script, not in the repository). The last half comes round every
+2.43 s — 1.65Q — and again at twice that. Held against itself that far
+on it reads 0.30; a whole Q on, 0.12; four, six and seven Qs on, nothing.
+The same probe on 20261024-01, whose Q is 1.46 s, finds that kit's
+strongest periods at 1.00Q, 0.51Q, 2.01Q and 1.50Q. So the first half
+hides nothing: no Q line of this take falls on the same part of the bar
+twice running, and whole-Q cells cannot hold its groove. His 5Q region
+is three of those bars to within about a percent.
+
+The project holds this kit and nothing else, so nothing in it says what
+set its Q. The survey counts a take as played over a Q when it is a
+whole number of Q long, which let this one in; it belongs with the takes
+that have no Q (§4). What Pocket should say of such a take meanwhile is
+open (Q-P13).
 
 The survey also found 35 WAVs in the projects that no track names —
 some thirty minutes of audio, apparently takes of deleted tracks. Not
@@ -918,12 +933,15 @@ The first three are pinned for the case with Q by
   hat to the cell that follows (a hit within 40 ms before a line counts
   with the next cell), and reads some 9 ms more scattered than it is.
 - **2048 cells.** A longer take is refused, and says so (§3.7).
-- **A take with no groove** is left as played (§3.3). The question is
-  asked of the take as a whole, so a take that is a groove for only part
-  of its length can read as none: 20260922-04 does, and its last half is
-  a clear groove to the ear (§9.1). And Pocket cannot tell playing that
-  does not come round by Q from playing it fails to hear coming round:
-  both read as no groove, and both are left alone.
+- **A take with no groove on Q** is left as played (§3.3). Pocket looks
+  for a groove on the Q's lines and nowhere else, so playing that comes
+  round at a length of its own reads as no groove: 20260922-04 does, and
+  to the ear its last half is a clear groove (§9.1). Pocket cannot yet
+  tell that from playing that does not come round at all, and "no groove
+  found" is said of both (Q-P13).
+- **The groove floor is asked of the take as a whole.** A groove held
+  for only part of a take is read with the rest of it, so it has to be
+  that much stronger to clear the floor. No corpus kit shows this.
 
 ---
 
@@ -951,6 +969,7 @@ together, each with its recommendation, and accepted together.
 | Q-P7 | When a pick or Another lands. *You press Another halfway through a bar.* | At once, keeping the beat, in P1 — what a handle drag does today. On the next Q line once an edit can be asked for there (station.md §10). |
 | Q-P8 | The name. | Pocket. |
 | Q-P9 | What a first take keeps on disk. *You play three minutes, the loop is bars 41–44, you record a bass over it, and you reopen the project next week.* Today the file holds bars 41–44 and nothing else (§7). | Keep the whole recording, with where the loop sits stored beside it, so a reopened project can re-open its first loop as an open one can and Pocket's other candidates survive. It costs disk — three minutes of eight mics is about 280 MB — and changes the session format, so it is a ruling for projects.md, not only for Pocket. |
+| Q-P13 | A groove that is not on Q. *The project's Q is 1.47 s. You play 82 s of drums and settle into a groove whose bar is 2.43 s — 1.65Q, so no Q line falls on the same part of the bar twice running (20260922-04, §9.1).* Today Pocket says "no groove found — left as played", which is not what you hear. | Still left as played, and said truly: `Pocket: no groove on Q — left as played` now; `the groove comes round every 1.65Q, not on Q` once the playing's own bar is measured (§4). Picking from such a take is the case without Q — whole bars of its own, and what Q becomes is Q-P6. |
 
 
 **Taken as recommended, not put** (say so if any should be otherwise):
