@@ -1788,16 +1788,12 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
   const bool over_chance =
       measurement.pattern_mean_likeness >=
       tuning.groove_over_chance * measurement.chance_likeness;
-  int place_count =
+  const int place_count =
       over_chance ? formPlaces(measurement, cells, tuning, place_of) : 0;
   if (place_count == 0) {
-    // Every cell with hits is held as one place, so the least bad loop
-    // can still be picked.
-    measurement.loose = true;
-    for (int cell = 0; cell < count; ++cell) {
-      place_of[(size_t)cell] = cells.has_hits[(size_t)cell] ? 0 : -1;
-    }
-    place_count = 1;
+    stage.places_ms = clock.lap();
+    measurement.refusal = Refusal::NO_GROOVE;
+    return measurement;
   }
   const std::vector<int> groove_of_place =
       formGrooves(measurement, place_of, place_count, tuning);

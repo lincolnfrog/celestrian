@@ -23,7 +23,8 @@
  *      — each mic at its own gain, polarity and alignment, the muted
  *      ones left out (a survey that carries none of these sums them as
  *      they are): the signal. The mics' own effects are not heard;
- *   2. measures it;
+ *   2. measures it — a take that holds no groove is left as played: its
+ *      record says what it was refused by, and nothing below is done;
  *   3. chooses the top candidates at the length that lands the loop in
  *      15–20 s (Q-P11), and at the owner's own region length;
  *   4. scores the owner's stored region by the same costs — each piece
@@ -492,8 +493,7 @@ juce::String cellsText(const pocket::Measurement& measurement,
 }
 
 /** What the verdict says of the seams: its clauses after the cells, the
- * length and the spread (or, for a take with no groove, the words that
- * stand in the spread's place). */
+ * length and the spread. */
 juce::String seamsText(const pocket::Measurement& measurement,
                        const pocket::Candidate& candidate) {
   constexpr int kClausesBefore = 3;
@@ -506,10 +506,8 @@ juce::String seamsText(const pocket::Measurement& measurement,
   return rest;
 }
 
-/** "±7.3 ms", or what stands in its place for a take with no groove. */
-juce::String spreadText(const pocket::Measurement& measurement,
-                        const pocket::Candidate& candidate) {
-  if (measurement.loose) return "no groove";
+/** "±7.3 ms". */
+juce::String spreadText(const pocket::Candidate& candidate) {
   return juce::String::fromUTF8("±") + juce::String(candidate.spread_ms, 1) +
          " ms";
 }
@@ -522,7 +520,9 @@ int sharedCells(const std::vector<int>& a, const std::vector<int>& b) {
   return shared;
 }
 
-/** Every cell's numbers, for reading a take by eye. */
+/** Every cell's numbers, for reading a take by eye. A take refused for
+ * holding no groove has no cells to list: its table is what it was
+ * refused by. */
 juce::String cellTable(const pocket::Measurement& measurement) {
   juce::String text;
   text << "pattern " << measurement.pattern << "Q; mean likeness per tried "
@@ -534,7 +534,10 @@ juce::String cellTable(const pocket::Measurement& measurement) {
   text << "\na pattern apart the cells are "
        << fixed(measurement.pattern_mean_likeness, 3)
        << " alike; chance gives " << fixed(measurement.chance_likeness, 3)
-       << (measurement.loose ? "  -- NO GROOVE FOUND" : "") << "\n";
+       << (measurement.refusal == pocket::Refusal::NO_GROOVE
+               ? "  -- NO GROOVE FOUND"
+               : "")
+       << "\n";
   // How alike two cells of the take are: every pair, and each cell with
   // the one a pattern on.
   std::vector<float> every_pair;
@@ -594,6 +597,7 @@ juce::String cellTable(const pocket::Measurement& measurement) {
     }
     text << "\n";
   }
+  if (measurement.cells.empty()) return text;
   text << "cell groove place odd  like   lean  head  tail  scat  level  hits "
           "laid miss   cost\n";
   for (size_t index = 0; index < measurement.cells.size(); ++index) {
@@ -621,6 +625,8 @@ struct Row {
   /** The example's line of the summary's table. */
   juce::String line;
   bool measured = false;
+  /** The take holds no groove: left as played, nothing in it judged. */
+  bool no_groove = false;
   /** Whether Pocket has a loop of the owner's length to hold his
    * against. */
   bool compared = false;
@@ -745,12 +751,103 @@ int run(const Options& options) {
          measure_processor_ms) *
         budget_scale;
 
-    if (measurement.refusal != pocket::Refusal::NONE) {
+    if (measurement.refusal != pocket::Refusal::NONE &&
+        measurement.refusal != pocket::Refusal::NO_GROOVE) {
       const juce::String verdict = juce::String::fromUTF8(
           pocket::refusalVerdict(measurement, 1).c_str());
       row.text = tag + "  --  " + verdict;
       rows.push_back(row);
       results.add(objectOf({{"example", tag}, {"problem", verdict}}));
+      continue;
+    }
+    if (measurement.refusal == pocket::Refusal::NO_GROOVE) {
+      // Left as played: neither a pick nor the owner's region is judged.
+      // The record holds what the take was refused by, and where his
+      // region lies.
+      const juce::String verdict = juce::String::fromUTF8(
+          pocket::refusalVerdict(measurement, 1).c_str());
+      if (options.cells) {
+        cell_folder.getChildFile(tag + ".txt")
+            .replaceWithText(cellTable(measurement));
+      }
+      int band_hits[pocket::kBandCount] = {};
+      for (const pocket::Hit& hit : measurement.hits) ++band_hits[hit.band];
+      juce::Array<juce::var> pattern_likeness;
+      for (const double likeness : measurement.pattern_likeness) {
+        pattern_likeness.add(likeness);
+      }
+      const double start_in_q =
+          (double)example.region.front().start / (double)example.quantum;
+      double region_in_q = 0.0;
+      for (const pocket::Piece& piece : example.region) {
+        region_in_q +=
+            (double)(piece.end - piece.start) / (double)example.quantum;
+      }
+      const juce::String region_text =
+          fixed(region_in_q, 2) + "Q from " + fixed(start_in_q, 2) + "Q" +
+          (example.region.size() > 1
+               ? ", in " + juce::String((int)example.region.size()) + " pieces"
+               : juce::String());
+      results.add(objectOf({
+          {"example", tag},
+          {"problem", verdict},
+          {"noGroove", true},
+          {"project", example.project},
+          {"unit", example.unit_id},
+          {"muted", example.muted},
+          {"sampleRate", example.sample_rate},
+          {"quantum", (juce::int64)example.quantum},
+          {"quantumSeconds", quantum_seconds},
+          {"cells", measurement.cell_count},
+          {"takeSeconds", take_seconds},
+          {"patternLikeness", juce::var(pattern_likeness)},
+          {"patternMeanLikeness", measurement.pattern_mean_likeness},
+          {"chanceLikeness", measurement.chance_likeness},
+          {"hitsLow", band_hits[pocket::kLowBand]},
+          {"hitsMid", band_hits[pocket::kMidBand]},
+          {"hitsHigh", band_hits[pocket::kHighBand]},
+          {"hitsPerSecond", (double)measurement.hits.size() / take_seconds},
+          {"owner", objectOf({
+                        {"regionStart",
+                         (juce::int64)example.region.front().start},
+                        {"regionEnd", (juce::int64)example.region.back().end},
+                        {"pieces", (int)example.region.size()},
+                        {"startQ", start_in_q},
+                        {"lengthQ", region_in_q},
+                    })},
+      }));
+      juce::String text;
+      text << tag << "   Q " << fixed(quantum_seconds, 2) << " s, take "
+           << measurement.cell_count << "Q (" << fixed(take_seconds, 0)
+           << " s): " << verdict << "\n   reading  " << heard << " of "
+           << (int)example.members.size() << " mics; hits a second: low "
+           << fixed(band_hits[pocket::kLowBand] / take_seconds, 1) << ", mid "
+           << fixed(band_hits[pocket::kMidBand] / take_seconds, 1) << ", high "
+           << fixed(band_hits[pocket::kHighBand] / take_seconds, 1)
+           << "; at the likeliest pattern (" << measurement.pattern
+           << "Q) the cells are " << fixed(measurement.pattern_mean_likeness, 2)
+           << " alike, chance gives " << fixed(measurement.chance_likeness, 2)
+           << ", a groove needs "
+           << fixed(measurement.tuning.groove_over_chance, 1)
+           << " times chance\n   owner    " << region_text
+           << ": not judged, nor is any loop of Pocket's\n";
+      row.text = text;
+      juce::String line;
+      line << juce::String(number).paddedLeft(' ', 2) << " "
+           << (example.project + (example.muted ? " (muted)" : ""))
+                  .paddedRight(' ', 20)
+           << fixed(quantum_seconds, 2).paddedLeft(' ', 6)
+           << juce::String(measurement.cell_count).paddedLeft(' ', 5)
+           << juce::String("-").paddedLeft(' ', 4)
+           << juce::String("-").paddedLeft(' ', 5)
+           << juce::String("-").paddedLeft(' ', 4) << " | "
+           << juce::String("no groove found: left as played")
+                  .paddedRight(' ', 62)
+           << " | " << region_text;
+      row.line = line;
+      row.no_groove = true;
+      rows.push_back(row);
+      std::cout << text << std::endl;
       continue;
     }
     if (options.cells) {
@@ -925,7 +1022,6 @@ int run(const Options& options) {
         {"grooves", juce::var(grooves)},
         {"places", (int)measurement.places.size()},
         {"oddCells", odd_count},
-        {"loose", measurement.loose},
         {"hitsLow", band_hits[pocket::kLowBand]},
         {"hitsMid", band_hits[pocket::kMidBand]},
         {"hitsHigh", band_hits[pocket::kHighBand]},
@@ -995,7 +1091,7 @@ int run(const Options& options) {
          << " s), pattern " << measurement.pattern << "Q, "
          << (int)measurement.grooves.size() << " groove(s), "
          << (int)measurement.places.size() << " place(s), " << odd_count
-         << " odd" << (measurement.loose ? ", NO GROOVE FOUND" : "") << "\n";
+         << " odd\n";
     text << "   reading  " << heard << " of " << (int)example.members.size()
          << " mics"
          << (example.has_mix ? " at their own gain, polarity and alignment"
@@ -1019,7 +1115,7 @@ int run(const Options& options) {
         const pocket::Candidate& candidate = at_long[index];
         if (index > 0) text << "\n            also: ";
         text << cellsText(measurement, candidate) << "  "
-             << spreadText(measurement, candidate) << ", "
+             << spreadText(candidate) << ", "
              << fixed(candidate.cost / (double)long_length, 1) << "/Q, "
              << seamsText(measurement, candidate);
       }
@@ -1028,7 +1124,7 @@ int run(const Options& options) {
          << fixed(start_in_q, 3) << "Q"
          << (off_line ? " (OFF the line: scored as cells " : " (cells ")
          << cellsText(measurement, own) << ")  "
-         << spreadText(measurement, own) << ", "
+         << spreadText(own) << ", "
          << fixed(own.cost / (double)own_length, 1) << "/Q, "
          << seamsText(measurement, own)
          << (own.holds_unchosen_cell ? "  [holds a cell Pocket never chooses]"
@@ -1050,7 +1146,7 @@ int run(const Options& options) {
       text << "(none)";
     } else {
       text << cellsText(measurement, at_own[0]) << "  "
-           << spreadText(measurement, at_own[0]) << ", "
+           << spreadText(at_own[0]) << ", "
            << fixed(at_own[0].cost / (double)own_length, 1) << "/Q, "
            << seamsText(measurement, at_own[0])
            << (same ? "  [the owner's cells]" : "");
@@ -1093,22 +1189,12 @@ int run(const Options& options) {
     if (at_long.empty()) {
       line << (juce::String(long_length) + "Q (none)").paddedRight(' ', 62);
     } else {
-      // A take with no groove has no spread to show, and says so where
-      // the weakest seam would stand unless a seam is at fault too.
-      const juce::String fault = faultOf(at_long[0]);
       line << (juce::String(long_length) + "Q " +
                cellsText(measurement, at_long[0]))
                   .paddedRight(' ', 32)
-           << (measurement.loose ? juce::String("-")
-                                 : fixed(at_long[0].spread_ms, 0))
-                  .paddedLeft(' ', 3)
-           << "  "
+           << fixed(at_long[0].spread_ms, 0).paddedLeft(' ', 3) << "  "
            << fixed(at_long[0].cost / (double)long_length, 1).paddedLeft(' ', 5)
-           << "  "
-           << (measurement.loose && fault == "clean"
-                   ? juce::String("no groove found")
-                   : fault)
-                  .paddedRight(' ', 18);
+           << "  " << faultOf(at_long[0]).paddedRight(' ', 18);
     }
     line << " | "
          << (juce::String(own_length) + "Q@" +
@@ -1146,7 +1232,9 @@ int run(const Options& options) {
 
   int measured = 0, compared = 0, first = 0, top_three = 0, same = 0;
   int in_budget = 0;
+  int no_groove = 0;
   for (const Row& row : rows) {
+    if (row.no_groove) ++no_groove;
     if (!row.measured) continue;
     ++measured;
     if (row.compared) ++compared;
@@ -1160,8 +1248,10 @@ int run(const Options& options) {
           << ", run " << stamp << "\n";
   if (trial.isNotEmpty()) summary << "TRIAL, with " << trial << "\n";
   summary << (int)examples.size()
-          << " kit examples drawn over an existing Q; " << measured
-          << " measured, " << compared
+          << " kit examples drawn over an existing Q; " << no_groove
+          << " left as played for holding no groove (nothing in it is "
+             "judged), "
+          << measured << " measured, " << compared
           << " with a loop of the owner's length to hold his against.\n"
           << "The owner's region (snapped to Q lines) is Pocket's own best "
              "loop of that length in "
@@ -1209,6 +1299,7 @@ int run(const Options& options) {
       {"run", stamp},
       {"survey", options.survey.getFullPathName()},
       {"examples", (int)examples.size()},
+      {"noGroove", no_groove},
       {"measured", measured},
       {"compared", compared},
       {"ownerIsPocketsBest", same},

@@ -14,7 +14,8 @@
  *       cell judged against its own; a fill every fourth cell is 4Q and
  *       no fill is odd, silence round it or not; a one-off fill is odd
  *       and never chosen; two grooves give candidates in Another's order;
- *       strokes at random hold no groove, and the verdict says so;
+ *       strokes at random hold no groove: the take is left as played,
+ *       nothing in it is picked or judged, and the verdict says why;
  *   (d) the choice: a planted best stretch is the pick; a planted flub —
  *       or a one-off fill, or silence — is dropped by a splice that is
  *       not charged for what it skips (the brief's 57–59 + 71 of 168); a
@@ -408,7 +409,8 @@ class PocketTests : public juce::UnitTest {
       expectEquals(measurement.pattern, 1, tag + ": the pattern is 1Q");
       expectEquals((int)measurement.grooves.size(), 1, tag + ": one groove");
       expectEquals((int)measurement.places.size(), 1, tag + ": one place");
-      expect(!measurement.loose, tag + ": a groove was found");
+      expect(measurement.refusal == pocket::Refusal::NONE,
+             tag + ": a groove was found");
       // Where the hats were programmed, as ms from the Q line.
       std::vector<double> planted;
       for (const made::Stroke& stroke : program.bar(0)) {
@@ -536,9 +538,9 @@ class PocketTests : public juce::UnitTest {
                    "silence before and after does not shorten the pattern");
     }
 
-    beginTest("(c) a take with no groove says so, and still gives its least "
-              "bad loop; a short stretch of other playing is its own groove; "
-              "a hit only some cells play is no usual place");
+    beginTest("(c) a take with no groove is left as played, and says why; a "
+              "short stretch of other playing is its own groove; a hit only "
+              "some cells play is no usual place");
     {
       for (const int seed : {31, 32, 33}) {
         const made::Program program = randomProgram(40, 6, seed);
@@ -546,25 +548,52 @@ class PocketTests : public juce::UnitTest {
             measureOf(program, made::render(program));
         const juce::String tag = "strokes at random, seed " +
                                  juce::String(seed);
-        expect(measurement.loose, tag + ": no groove is found");
-        expect(measurement.pattern_mean_likeness <
-                   1.4 * measurement.chance_likeness,
+        expect(measurement.refusal == pocket::Refusal::NO_GROOVE,
+               tag + ": no groove is found");
+        expectEquals(measurement.cell_count, 40,
+                     tag + ": the take was read to its end");
+        expect(!measurement.hits.empty(), tag + ": its hits were found");
+        expect(measurement.chance_likeness > 0.0 &&
+                   measurement.pattern_mean_likeness <
+                       1.4 * measurement.chance_likeness,
                tag + ": its cells are no more alike than chance has them (" +
                    juce::String(measurement.pattern_mean_likeness, 3) +
                    " against " + juce::String(measurement.chance_likeness, 3) +
                    ")");
-        const std::vector<pocket::Candidate> candidates =
-            pocket::choose(measurement, 4, 1);
-        expectEquals((int)candidates.size(), 1,
-                     tag + ": a loop is still picked (Q-P4)");
-        expectLegal(measurement, candidates, tag);
-        expect(!candidates[0].clean, tag + ": it is not called clean");
+        // Nothing in the take says what a good cell is: no loop is
+        // picked, at any length, and none is judged.
+        for (const int length : {1, 4, 12}) {
+          expect(pocket::choose(measurement, length, 3).empty(),
+                 tag + ": no loop of " + juce::String(length) +
+                     "Q is picked");
+          expectEquals(pocket::standingOf(measurement, length, 0.0).loop_count,
+                       0, tag + ": no loop of " + juce::String(length) +
+                              "Q stands anywhere");
+        }
+        expect(pocket::scoreCells(measurement, {10, 11, 12, 13}).cells.empty(),
+               tag + ": a region drawn by hand is not judged either");
+        expect(measurement.cells.empty() && measurement.places.empty() &&
+                   measurement.grooves.empty(),
+               tag + ": no cell, place or groove is published");
         const juce::String verdict = juce::String::fromUTF8(
-            pocket::verdictOf(measurement, candidates[0]).c_str());
+            pocket::refusalVerdict(measurement, 4).c_str());
         expect(verdict.contains("no groove found") &&
+                   verdict.contains("left as played") &&
                    !verdict.contains(juce::String::fromUTF8("±")),
                tag + ": the verdict says so, and claims no spread: " +
                    verdict);
+      }
+      // The same strokes thrown the same way in every cell are a groove.
+      {
+        made::Program program = randomProgram(40, 6, 31);
+        const std::function<made::Bar(int)> thrown = program.bar;
+        program.bar = [thrown](int) { return thrown(7); };
+        const pocket::Measurement measurement =
+            measureOf(program, made::render(program));
+        expect(measurement.refusal == pocket::Refusal::NONE,
+               "cell 7's strokes in every cell: a groove is found");
+        expectEquals((int)pocket::choose(measurement, 4, 1).size(), 1,
+                     "...and a loop is picked from it");
       }
 
       // Thirty cells of one bar, eight of another, thirty of the first.

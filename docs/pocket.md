@@ -41,7 +41,7 @@
 9. [Phases](#9-phases)
 10. [What will pin it](#10-what-will-pin-it)
 11. [Limits, and what is not designed](#11-limits-and-what-is-not-designed)
-12. [Rulings (Q-P1–Q-P4), and what is open](#12-rulings-q-p1q-p4-and-what-is-open)
+12. [Rulings (Q-P1–Q-P4, Q-P10–Q-P12), and what is open](#12-rulings-q-p1q-p4-q-p10q-p12-and-what-is-open)
 13. [Appendix — alternatives considered and rejected](#13-appendix--alternatives-considered-and-rejected)
 
 ---
@@ -276,9 +276,13 @@ listening. What a cell holds — in 4/4, in 7/4, swung — is never named.
   finds a best in anything — strokes thrown at random have one too. So
   the take is first held against chance: its cells, a pattern apart,
   must be clearly more alike than the same cells with one of each pair
-  slid along its Q. When they are not, Pocket says so (§3.7): every
-  played cell is then one groove, so the least bad loop can still be
-  picked (Q-P4), and nothing about it is called tight or clean.
+  slid along its Q. When they are not, **the take is left as played**,
+  and Pocket says why (§3.7, Q-P12). Everything a cell is judged by —
+  its lean, its scatter, how unlike its place it is — is measured
+  against a groove; with none, nothing in the take says what a good
+  cell is, so no loop is judged and none is picked. This is not Q-P4's
+  take: that one has a groove and no clean loop, and still gets its
+  least bad one.
 
 *As built (P0).* Each cell is judged against its own place, not over a
 stretch of n cells. What keeps a two-bar figure whole is the cost of a
@@ -398,13 +402,10 @@ law).
 - Not clean (Q-P4): the pick is still made, and the weakest thing is
   named — `Pocket: 100–103 of 168 · 4Q · ±19 ms · seam 103→100: 14 ms
   lean step`; `… · seam 59→71: a sliced hit`.
-- No groove (§3.3): the pick is still made, and no spread is claimed —
-  there are no usual places to lie near — `Pocket: 21–24 of 40 · 4Q ·
-  no groove found · seams clean`. Such a pick is never called clean.
 - Left alone, with the reason: `Pocket: the take is 5Q, too short for
   4Q — left as played`; `Pocket: no hits found — left as played`;
-  `Pocket: the take is 2100Q, more than the 2048 Pocket reads — left as
-  played`.
+  `Pocket: no groove found — left as played` (§3.3); `Pocket: the take
+  is 2100Q, more than the 2048 Pocket reads — left as played`.
 
 The report also holds each groove's lean against the Q line ("the
 groove sits 12 ms behind the line"). Pocket never acts on it: nothing
@@ -413,7 +414,7 @@ re-times unless you do (loop_selection.md §9), and the ↺ is yours.
 ### 3.8 Starting values
 
 To be tuned by ear. None is law. The values are those of **measurement
-v2** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
+v3** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
 they live; a change to any raises `kMeasurementVersion`, and a
 scoreboard row (§9.1) names the version it was measured with.
 
@@ -430,7 +431,7 @@ scoreboard row (§9.1) names the version it was measured with.
 | one place that is two | its two halves' usual cells less alike than 0.85 of what two halves taken blindly are |
 | two places of one groove | a quarter or more of the rarer one's successions run between them |
 | pattern lengths tried | 1, 2, 3, 4, 6, 8, 12, 16 cells; the smallest within 0.02 of the best; a length needs as many played pairs as it is long |
-| a groove at all | cells a pattern apart 1.4 times as alike as the same cells slid against each other (the middle of 16 slides) |
+| a groove at all | cells a pattern apart 1.4 times as alike as the same cells slid against each other (the middle of 16 slides); a take under that is left as played |
 | lean searched | ±40 ms |
 | a usual place | where half or more of a place's cells have a hit; two of a band at least 20 ms apart |
 | a cell's cost, in ms | its lean off the groove's middle + its scatter + 1 per dB of level off the usual + 40 per unit of unlikeness |
@@ -439,7 +440,7 @@ scoreboard row (§9.1) names the version it was measured with.
 | a ringing step that costs | 6 dB in any band, over the last 80 ms; 2 per dB over |
 | a lean step that costs | 12 ms; 2 per ms over |
 | a jump | 40 per unit of how far it falls short of a succession the take usually plays (a quarter or more of a place's), and a toll of 6 per splice; 20 more when it is not a whole number of the company's cycles |
-| a clean verdict | a groove found, spread within 10 ms, no seam over either step and none slicing a hit |
+| a clean verdict | spread within 10 ms, no seam over either step and none slicing a hit |
 | the most cells read | 2048 |
 | the loop to aim for | 15 to 20 s (Q-P11) |
 | the bar, without Q | 0.8 s to 6 s |
@@ -496,8 +497,8 @@ found the measurement wrong in ways no tuning would mend:
   in two is two.
 - **No take was ever loose.** Likeness is judged against the take's own
   best, so strokes thrown at random formed a groove. A take has to beat
-  itself slid against itself (§3.3); one of the eleven kits does not,
-  and its verdict says no groove was found.
+  itself slid against itself (§3.3); one of the eleven kits does not.
+  (v2 still picked a loop from such a take; v3, below, does not.)
 - **The lean was not searched.** v1 laid hits on usual places at no
   shift: a cell played 31 ms late among hats 60 ms apart read as 29 ms
   early. The shift is found first (§3.4).
@@ -507,6 +508,21 @@ found the measurement wrong in ways no tuning would mend:
   spread; the choice reads the tuning its take was measured with; the
   search is bounded — 10 to 17 s at 600 to 720 cells became under a
   second — and a take over 2048 cells is refused.
+
+**What v3 changed (2026-12-03): no groove, no pick.** One thing. v2
+found that a take held no groove and picked from it all the same: every
+played cell was held as one groove and the "least bad" loop chosen —
+Q-P4 stretched over a case it was never put for. The owner asked how a
+loop is judged when the groove is not known, and it was not judged. On
+the one real kit this reached (20260922-04), the one groove had no
+usual place at all, so no cell's timing was measured: every cell got
+the same flat 20 for scatter that cannot be read. What told the cells
+apart was how near each sat to the take's middle loudness, and the pick
+fell in the quieter half of the take — his own region is in the louder
+half — spliced twice at the toll alone, since with one place no jump
+goes anywhere unusual. Such a take is now left as played (§3.3, Q-P12).
+Nothing else moved: the other ten kits read the same to the last
+candidate and cost (§9.1).
 
 The held level's fall and the 1.4 are new at this pass: set on the made
 takes and the eleven kits, heard by nobody.
@@ -767,7 +783,9 @@ writes over another. The WAVs and the measurement hear the mics summed
 as the project sets them — each at its gain, polarity and alignment,
 muted ones left out; the mics' own effects are not run (§3.1). A kit
 whose take holds no loop of the owner's length is left out of the
-counts of where his region stands. The rig
+counts of where his region stands. A kit left as played for holding no
+groove is left out of every count: its record holds what it was refused
+by and where his region lies, and neither is judged. The rig
 is built with `cmake --build build --target CelestrianPocketRig`; its
 times are fair only from a Release build. All of it is under
 `mastering/corpus/`, which git
@@ -817,6 +835,29 @@ take's cells read as odd, so the longer picks are heavily spliced —
 whether `alike` (0.75) is too strict for a drummer still learning can
 only be heard. And one kit reads as no groove at all: either its
 playing does not repeat by Q, or the floor (1.4) is wrong for it.
+
+**v3** is v2 with that one kit left as played (§3.8, what v3 changed).
+Run `20261203-110902`:
+
+| | v3 · 2026-12-03 |
+|---|---|
+| a groove at all | 10 of 11, as v2. **20260922-04 (1.03 times chance) is left as played**: no loop is picked from it, and his region in it — five cells, starting off the Q line at 41.93Q — is not scored |
+| the ten with a groove | the same as v2 to the last candidate, cost and standing: the pick, the three candidates at each length, his region's score |
+| the 15–20 s pick | 2Q to 12Q, 15.2 s to 20.3 s; 6 unbroken runs, 4 spliced (two, two, two and five pieces); spread ±8 to ±14 ms, ±10 in the middle; 6 with every seam clean, 1 clean by §3.7's whole rule; the rest name a ringing step (3) or a lean step (1) |
+| the owner's region, as whole cells | Pocket's own best loop of that length for none of the ten; among the first three for 2; it holds a cell Pocket never chooses for 4; it costs 1.1 to 6.4 times Pocket's best per Q, 2.2 in the middle |
+| …among the unbroken runs, and the loops, Pocket may choose | in the cheapest quarter for 4 kits of the ten, and no more in the cheapest half |
+| regions that start off the Q line | 4 of the ten; the fifth is the kit left as played |
+| time to measure | 54 to 79 ms of processor time per six minutes of take; scaled to eight mics, 72 to 135 ms — within 250 ms for 10 of 10. Choosing: under 1 ms |
+| judged by ear | **no** |
+
+**20260922-04 is a miss.** The owner listened to the take (2026-12-03):
+its first half is experiments that settle on nothing, and about its last
+half is one clear groove — which is where his region lies. Pocket asks
+whether the take as a whole comes round, and this one reads as chance: a
+cell and the next are 0.06 alike in the middle, and no length up to 16Q
+does better; its Q is 1.47 s. Whether the groove half, measured alone,
+comes round by that Q has not been looked at, so it is not known whether
+the first half hides the groove or the groove is not on the Q's lines.
 
 The survey also found 35 WAVs in the projects that no track names —
 some thirty minutes of audio, apparently takes of deleted tracks. Not
@@ -877,10 +918,16 @@ The first three are pinned for the case with Q by
   hat to the cell that follows (a hit within 40 ms before a line counts
   with the next cell), and reads some 9 ms more scattered than it is.
 - **2048 cells.** A longer take is refused, and says so (§3.7).
+- **A take with no groove** is left as played (§3.3). The question is
+  asked of the take as a whole, so a take that is a groove for only part
+  of its length can read as none: 20260922-04 does, and its last half is
+  a clear groove to the ear (§9.1). And Pocket cannot tell playing that
+  does not come round by Q from playing it fails to hear coming round:
+  both read as no groove, and both are left alone.
 
 ---
 
-## 12. Rulings (Q-P1–Q-P4, Q-P10, Q-P11), and what is open
+## 12. Rulings (Q-P1–Q-P4, Q-P10–Q-P12), and what is open
 
 Each question was put as a situation in bars. The four were put
 together, each with its recommendation, and accepted together.
@@ -893,6 +940,7 @@ together, each with its recommendation, and accepted together.
 | Q-P4 | Nothing clean. *The whole take is loose; the best 4Q has a 14 ms lean step at its wrap.* | **Still pick the least bad**, and the verdict names the worst seam. | **As recommended** (2026-11-19). Not the whole take left looping. |
 | Q-P10 | Where a pick may start. *Q is 10 s. The best ten seconds of your take run from 6 s into one Q to 6 s into the next.* Five of the owner's eleven kit regions start off the Q line (§9.1). | **Anywhere**: whole Qs long, starting wherever the stretch is best. | **On Q lines** (2026-11-26). The owner: *"the cases where the start was not on a Q boundary are outliers IMO, it's fine if the auto selection plugin only considers options that start and end on a clean Q boundary (though it should consider cutting out entire Qs where the performance is bad)."* §3 stands as written: whole cells, and splices that drop the bad ones. |
 | Q-P11 | How long a loop to aim for; amends Q-P1's default. *The corpus's kit loops are about 10 s in the middle, and 1Q is the commonest choice.* | **About ten seconds** by default. | **15 to 20 seconds** (2026-11-26). The owner: *"I do think in general 10 seconds is too short. Ideally the drum loop is longer than that, I would say closer to 15-20 seconds would be ideal. The main reason lots of them are only 10 seconds is I am still learning drums … so sometimes it's tough to find a good section. Hopefully this tool will actually allow us to find longer loops! that's the goal."* The default Length is the whole number of Qs that lands the loop in 15–20 s — the nearest to it when none does, never under 1Q. The Length on the chip is still his. His hand-made regions are a floor for Pocket, not its target. |
+| Q-P12 | No groove at all. *You play 56Q over a 1.5 s Q, and nothing in the playing comes round: a cell is no more like the cell a pattern on than like any other.* | As built in v2, by stretching Q-P4: **still pick the least bad**, with "no groove found" in the verdict. | **Left as played** (2026-12-03). The owner: *"how do you judge the loop if you have no idea what the groove is?"* It was not being judged (§3.8, what v3 changed), and on being shown that he chose no pick over an unbroken run chosen by its seams alone. Q-P4 stands for a take that has a groove and no clean loop. |
 
 **Open, with a recommendation.**
 

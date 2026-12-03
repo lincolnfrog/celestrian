@@ -359,7 +359,7 @@ Candidate scoreCells(const Measurement& measurement,
                      const std::vector<int>& cells) {
   const Tuning& tuning = measurement.tuning;
   Candidate candidate;
-  if (cells.empty() || measurement.cell_count == 0) return candidate;
+  if (cells.empty() || measurement.refusal != Refusal::NONE) return candidate;
   for (size_t index = 0; index < cells.size(); ++index) {
     if (cells[index] < 0 || cells[index] >= measurement.cell_count ||
         (index > 0 && cells[index] <= cells[index - 1])) {
@@ -420,8 +420,8 @@ Candidate scoreCells(const Measurement& measurement,
   candidate.spread_ms = weight > 0.0 ? distance / weight : 0.0;
   candidate.whole_patterns =
       measurement.pattern >= 1 && (int)cells.size() % measurement.pattern == 0;
-  candidate.clean = !measurement.loose && weight > 0.0 &&
-                    candidate.spread_ms <= tuning.clean_spread_ms;
+  candidate.clean =
+      weight > 0.0 && candidate.spread_ms <= tuning.clean_spread_ms;
   for (const Seam& seam : candidate.seams) {
     if (faultsOf(seam, tuning).worst() > 0.0) candidate.clean = false;
   }
@@ -515,13 +515,9 @@ std::string verdictOf(const Measurement& measurement,
   const Tuning& tuning = measurement.tuning;
   std::string text = "Pocket: " + describeCells(candidate.cells) + " of " +
                      std::to_string(measurement.cell_count) + " · " +
-                     std::to_string(candidate.cells.size()) + "Q · ";
-  // With no groove there are no usual places to lie near or far from.
-  text += measurement.loose
-              ? std::string("no groove found")
-              : "±" + std::to_string((int)std::lround(candidate.spread_ms)) +
-                    " ms";
-  text += " · ";
+                     std::to_string(candidate.cells.size()) + "Q · ±" +
+                     std::to_string((int)std::lround(candidate.spread_ms)) +
+                     " ms · ";
   const Seam* weakest = nullptr;
   double worst = 0.0;
   for (const Seam& seam : candidate.seams) {
@@ -565,6 +561,8 @@ std::string refusalVerdict(const Measurement& measurement, int length) {
       return "Pocket: the take is " + std::to_string(measurement.cell_count) +
              "Q, more than the " + std::to_string(kMaxCells) +
              " Pocket reads — left as played";
+    case Refusal::NO_GROOVE:
+      return "Pocket: no groove found — left as played";
     case Refusal::NONE:
       break;
   }

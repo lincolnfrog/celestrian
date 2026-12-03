@@ -20,7 +20,8 @@
  *   - the PATTERN is the smallest count of cells after which the playing
  *     comes round; cells that are alike form the GROOVES; a cell alike
  *     to none is ODD; a take whose cells are no more alike than chance
- *     has them is LOOSE — it holds no groove;
+ *     has them holds NO GROOVE, and is refused: nothing in it says what
+ *     a good cell is;
  *   - a cell's LEAN and SCATTER are measured against its groove's own
  *     usual places — where its hits fall most often — never an even
  *     division of Q (design_language.md Q21: there is no meter).
@@ -56,7 +57,7 @@
 namespace celestrian::dsp::pocket {
 
 /** Raised with every change to Tuning's defaults or to the method. */
-inline constexpr int kMeasurementVersion = 2;
+inline constexpr int kMeasurementVersion = 3;
 
 inline constexpr int kBandCount = 3;  // low, mid, high
 inline constexpr int kLowBand = 0;
@@ -249,6 +250,11 @@ enum class Refusal {
   OFF_THE_GRID, // the take is not a whole number of Q
   NO_HITS,      // silence, or nothing that attacks
   TOO_MANY_CELLS, // more than kMaxCells Qs
+  /** The take's cells are no more alike a pattern apart than chance has
+   * them (Tuning::groove_over_chance), or no place could be formed. With
+   * no groove there is nothing to hold a cell's playing against, so no
+   * loop is judged and none is picked. */
+  NO_GROOVE,
 };
 
 struct Hit {
@@ -421,11 +427,6 @@ struct Measurement {
    * slid along its Q — the middle one of many slides. */
   double pattern_mean_likeness = 0.0;
   double chance_likeness = 0.0;
-  /** The take holds no groove — its cells are no more alike than chance
-   * has them (Tuning::groove_over_chance), or no place could be formed:
-   * every cell with hits is held as one groove so that the least bad
-   * loop can still be picked (Q-P4), and the verdict says so. */
-  bool loose = false;
   /** How alike cells ever are in this take (Tuning::
    * best_likeness_percentile): between a cell and the one a pattern on,
    * and between a cell and its place's usual cell. */
@@ -483,13 +484,16 @@ struct StageTimes {
 };
 
 /** Measures `take`. A refused take answers with `refusal` set and no
- * cells. */
+ * cells, places, grooves or tables for the choice. A take refused for
+ * holding no groove keeps what it was refused by: its hits, `likeness`,
+ * the pattern and how alike its cells are against chance. */
 Measurement measure(const Take& take, const Tuning& tuning = {},
                     StageTimes* times = nullptr);
 
-/** The seam from the end of cell `from` to the start of cell `to`: the
- * lead that costs least, and what the seam holds and costs at it (no
- * toll). Measurement::jump_cost holds this cost for every pair. */
+/** The seam from the end of cell `from` to the start of cell `to`, two
+ * cells of a take that was not refused: the lead that costs least, and
+ * what the seam holds and costs at it (no toll). Measurement::jump_cost
+ * holds this cost for every pair. */
 Seam judgeSeam(const Measurement& measurement, int from, int to);
 
 /** THE LENGTH (Q-P11), in cells: the whole number of Qs that lands the
@@ -510,9 +514,9 @@ std::vector<Candidate> choose(const Measurement& measurement, int length,
                               int count);
 
 /** The loop made of exactly `cells` (rising, each once, each a cell of
- * the take — else no candidate), judged by the choice's own costs
- * whether or not Pocket would choose them: a region drawn by hand, held
- * against the candidates. */
+ * the take, and the take not refused — else no candidate), judged by the
+ * choice's own costs whether or not Pocket would choose them: a region
+ * drawn by hand, held against the candidates. */
 Candidate scoreCells(const Measurement& measurement,
                      const std::vector<int>& cells);
 
