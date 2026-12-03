@@ -141,9 +141,17 @@ function surveyProject(directory) {
     const frames = wav ? wav.frames
       : period !== null && quantum > 0 ? period * quantum : 0;
     const origin = ratio(record.originQ);
+    // How the clip is heard in its group (session_io.h): its gain (linear),
+    // its mute, and its mic alignment — the samples its take is read on by,
+    // and a polarity flip (docs/mic_align.md). `company` is how many Qs the
+    // loops it was played against take to come round (its context cycle).
     return { id: record.id, name: record.name ?? '', frames, origin,
              file: wav ? path.relative(directory, file) : null,
-             rate: wav ? wav.sampleRate : sampleRate, takes: Number(record.takes) || 1 };
+             rate: wav ? wav.sampleRate : sampleRate, takes: Number(record.takes) || 1,
+             gain: record.gain === undefined ? 1 : Number(record.gain),
+             muted: Boolean(record.muted), align: Number(record.align) || 0,
+             polarity: Boolean(record.polarity),
+             company: ratio(record.contextCycleQ) };
   };
 
   const addUnit = (kind, record, members, trail) => {
@@ -160,7 +168,10 @@ function surveyProject(directory) {
       region: region.pieces, regionFrames: region.length, regionBypassed: region.bypassed,
       chosen: region.length > 0 && frames > 0 && region.length < frames * SHORTER_BY,
       regionUnderAncestor: false,
-      members: members.map(({ id, name: memberName, file }) => ({ id, name: memberName, file })),
+      alignBypassed: Boolean(record.alignBypass),
+      companyQ: members.find((member) => member.company > 0)?.company ?? null,
+      members: members.map(({ id, name: memberName, file, gain, muted, align, polarity }) =>
+        ({ id, name: memberName, file, gain, muted, align, polarity })),
     });
     return units[units.length - 1];
   };

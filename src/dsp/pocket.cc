@@ -133,6 +133,9 @@ struct Reading {
   /** The compressed level, and its rise — the onset strength. */
   std::vector<float> level[kBandCount];
   std::vector<float> rise[kBandCount];
+  /** The held level: the level, never falling faster than the band's
+   * release. What swells inside a decay stays under it. */
+  std::vector<float> held[kBandCount];
   double loud[kBandCount] = {};
   bool empty[kBandCount] = {};
 
@@ -184,8 +187,11 @@ Reading readBands(const Take& take, const Tuning& tuning) {
   // short has forgotten that it started from rest.
   constexpr int kLanes = 4;
   constexpr double kRunInMs = 100.0;
+  /** Whether a step's output is summed into its frame, or only runs the
+   * filters in. */
+  enum class Step { RUN_IN, COUNTED };
   struct Lane {
-    Biquad low, mid_bottom, mid_top, high;
+    Biquad low_bottom, low, mid_bottom, mid_top, high;
     double low_run = 0.0;
     double mid_run = 0.0;
     double sums[kBandCount] = {};
@@ -197,8 +203,11 @@ Reading readBands(const Take& take, const Tuning& tuning) {
     int64_t frame = 0;
     int64_t last_frame = 0;
 
-    void step(const float* samples, bool counted) {
-      const double input = samples[sample];
+    void step(const float* samples, Step step) {
+      const bool counted = step == Step::COUNTED;
+      // A sample that is no number is silence.
+      const double input =
+          std::isfinite(samples[sample]) ? (double)samples[sample] : 0.0;
       const double high_output = high.process(input);
       mid_run += input;
       low_run += input;
@@ -216,7 +225,8 @@ Reading readBands(const Take& take, const Tuning& tuning) {
         }
       }
       if (sample % kLowBandStride == kLowBandStride - 1) {
-        const double low_output = low.process(low_run / kLowBandStride);
+        const double low_output =
+            low.process(low_bottom.process(low_run / kLowBandStride));
         low_run = 0.0;
         if (counted) {
           sums[kLowBand] += low_output * low_output;
@@ -234,6 +244,8 @@ Reading readBands(const Take& take, const Tuning& tuning) {
   const int64_t run_in = samplesOf(kRunInMs, take.sample_rate);
   for (int index = 0; index < kLanes; ++index) {
     Lane& lane = lanes[index];
+    lane.low_bottom = butterworth(Edge::HIGH_PASS, tuning.low_band_bottom_hz,
+                                  take.sample_rate / kLowBandStride);
     lane.low = butterworth(Edge::LOW_PASS, tuning.low_band_top_hz,
                            take.sample_rate / kLowBandStride);
     lane.mid_bottom = butterworth(Edge::HIGH_PASS, tuning.mid_band_bottom_hz,
@@ -249,7 +261,7 @@ Reading readBands(const Take& take, const Tuning& tuning) {
     const int64_t start = reading.frameStart(lane.frame);
     lane.sample = std::max<int64_t>(0, start - run_in) / kLowBandStride *
                   kLowBandStride;
-    while (lane.sample < start) lane.step(take.samples, false);
+    while (lane.sample < start) lane.step(take.samples, Step::RUN_IN);
   }
   const auto closeFrame = [&](Lane& lane) {
     for (int band = 0; band < kBandCount; ++band) {
@@ -282,13 +294,13 @@ Reading readBands(const Take& take, const Tuning& tuning) {
     if (open == 0) break;
     if (open == kLanes) {
       for (int64_t count = 0; count < together; ++count) {
-        for (Lane& lane : lanes) lane.step(take.samples, true);
+        for (Lane& lane : lanes) lane.step(take.samples, Step::COUNTED);
       }
     }
     for (int index = 0; index < kLanes; ++index) {
       Lane& lane = lanes[index];
       if (lane.frame >= lane.last_frame) continue;
-      while (lane.sample < ends[index]) lane.step(take.samples, true);
+      while (lane.sample < ends[index]) lane.step(take.samples, Step::COUNTED);
       closeFrame(lane);
     }
   }
@@ -307,8 +319,15 @@ int levelWindowFrames(const Tuning& tuning, int band) {
                                       kFramesPerSecond / 1000.0));
 }
 
-/** Each band's level (causal mean square, compressed about its knee)
- * and its rise. False when the take is silent. */
+/** What the held level falls by in one frame, in the compressed level's
+ * units (natural log of a mean square). */
+double holdReleasePerFrame(const Tuning& tuning, int band) {
+  return tuning.hit_hold_release_db_per_second[band] * std::log(10.0) / 10.0 /
+         kFramesPerSecond;
+}
+
+/** Each band's level (causal mean square, compressed about its knee),
+ * its rise and its held level. False when the take is silent. */
 bool readLevels(Reading& reading, const Tuning& tuning) {
   const int64_t frames = reading.frame_count;
   std::vector<float> smoothed[kBandCount];
@@ -331,6 +350,7 @@ bool readLevels(Reading& reading, const Tuning& tuning) {
   for (int band = 0; band < kBandCount; ++band) {
     reading.level[band].assign((size_t)frames, 0.0f);
     reading.rise[band].assign((size_t)frames, 0.0f);
+    reading.held[band].assign((size_t)frames, 0.0f);
     reading.empty[band] =
         reading.loud[band] < loudest * powerOf(tuning.empty_band_db);
     if (reading.empty[band]) continue;
@@ -346,14 +366,21 @@ bool readLevels(Reading& reading, const Tuning& tuning) {
       reading.rise[band][(size_t)frame] =
           std::max(0.0f, reading.level[band][(size_t)frame] - before);
     }
+    const float release = (float)holdReleasePerFrame(tuning, band);
+    float held = 0.0f;
+    for (int64_t frame = 0; frame < frames; ++frame) {
+      held = std::max(reading.level[band][(size_t)frame], held - release);
+      reading.held[band][(size_t)frame] = held;
+    }
   }
   return true;
 }
 
 // --- Hits ---------------------------------------------------------------
 
-/** The hits of one band, by position: the peaks of its rise, the
- * strongest first where two fall within the spacing, each placed where
+/** The hits of one band, by position: the peaks of its rise whose attack
+ * lifts the level over the held level it started under, the strongest
+ * first where two peak or start within the spacing, each placed where
  * its attack starts. */
 std::vector<Hit> findHits(const Reading& reading, int band,
                           const Tuning& tuning) {
@@ -377,19 +404,40 @@ std::vector<Hit> findHits(const Reading& reading, int band,
   });
   const int64_t spacing = std::max<int64_t>(
       1, (int64_t)std::lround(tuning.hit_spacing_ms * kFramesPerSecond / 1000.0));
-  const int64_t reach = 2 * levelWindowFrames(tuning, band) + 10;
-  std::vector<char> taken((size_t)frames, 0);
+  const int window = levelWindowFrames(tuning, band);
+  const int64_t reach = 2 * window + 10;
+  const std::vector<float>& level = reading.level[band];
+  const std::vector<float>& held = reading.held[band];
+  const float release = (float)holdReleasePerFrame(tuning, band);
+  // Frames within the spacing of a hit's peak, and of a hit's start.
+  std::vector<char> peak_taken((size_t)frames, 0);
+  std::vector<char> start_taken((size_t)frames, 0);
+  const auto mark = [frames, spacing](std::vector<char>& taken, int64_t frame) {
+    const int64_t from = std::max<int64_t>(0, frame - spacing + 1);
+    const int64_t to = std::min<int64_t>(frames, frame + spacing);
+    std::fill(taken.begin() + from, taken.begin() + to, (char)1);
+  };
   std::vector<Hit> hits;
   for (const Peak& peak : peaks) {
-    if (taken[(size_t)peak.frame]) continue;
-    const int64_t from = std::max<int64_t>(0, peak.frame - spacing + 1);
-    const int64_t to = std::min<int64_t>(frames, peak.frame + spacing);
-    std::fill(taken.begin() + from, taken.begin() + to, (char)1);
+    if (peak_taken[(size_t)peak.frame]) continue;
     // The attack starts where the rise first passes its share of the peak.
     const float threshold = (float)tuning.attack_start_share * peak.strength;
     int64_t start = peak.frame;
     const int64_t earliest = std::max<int64_t>(0, peak.frame - reach);
     while (start > earliest && rise[(size_t)start - 1] > threshold) --start;
+    if (start_taken[(size_t)start]) continue;
+    // The lift: the top the attack reaches, over what the held level
+    // would have fallen to by the frame it starts on.
+    float top = level[(size_t)peak.frame];
+    const int64_t top_until = std::min<int64_t>(frames, peak.frame + window + 1);
+    for (int64_t frame = peak.frame; frame < top_until; ++frame) {
+      top = std::max(top, level[(size_t)frame]);
+    }
+    const float under =
+        start > 0 ? std::max(0.0f, held[(size_t)start - 1] - release) : 0.0f;
+    if (top - under < (float)tuning.hit_minimum_rise) continue;
+    mark(peak_taken, peak.frame);
+    mark(start_taken, start);
     Hit hit;
     hit.band = band;
     hit.position = reading.frameStart(start);
@@ -427,7 +475,8 @@ struct Cells {
   std::vector<std::vector<double>> offsets[kBandCount];
   std::vector<std::vector<double>> weights[kBandCount];
   /** Each cell's fingerprint, at unit length (all zero for a cell with
-   * no hits): `width` values per cell. */
+   * no hits): `width` values per cell, `bins` for each band in turn. */
+  int bins = 0;
   int width = 0;
   std::vector<float> fingerprints;
   std::vector<char> has_hits;
@@ -464,6 +513,7 @@ Cells readCells(const Take& take, const Reading& reading,
   const double quantum_ms = millisecondsOf(take.quantum, take.sample_rate);
   const int bins =
       std::max(1, (int)std::ceil(quantum_ms / tuning.fingerprint_step_ms));
+  cells.bins = bins;
   cells.width = bins * kBandCount;
   cells.fingerprints.assign((size_t)cells.count * (size_t)cells.width, 0.0f);
   cells.has_hits.assign((size_t)cells.count, 0);
@@ -516,6 +566,26 @@ Cells readCells(const Take& take, const Reading& reading,
         }
       }
     }
+    // Each band counts the same over the take: its part of every
+    // fingerprint is scaled by its usual length — the middle one among
+    // the cells that hold a hit of the band — so eight hats to the cell
+    // do not outweigh two kicks.
+    std::vector<double> lengths;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      const float* part = cells.fingerprints.data() +
+                          (size_t)cell * (size_t)cells.width +
+                          (size_t)band * (size_t)bins;
+      const double length = std::sqrt((double)dotOf(part, part, bins));
+      if (length > 0.0) lengths.push_back(length);
+    }
+    const double usual_length = medianOf(lengths);
+    if (usual_length <= 0.0) continue;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      float* part = cells.fingerprints.data() +
+                    (size_t)cell * (size_t)cells.width +
+                    (size_t)band * (size_t)bins;
+      for (int bin = 0; bin < bins; ++bin) part[bin] /= (float)usual_length;
+    }
   }
   for (int cell = 0; cell < cells.count; ++cell) {
     float* fingerprint =
@@ -534,30 +604,88 @@ Cells readCells(const Take& take, const Reading& reading,
 
 // --- The pattern --------------------------------------------------------
 
-void findPattern(Measurement& measurement, const Tuning& tuning) {
+/** The likeness of cell `a` to cell `b` with each band of `b` slid
+ * `shift` bins along its Q, round its end. */
+float slidLikeness(const Cells& cells, int a, int b, int shift) {
+  const float* still = cells.fingerprintOf(a);
+  const float* slid = cells.fingerprintOf(b);
+  float sum = 0.0f;
+  for (int band = 0; band < kBandCount; ++band) {
+    const float* first = still + (size_t)band * (size_t)cells.bins;
+    const float* second = slid + (size_t)band * (size_t)cells.bins;
+    const int unwrapped = cells.bins - shift;
+    sum += dotOf(first, second + shift, unwrapped);
+    sum += dotOf(first + unwrapped, second, shift);
+  }
+  return sum;
+}
+
+/** The pattern: over the pairs of cells that are both played. Then what
+ * chance gives: the same reading with one cell of each pair slid along
+ * its Q. */
+void findPattern(Measurement& measurement, const Cells& cells,
+                 const Tuning& tuning) {
   const int count = measurement.cell_count;
+  const auto played = [&cells](int a, int b) {
+    return cells.has_hits[(size_t)a] && cells.has_hits[(size_t)b];
+  };
   double best = -1.0;
   for (int index = 0; index < kPatternLengthCount; ++index) {
     const int length = tuning.pattern_lengths[index];
     measurement.pattern_likeness[index] = -1.0;
-    if (length < 1 || length * 2 > count) continue;
+    if (length < 1) continue;
     double sum = 0.0;
+    int pairs = 0;
     for (int cell = 0; cell + length < count; ++cell) {
+      if (!played(cell, cell + length)) continue;
       sum += measurement.likenessOf(cell, cell + length);
+      ++pairs;
     }
-    measurement.pattern_likeness[index] = sum / (double)(count - length);
+    if (pairs < length) continue;
+    measurement.pattern_likeness[index] = sum / (double)pairs;
     best = std::max(best, measurement.pattern_likeness[index]);
   }
   measurement.pattern = 1;
-  int smallest = std::numeric_limits<int>::max();
+  measurement.pattern_mean_likeness = 0.0;
   for (int index = 0; index < kPatternLengthCount; ++index) {
     const double likeness = measurement.pattern_likeness[index];
     if (likeness < 0.0 || likeness < best - tuning.pattern_tolerance) continue;
-    smallest = std::min(smallest, tuning.pattern_lengths[index]);
+    if (measurement.pattern_mean_likeness > 0.0 &&
+        tuning.pattern_lengths[index] >= measurement.pattern) {
+      continue;
+    }
+    measurement.pattern = tuning.pattern_lengths[index];
+    measurement.pattern_mean_likeness = std::max(likeness, 1.0e-12);
   }
-  if (smallest != std::numeric_limits<int>::max()) {
-    measurement.pattern = smallest;
+  // What chance gives: the same reading — the best of the tried lengths
+  // — with one cell of each pair slid along its Q, over many slides. A
+  // slide can fall on the playing's own spacing and read high, so the
+  // middle reading stands for chance.
+  constexpr int kSlideCount = 16;
+  constexpr double kSlideTurn = 0.6180339887498949;
+  std::vector<double> readings;
+  for (int slide = 1; slide <= kSlideCount; ++slide) {
+    const double turn = (double)slide * kSlideTurn;
+    const int shift =
+        (int)std::lround((turn - std::floor(turn)) * (double)cells.bins) %
+        cells.bins;
+    if (shift == 0) continue;
+    double best_slid = -1.0;
+    for (int index = 0; index < kPatternLengthCount; ++index) {
+      const int length = tuning.pattern_lengths[index];
+      if (measurement.pattern_likeness[index] < 0.0) continue;
+      double sum = 0.0;
+      int pairs = 0;
+      for (int cell = 0; cell + length < count; ++cell) {
+        if (!played(cell, cell + length)) continue;
+        sum += slidLikeness(cells, cell, cell + length, shift);
+        ++pairs;
+      }
+      if (pairs > 0) best_slid = std::max(best_slid, sum / (double)pairs);
+    }
+    if (best_slid >= 0.0) readings.push_back(best_slid);
   }
+  measurement.chance_likeness = medianOf(readings);
 }
 
 // --- Places and grooves -------------------------------------------------
@@ -620,12 +748,109 @@ int renumberPlaces(std::vector<int>& place_of, int minimum) {
   return count;
 }
 
+/** Parts in two every place whose cells are of two kinds: its cells are
+ * gathered round the two least alike among them, and the halves stand as
+ * places of their own when each holds enough cells and their usual cells
+ * are less alike than Tuning::same_place_likeness of what two halves
+ * taken blindly are. Answers the count of places. */
+int splitPlaces(const Cells& cells, const Tuning& tuning,
+                std::vector<int>& place_of, int place_count) {
+  const int width = cells.width;
+  const auto usualOf = [&cells, width](const std::vector<int>& members) {
+    std::vector<float> sum((size_t)width, 0.0f);
+    for (const int cell : members) {
+      const float* fingerprint = cells.fingerprintOf(cell);
+      for (int index = 0; index < width; ++index) {
+        sum[(size_t)index] += fingerprint[index];
+      }
+    }
+    makeUnit(sum.data(), width);
+    return sum;
+  };
+  int next_place = place_count;
+  for (int place = 0; place < place_count; ++place) {
+    std::vector<int> members;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      if (place_of[(size_t)cell] == place) members.push_back(cell);
+    }
+    if ((int)members.size() < 2 * tuning.minimum_place_cells) continue;
+    // The two cells to gather round: the one least like the place's
+    // usual cell, and the one least like that one.
+    const std::vector<float> whole = usualOf(members);
+    const auto leastLike = [&](const float* other) {
+      int found = members.front();
+      float least = std::numeric_limits<float>::max();
+      for (const int cell : members) {
+        const float likeness = dotOf(cells.fingerprintOf(cell), other, width);
+        if (likeness < least) {
+          least = likeness;
+          found = cell;
+        }
+      }
+      return found;
+    };
+    const int first_seed = leastLike(whole.data());
+    const int second_seed = leastLike(cells.fingerprintOf(first_seed));
+    std::vector<float> first_usual(cells.fingerprintOf(first_seed),
+                                   cells.fingerprintOf(first_seed) + width);
+    std::vector<float> second_usual(cells.fingerprintOf(second_seed),
+                                    cells.fingerprintOf(second_seed) + width);
+    std::vector<char> in_second(members.size(), 0);
+    std::vector<int> firsts;
+    std::vector<int> seconds;
+    constexpr int kPasses = 8;
+    for (int pass = 0; pass < kPasses; ++pass) {
+      bool moved = false;
+      firsts.clear();
+      seconds.clear();
+      for (size_t index = 0; index < members.size(); ++index) {
+        const float* fingerprint = cells.fingerprintOf(members[index]);
+        const char second =
+            dotOf(fingerprint, second_usual.data(), width) >
+                    dotOf(fingerprint, first_usual.data(), width)
+                ? 1
+                : 0;
+        moved = moved || second != in_second[index];
+        in_second[index] = second;
+        (second ? seconds : firsts).push_back(members[index]);
+      }
+      if (firsts.empty() || seconds.empty()) break;
+      first_usual = usualOf(firsts);
+      second_usual = usualOf(seconds);
+      if (!moved && pass > 0) break;
+    }
+    if ((int)firsts.size() < tuning.minimum_place_cells ||
+        (int)seconds.size() < tuning.minimum_place_cells) {
+      continue;
+    }
+    // Halves taken blindly: by a turn no figure of the playing keeps step
+    // with (every other cell would be the two kinds of a two-cell figure).
+    constexpr double kBlindTurn = 0.6180339887498949;
+    std::vector<int> blind_firsts;
+    std::vector<int> blind_seconds;
+    for (size_t index = 0; index < members.size(); ++index) {
+      const double turn = (double)index * kBlindTurn;
+      (turn - std::floor(turn) < 0.5 ? blind_firsts : blind_seconds)
+          .push_back(members[index]);
+    }
+    if (blind_firsts.empty() || blind_seconds.empty()) continue;
+    const float blind = dotOf(usualOf(blind_firsts).data(),
+                              usualOf(blind_seconds).data(), width);
+    const float parted = dotOf(first_usual.data(), second_usual.data(), width);
+    if (parted >= (float)tuning.same_place_likeness * blind) continue;
+    for (const int cell : seconds) place_of[(size_t)cell] = next_place;
+    ++next_place;
+  }
+  return renumberPlaces(place_of, tuning.minimum_place_cells);
+}
+
 /** Gives each cell its place, or −1. First the cells are gathered round
  * the cell with the most peers — two cells are peers at `alike` of how
- * alike cells ever are in this take; then, twice over: places whose
- * usual cells are alike become one, each cell goes to the place whose
- * usual cell it is most alike, and a cell under `alike` of how alike
- * cells ever are to their place is left out. */
+ * alike cells ever are in this take; then, until nothing moves: places
+ * whose usual cells are alike become one, each cell goes to the place
+ * whose usual cell it is most alike, a cell under `alike` of how alike
+ * cells ever are to their place is left out, and a place whose cells are
+ * of two kinds is parted (splitPlaces). */
 int formPlaces(const Measurement& measurement, const Cells& cells,
                const Tuning& tuning, std::vector<int>& place_of) {
   const int count = cells.count;
@@ -666,8 +891,9 @@ int formPlaces(const Measurement& measurement, const Cells& cells,
     }
     ++place_count;
   }
-  constexpr int kRounds = 2;
+  constexpr int kRounds = 6;
   for (int round = 0; round < kRounds && place_count > 0; ++round) {
+    const std::vector<int> before = place_of;
     UsualCells usual = usualCellsOf(cells, place_of, place_count);
     // The later of two places with like usual cells joins the earlier.
     std::vector<int> joined((size_t)place_count);
@@ -712,6 +938,8 @@ int formPlaces(const Measurement& measurement, const Cells& cells,
               : -1;
     }
     place_count = renumberPlaces(place_of, tuning.minimum_place_cells);
+    place_count = splitPlaces(cells, tuning, place_of, place_count);
+    if (place_of == before) break;
   }
   return place_count;
 }
@@ -723,13 +951,19 @@ std::vector<int> formGrooves(Measurement& measurement,
                              int place_count, const Tuning& tuning) {
   const int count = measurement.cell_count;
   std::vector<int> sizes((size_t)place_count, 0);
+  // A place's successions: its cells followed by a cell of any place,
+  // and its cells following one.
+  std::vector<int> successions((size_t)place_count, 0);
   std::vector<int> follows((size_t)place_count * (size_t)place_count, 0);
   for (int cell = 0; cell < count; ++cell) {
     const int place = place_of[(size_t)cell];
     if (place < 0) continue;
     ++sizes[(size_t)place];
     const int next = cell + 1 < count ? place_of[(size_t)cell + 1] : -1;
-    if (next >= 0 && next != place) {
+    if (next < 0) continue;
+    ++successions[(size_t)place];
+    ++successions[(size_t)next];
+    if (next != place) {
       ++follows[(size_t)place * (size_t)place_count + (size_t)next];
     }
   }
@@ -743,8 +977,9 @@ std::vector<int> formGrooves(Measurement& measurement,
     for (int b = a + 1; b < place_count; ++b) {
       const int between = follows[(size_t)a * (size_t)place_count + (size_t)b] +
                           follows[(size_t)b * (size_t)place_count + (size_t)a];
-      const double needed = tuning.succession_share *
-                            (double)std::min(sizes[(size_t)a], sizes[(size_t)b]);
+      const int smaller = sizes[(size_t)a] <= sizes[(size_t)b] ? a : b;
+      const double needed =
+          tuning.succession_share * (double)successions[(size_t)smaller];
       if (between > 0 && (double)between >= needed) {
         const int root_a = rootOf(a);
         const int root_b = rootOf(b);
@@ -804,9 +1039,62 @@ struct Laid {
   double hit_weight = 0.0;
 };
 
-/** Lays one cell's hits on a place's usual places: nearest pairs first,
- * each hit and each usual place once, none farther than the lean's
- * reach. */
+/** The one shift, within the lean's reach, that best lays a cell's hits
+ * on the usual places: the shift under which the most usual weight has a
+ * hit of its band beside it — within the usual places' spacing, counting
+ * for less the farther off. In whole milliseconds; of two shifts as
+ * good, the smaller, then the earlier. */
+double leanShiftOf(const Cells& cells, int cell,
+                   const std::vector<UsualPlace>& usual, const Tuning& tuning) {
+  const int reach = (int)std::floor(tuning.lean_search_ms);
+  const double beside = tuning.usual_place_spacing_ms;
+  // Only a shift that lays some hit on some usual place can be the best.
+  std::vector<char> worth_trying((size_t)(2 * reach + 1), 0);
+  worth_trying[(size_t)reach] = 1;
+  for (const UsualPlace& place : usual) {
+    const std::vector<double>& offsets = cells.offsets[place.band][(size_t)cell];
+    auto hit = std::lower_bound(offsets.begin(), offsets.end(),
+                                place.offset_ms - (double)reach);
+    for (; hit != offsets.end() && *hit <= place.offset_ms + (double)reach;
+         ++hit) {
+      const int shift = (int)std::lround(*hit - place.offset_ms);
+      if (std::abs(shift) <= reach) worth_trying[(size_t)(shift + reach)] = 1;
+    }
+  }
+  const auto scoreAt = [&](int shift) {
+    double score = 0.0;
+    for (const UsualPlace& place : usual) {
+      const std::vector<double>& offsets =
+          cells.offsets[place.band][(size_t)cell];
+      const double at = place.offset_ms + (double)shift;
+      const auto after = std::lower_bound(offsets.begin(), offsets.end(), at);
+      double off = beside;
+      if (after != offsets.end()) off = std::min(off, *after - at);
+      if (after != offsets.begin()) off = std::min(off, at - *(after - 1));
+      if (off < beside) score += place.weight * (1.0 - off / beside);
+    }
+    return score;
+  };
+  // A shift must lay more than this over a smaller one to be taken for it.
+  constexpr double kClearlyMore = 1.0e-9;
+  int best_shift = 0;
+  double best_score = scoreAt(0);
+  for (int distance = 1; distance <= reach; ++distance) {
+    for (const int shift : {-distance, distance}) {
+      if (!worth_trying[(size_t)(shift + reach)]) continue;
+      const double score = scoreAt(shift);
+      if (score > best_score + kClearlyMore) {
+        best_score = score;
+        best_shift = shift;
+      }
+    }
+  }
+  return (double)best_shift;
+}
+
+/** Lays one cell's hits on a place's usual places, the cell's lean taken
+ * out first (leanShiftOf): nearest pairs first, each hit and each usual
+ * place once, none farther than the lean's reach. */
 std::vector<Laid> layHits(const Cells& cells, int cell,
                           const std::vector<UsualPlace>& usual,
                           const Tuning& tuning) {
@@ -816,6 +1104,7 @@ std::vector<Laid> layHits(const Cells& cells, int cell,
     int hit;
     double deviation;
   };
+  const double shift = leanShiftOf(cells, cell, usual, tuning);
   std::vector<Laid> laid;
   for (int band = 0; band < kBandCount; ++band) {
     const std::vector<double>& offsets = cells.offsets[band][(size_t)cell];
@@ -828,7 +1117,7 @@ std::vector<Laid> layHits(const Cells& cells, int cell,
                                     at - tuning.lean_search_ms);
       for (auto hit = first;
            hit != offsets.end() && *hit <= at + tuning.lean_search_ms; ++hit) {
-        pairs.push_back({std::abs(*hit - at), index,
+        pairs.push_back({std::abs(*hit - at - shift), index,
                          (int)(hit - offsets.begin()), *hit - at});
       }
     }
@@ -851,8 +1140,10 @@ std::vector<Laid> layHits(const Cells& cells, int cell,
 }
 
 /** The usual places of one place: per band, where at least a share of
- * its cells have a hit — the densest stretch first, then the next
- * outside its spacing. */
+ * its cells have a hit — the stretch holding the most weight first, then
+ * the next outside its spacing. Each then settles on the middle of the
+ * hits laid on it; one that fewer than the share of cells play once the
+ * hits are laid, or that crowds a heavier one of its band, is let go. */
 std::vector<UsualPlace> findUsualPlaces(const Cells& cells,
                                         const std::vector<int>& members,
                                         const Tuning& tuning) {
@@ -860,72 +1151,85 @@ std::vector<UsualPlace> findUsualPlaces(const Cells& cells,
   const int needed = std::max(
       2, (int)std::ceil(tuning.usual_place_share * (double)members.size()));
   const double stretch = 2.0 * tuning.usual_place_spacing_ms;
+  /** One hit of one of the place's cells. */
+  struct Played {
+    double offset;
+    double weight;
+    int member;
+  };
   for (int band = 0; band < kBandCount; ++band) {
-    // Every hit of the place's cells in this band: (offset, weight).
-    std::vector<Weighted> hits;
-    for (const int cell : members) {
+    std::vector<Played> hits;
+    for (int member = 0; member < (int)members.size(); ++member) {
+      const int cell = members[(size_t)member];
       const std::vector<double>& offsets = cells.offsets[band][(size_t)cell];
       const std::vector<double>& weights = cells.weights[band][(size_t)cell];
       for (size_t index = 0; index < offsets.size(); ++index) {
-        hits.push_back({offsets[index], weights[index]});
+        hits.push_back({offsets[index], weights[index], member});
       }
     }
-    std::sort(hits.begin(), hits.end());
+    std::sort(hits.begin(), hits.end(), [](const Played& a, const Played& b) {
+      return a.offset != b.offset ? a.offset < b.offset : a.member < b.member;
+    });
     std::vector<char> taken(hits.size(), 0);
+    std::vector<int> hits_of(members.size(), 0);
     while (true) {
-      // Of the stretches that enough cells play in, the one holding the
-      // most weight not yet taken: a hit's faint echo beside it never
-      // pulls its place.
+      // Of the stretches that enough CELLS play in — two hits of one
+      // cell are one cell — the one holding the most weight not yet
+      // taken: a hit's faint echo beside it never pulls its place.
       double heaviest = 0.0;
       size_t heaviest_from = 0;
       size_t heaviest_to = 0;
       size_t to = 0;
-      int inside = 0;
+      int cells_inside = 0;
       double weight = 0.0;
+      std::fill(hits_of.begin(), hits_of.end(), 0);
       for (size_t from = 0; from < hits.size(); ++from) {
-        while (to < hits.size() &&
-               hits[to].first - hits[from].first <= stretch) {
+        while (to < hits.size() && hits[to].offset - hits[from].offset <= stretch) {
           if (!taken[to]) {
-            ++inside;
-            weight += hits[to].second;
+            if (hits_of[(size_t)hits[to].member]++ == 0) ++cells_inside;
+            weight += hits[to].weight;
           }
           ++to;
         }
         if (!taken[from]) {
-          if (inside >= needed && weight > heaviest) {
+          if (cells_inside >= needed && weight > heaviest) {
             heaviest = weight;
             heaviest_from = from;
             heaviest_to = to;
           }
-          --inside;
-          weight -= hits[from].second;
+          if (--hits_of[(size_t)hits[from].member] == 0) --cells_inside;
+          weight -= hits[from].weight;
         }
       }
       if (heaviest <= 0.0) break;
       std::vector<Weighted> held;
+      double held_weight = 0.0;
       for (size_t index = heaviest_from; index < heaviest_to; ++index) {
-        if (!taken[index]) held.push_back(hits[index]);
+        if (taken[index]) continue;
+        held.push_back({hits[index].offset, hits[index].weight});
+        held_weight += hits[index].weight;
       }
       UsualPlace place;
       place.band = band;
       place.offset_ms = weightedMedianOf(held);
+      place.weight = held_weight / (double)held.size();
       usual.push_back(place);
       for (size_t index = 0; index < hits.size(); ++index) {
-        if (std::abs(hits[index].first - place.offset_ms) <=
+        if (std::abs(hits[index].offset - place.offset_ms) <=
             tuning.usual_place_spacing_ms) {
           taken[index] = 1;
         }
       }
     }
   }
-  std::sort(usual.begin(), usual.end(),
-            [](const UsualPlace& a, const UsualPlace& b) {
-              return a.offset_ms != b.offset_ms ? a.offset_ms < b.offset_ms
-                                                : a.band < b.band;
-            });
-  // Each usual place settles on the middle of the hits laid on it, and
-  // takes their usual weight.
-  for (int pass = 0; pass < 2; ++pass) {
+  const auto inOrder = [](const UsualPlace& a, const UsualPlace& b) {
+    return a.offset_ms != b.offset_ms ? a.offset_ms < b.offset_ms
+                                      : a.band < b.band;
+  };
+  std::sort(usual.begin(), usual.end(), inOrder);
+  /** Whether each usual place also moves to the middle of its hits. */
+  enum class Settle { MOVE, WEIGH };
+  const auto settle = [&](Settle how) {
     std::vector<std::vector<Weighted>> deviations(usual.size());
     std::vector<double> weight_sums(usual.size(), 0.0);
     for (const int cell : members) {
@@ -936,7 +1240,7 @@ std::vector<UsualPlace> findUsualPlaces(const Cells& cells,
       }
     }
     for (size_t index = 0; index < usual.size(); ++index) {
-      if (pass == 0) {
+      if (how == Settle::MOVE) {
         usual[index].offset_ms += weightedMedianOf(deviations[index]);
       }
       usual[index].share =
@@ -946,39 +1250,73 @@ std::vector<UsualPlace> findUsualPlaces(const Cells& cells,
                                 : weight_sums[index] /
                                       (double)deviations[index].size();
     }
+  };
+  settle(Settle::MOVE);
+  settle(Settle::WEIGH);
+  std::sort(usual.begin(), usual.end(), inOrder);
+  std::vector<UsualPlace> kept;
+  for (const UsualPlace& place : usual) {
+    if ((int)std::lround(place.share * (double)members.size()) < needed) {
+      continue;
+    }
+    // Of two of one band inside the spacing, the one played harder stays.
+    const auto heft = [](const UsualPlace& one) { return one.share * one.weight; };
+    bool crowded = false;
+    for (UsualPlace& other : kept) {
+      if (other.band != place.band ||
+          std::abs(other.offset_ms - place.offset_ms) >=
+              tuning.usual_place_spacing_ms) {
+        continue;
+      }
+      if (heft(place) > heft(other)) other = place;
+      crowded = true;
+      break;
+    }
+    if (!crowded) kept.push_back(place);
+  }
+  if (kept.size() != usual.size()) {
+    usual = std::move(kept);
+    std::sort(usual.begin(), usual.end(), inOrder);
+    settle(Settle::WEIGH);
   }
   return usual;
 }
 
 /** A cell's lean, scatter and seam leans against `usual`. Each laid hit
  * counts by its usual place's weight — a backbeat for more than a ghost
- * note; `laid_out` takes each one's (deviation, weight). */
+ * note; `laid_out` takes each one's (deviation, weight), and
+ * `missed_weight` what the usual places left without a hit weigh — each
+ * its weight by the share of cells that play it. */
 void measureTightness(const Cells& cells, int cell,
                       const std::vector<UsualPlace>& usual,
                       const Tuning& tuning, Cell& out,
-                      std::vector<Weighted>& laid_out) {
+                      std::vector<Weighted>& laid_out, double& missed_weight) {
   laid_out.clear();
+  missed_weight = 0.0;
   const std::vector<Laid> laid = layHits(cells, cell, usual, tuning);
   const double quantum_ms = millisecondsOf(cells.quantum, cells.sample_rate);
   const double span = std::min(tuning.seam_lean_span_ms, 0.5 * quantum_ms);
   std::vector<Weighted> head;
   std::vector<Weighted> tail;
   std::vector<char> was_laid(usual.size(), 0);
+  double laid_weight = 0.0;
   for (const Laid& one : laid) {
     const UsualPlace& place = usual[(size_t)one.usual];
     was_laid[(size_t)one.usual] = 1;
     laid_out.push_back({one.deviation, place.weight});
-    out.matched_weight += place.weight;
+    laid_weight += place.weight;
     if (place.offset_ms < span) head.push_back({one.deviation, place.weight});
     if (place.offset_ms >= quantum_ms - span) {
       tail.push_back({one.deviation, place.weight});
     }
   }
   out.matched_hits = (int)laid.size();
-  for (const char was : was_laid) {
-    if (!was) ++out.missed_places;
+  for (size_t index = 0; index < usual.size(); ++index) {
+    if (was_laid[index]) continue;
+    ++out.missed_places;
+    missed_weight += usual[index].share * usual[index].weight;
   }
-  if (laid.size() < 2 || out.matched_weight <= 0.0) {
+  if (laid.size() < 2 || laid_weight <= 0.0) {
     out.scatter_ms = tuning.unmeasured_scatter_ms;
     return;
   }
@@ -990,17 +1328,11 @@ void measureTightness(const Cells& cells, int cell,
   // counts as a hit at the reach's edge, by the share of cells that
   // play it.
   double squares = 0.0;
-  double weight = out.matched_weight;
   for (const Weighted& one : laid_out) {
     squares += one.second * (one.first - out.lean_ms) * (one.first - out.lean_ms);
   }
-  for (size_t index = 0; index < usual.size(); ++index) {
-    if (was_laid[index]) continue;
-    const double missed = usual[index].share * usual[index].weight;
-    squares += missed * tuning.lean_search_ms * tuning.lean_search_ms;
-    weight += missed;
-  }
-  out.scatter_ms = std::sqrt(squares / weight);
+  squares += missed_weight * tuning.lean_search_ms * tuning.lean_search_ms;
+  out.scatter_ms = std::sqrt(squares / (laid_weight + missed_weight));
 }
 
 void measureCells(Measurement& measurement, const Cells& cells,
@@ -1027,8 +1359,18 @@ void measureCells(Measurement& measurement, const Cells& cells,
     }
     out.level_db = medianOf(levels);
   }
+  measurement.place_likeness.assign((size_t)count * (size_t)place_count, 0.0f);
+  for (int cell = 0; cell < count; ++cell) {
+    if (!cells.has_hits[(size_t)cell]) continue;
+    for (int place = 0; place < place_count; ++place) {
+      measurement.place_likeness[(size_t)cell * (size_t)place_count +
+                                 (size_t)place] =
+          dotOf(cells.fingerprintOf(cell), usual.of(place), usual.width);
+    }
+  }
   measurement.cells.assign((size_t)count, {});
   std::vector<std::vector<Weighted>> laid((size_t)count);
+  std::vector<double> missed_weight((size_t)count, 0.0);
   for (int cell = 0; cell < count; ++cell) {
     Cell& out = measurement.cells[(size_t)cell];
     for (int band = 0; band < kBandCount; ++band) {
@@ -1060,7 +1402,37 @@ void measureCells(Measurement& measurement, const Cells& cells,
     out.level_db = cells.level_db[(size_t)cell] -
                    measurement.places[(size_t)out.place].level_db;
     measureTightness(cells, cell, measurement.places[(size_t)out.place].usual,
-                     tuning, out, laid[(size_t)cell]);
+                     tuning, out, laid[(size_t)cell],
+                     missed_weight[(size_t)cell]);
+  }
+  // What follows what, over the whole take: how often a cell of one
+  // place is followed by a cell of another, and which of those happen
+  // often enough to be the playing's own.
+  {
+    const size_t places = (size_t)place_count;
+    std::vector<int> followed(places * places, 0);
+    std::vector<int> followers(places, 0);
+    std::vector<int> forerunners(places, 0);
+    for (int cell = 0; cell + 1 < count; ++cell) {
+      const int place = place_of[(size_t)cell];
+      const int next = place_of[(size_t)cell + 1];
+      if (place < 0 || next < 0) continue;
+      ++followed[(size_t)place * places + (size_t)next];
+      ++followers[(size_t)place];
+      ++forerunners[(size_t)next];
+    }
+    measurement.usually_follows.assign(places * places, 0);
+    measurement.usually_precedes.assign(places * places, 0);
+    for (size_t a = 0; a < places; ++a) {
+      for (size_t b = 0; b < places; ++b) {
+        const int times = followed[a * places + b];
+        if (times == 0) continue;
+        measurement.usually_follows[a * places + b] =
+            (double)times >= tuning.succession_share * (double)followers[a];
+        measurement.usually_precedes[b * places + a] =
+            (double)times >= tuning.succession_share * (double)forerunners[b];
+      }
+    }
   }
   // How alike cells ever are to their place; each cell's shortfall.
   {
@@ -1115,9 +1487,18 @@ void measureCells(Measurement& measurement, const Cells& cells,
                            : -1;
     const double middle =
         groove >= 0 ? measurement.grooves[(size_t)groove].middle_lean_ms : 0.0;
-    for (const Weighted& one : laid[(size_t)cell]) {
-      out.deviation_sum_ms += one.second * std::abs(one.first - middle);
+    // A cell too thin to measure is taken to sit on its groove's middle.
+    if (out.matched_hits < 2) {
+      out.lean_ms = middle;
+      out.head_lean_ms = middle;
+      out.tail_lean_ms = middle;
     }
+    for (const Weighted& one : laid[(size_t)cell]) {
+      out.spread_sum_ms += one.second * std::abs(one.first - middle);
+      out.spread_weight += one.second;
+    }
+    out.spread_sum_ms += missed_weight[(size_t)cell] * tuning.lean_search_ms;
+    out.spread_weight += missed_weight[(size_t)cell];
     out.cost = tuning.lean_weight * std::abs(out.lean_ms - middle) +
                tuning.scatter_weight * out.scatter_ms +
                tuning.level_weight * std::abs(out.level_db) +
@@ -1187,51 +1568,85 @@ void readLines(Measurement& measurement, const Reading& reading,
   }
 }
 
-void readJumps(Measurement& measurement, const Tuning& tuning) {
+void readJumps(Measurement& measurement) {
   const int count = measurement.cell_count;
   measurement.jump_cost.assign((size_t)count * (size_t)count, 0.0f);
-  measurement.jump_lead_ms.assign((size_t)count * (size_t)count, 0);
   for (int from = 0; from < count; ++from) {
     for (int to = 0; to < count; ++to) {
       if (to == from + 1) continue;  // the next cell is no seam
-      const Seam seam = judgeSeam(measurement, from, to, tuning);
-      const size_t at = (size_t)from * (size_t)count + (size_t)to;
-      measurement.jump_cost[at] = (float)seam.cost;
-      measurement.jump_lead_ms[at] = (uint8_t)std::lround(seam.lead_ms);
+      measurement.jump_cost[(size_t)from * (size_t)count + (size_t)to] =
+          (float)judgeSeam(measurement, from, to).cost;
     }
   }
 }
 
+/** The starting values with those a measurement cannot be made with
+ * brought into range. */
+Tuning inRange(Tuning tuning) {
+  constexpr double kLeast = 1.0;
+  for (double& window : tuning.level_window_ms) window = std::max(window, kLeast);
+  for (double& release : tuning.hit_hold_release_db_per_second) {
+    release = std::max(release, 0.0);
+  }
+  tuning.hit_spacing_ms = std::max(tuning.hit_spacing_ms, kLeast);
+  tuning.blur_ms = std::max(tuning.blur_ms, kLeast);
+  tuning.fingerprint_step_ms = std::max(tuning.fingerprint_step_ms, kLeast);
+  tuning.lean_search_ms = std::max(tuning.lean_search_ms, kLeast);
+  tuning.usual_place_spacing_ms =
+      std::max(tuning.usual_place_spacing_ms, kLeast);
+  tuning.ringing_window_ms = std::max(tuning.ringing_window_ms, kLeast);
+  tuning.minimum_place_cells = std::max(tuning.minimum_place_cells, 1);
+  // The leads are a table per millisecond.
+  tuning.lead_longest_ms = std::clamp(tuning.lead_longest_ms, 0.0, 250.0);
+  return tuning;
+}
+
 }  // namespace
 
-Seam judgeSeam(const Measurement& measurement, int from, int to,
-               const Tuning& tuning) {
+Seam judgeSeam(const Measurement& measurement, int from, int to) {
+  const Tuning& tuning = measurement.tuning;
   const int count = measurement.cell_count;
   Seam seam;
   seam.from_cell = from;
   seam.to_cell = to;
   seam.wrap = to <= from;
-  // How unlike the landing is to what would have come next, and the cell
-  // left to what came before the landing — each as the shortfall from
-  // how alike cells ever are in this take.
-  const auto shortfall = [&measurement](int a, int b) {
-    return measurement.best_between_cells > 0.0
-               ? std::clamp(1.0 - (double)measurement.likenessOf(a, b) /
-                                      measurement.best_between_cells,
-                            0.0, 1.0)
-               : 1.0;
+  // How far the jump lands from the playing's own successions: the
+  // landing against the places that usually follow the place left, and
+  // the cell left against the places that usually come before the
+  // landing's — each by how much less alike the cell is to the nearest
+  // of those places than to its own; nothing when its own is one of
+  // them. What usually follows is read over the whole take: the cells
+  // this jump skips have no say — they are what a splice leaves out.
+  const size_t places = measurement.places.size();
+  const int from_place = measurement.cells[(size_t)from].place;
+  const int to_place = measurement.cells[(size_t)to].place;
+  const bool placed =
+      from_place >= 0 && to_place >= 0 && measurement.best_to_place > 0.0 &&
+      measurement.usually_follows.size() == places * places &&
+      measurement.usually_precedes.size() == places * places &&
+      measurement.place_likeness.size() == (size_t)count * places;
+  // How much less alike `cell` is to the nearest place `usual` marks in
+  // the row of `beside` than to its own (0 when the row marks none).
+  const auto shortOf = [&](int cell, const std::vector<char>& usual,
+                           int beside) {
+    double least = kNever;
+    for (size_t place = 0; place < places; ++place) {
+      if (!usual[(size_t)beside * places + place]) continue;
+      const double from_place_short = std::clamp(
+          1.0 - (double)measurement.placeLikenessOf(cell, (int)place) /
+                    measurement.best_to_place,
+          0.0, 1.0);
+      least = std::min(
+          least, std::max(0.0, from_place_short -
+                                   measurement.cells[(size_t)cell].unlikeness));
+    }
+    return least == kNever ? 0.0 : least;
   };
-  double unlikeness = 0.0;
-  int sides = 0;
-  if (from + 1 < count) {
-    unlikeness += shortfall(to, from + 1);
-    ++sides;
+  if (placed) {
+    seam.unlikeness =
+        0.5 * (shortOf(to, measurement.usually_follows, from_place) +
+               shortOf(from, measurement.usually_precedes, to_place));
   }
-  if (to - 1 >= 0) {
-    unlikeness += shortfall(from, to - 1);
-    ++sides;
-  }
-  seam.unlikeness = sides > 0 ? unlikeness / (double)sides : 1.0;
   seam.lean_step_ms =
       std::abs(measurement.cells[(size_t)from].tail_lean_ms -
                measurement.cells[(size_t)to].head_lean_ms);
@@ -1287,12 +1702,13 @@ Seam judgeSeam(const Measurement& measurement, int from, int to,
   return seam;
 }
 
-Measurement measure(const Take& take, const Tuning& tuning,
-                    StageTimes* times) {
+Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
   StageClock clock;
   StageTimes unused;
   StageTimes& stage = times != nullptr ? *times : unused;
   Measurement measurement;
+  measurement.tuning = inRange(given);
+  const Tuning& tuning = measurement.tuning;
   measurement.sample_rate = take.sample_rate;
   measurement.quantum = take.quantum;
   measurement.sample_count = take.sample_count;
@@ -1307,6 +1723,12 @@ Measurement measure(const Take& take, const Tuning& tuning,
   }
   if (take.sample_count % take.quantum != 0) {
     measurement.refusal = Refusal::OFF_THE_GRID;
+    return measurement;
+  }
+  if (take.sample_count / take.quantum > kMaxCells) {
+    measurement.cell_count = (int)std::min<int64_t>(
+        take.sample_count / take.quantum, std::numeric_limits<int>::max());
+    measurement.refusal = Refusal::TOO_MANY_CELLS;
     return measurement;
   }
   Reading reading = readBands(take, tuning);
@@ -1346,7 +1768,7 @@ Measurement measure(const Take& take, const Tuning& tuning,
       measurement.likeness[(size_t)b * (size_t)count + (size_t)a] = likeness;
     }
   }
-  findPattern(measurement, tuning);
+  findPattern(measurement, cells, tuning);
   {
     std::vector<float> between;
     for (int cell = 0; cell + measurement.pattern < count; ++cell) {
@@ -1360,11 +1782,17 @@ Measurement measure(const Take& take, const Tuning& tuning,
         (double)percentileOf(between, tuning.best_likeness_percentile);
   }
   stage.cells_ms = clock.lap();
-  std::vector<int> place_of;
-  int place_count = formPlaces(measurement, cells, tuning, place_of);
+  std::vector<int> place_of((size_t)count, -1);
+  // A take whose cells are no more alike than chance has them holds no
+  // groove, however its cells might be gathered.
+  const bool over_chance =
+      measurement.pattern_mean_likeness >=
+      tuning.groove_over_chance * measurement.chance_likeness;
+  int place_count =
+      over_chance ? formPlaces(measurement, cells, tuning, place_of) : 0;
   if (place_count == 0) {
-    // Nothing recurs: every cell with hits is held as one place, so the
-    // least bad loop can still be picked.
+    // Every cell with hits is held as one place, so the least bad loop
+    // can still be picked.
     measurement.loose = true;
     for (int cell = 0; cell < count; ++cell) {
       place_of[(size_t)cell] = cells.has_hits[(size_t)cell] ? 0 : -1;
@@ -1378,7 +1806,7 @@ Measurement measure(const Take& take, const Tuning& tuning,
                tuning);
   stage.tightness_ms = clock.lap();
   readLines(measurement, reading, tuning);
-  readJumps(measurement, tuning);
+  readJumps(measurement);
   stage.seams_ms = clock.lap();
   return measurement;
 }

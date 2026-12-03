@@ -231,8 +231,18 @@ would smear every attack, so the rack is left out.
 
 The signal is split in three bands — low, mid and high: roughly kick,
 snare and toms, cymbals. In each band the **onset strength** is the
-rise of the level, read every millisecond. A **hit** is a peak of it;
-its moment is where its attack starts.
+rise of the level, read every millisecond. A **hit** is a peak of it
+that lifts the level over what the band is still holding; its moment is
+where its attack starts.
+
+**A drum's own ringing is no hit.** A kick's tail beats, a crash swells
+and ebbs for a second, and each of those is a rise in the level. So
+each band keeps a **held level**: it follows the level up at once and
+falls away slowly, and a rise counts only by how far it carries the
+level above the held one. One stroke is one hit, however long it rings.
+The price is a stroke much softer than the one still ringing under it —
+a ghost note straight after a backbeat, in the same band — which is not
+read (§11).
 
 ### 3.3 The pattern, and feel — no meter needed
 
@@ -241,27 +251,40 @@ begins and ends on Q lines, so the cells are known before any
 listening. What a cell holds — in 4/4, in 7/4, swung — is never named.
 
 - **A cell's fingerprint** is its hits in the three bands: what was
-  hit, when, and how hard.
+  hit, when, and how hard. **Each band counts the same**, however many
+  hits it holds: sixteen hats do not outvote two kicks, so two bars
+  that differ only in their kick figure are two different bars.
 - **Alike is the take's own measure.** How alike two cells are is
   judged against how alike cells ever are in that take (§3.8): a steady
   player and a loose one are each held to their own best.
 - **The pattern.** Many grooves take two or four cells to come round —
   a kick figure that answers itself every other bar. Pocket finds the
   smallest count n at which cell c and cell c + n are, over the take,
-  as alike as cells ever are.
+  as alike as cells ever are — over the cells that are played: silence
+  before, after or in the middle has no say.
 - **A place** is the cells that play the same thing — one cell of a
   pattern, wherever in the take it recurs — and its **usual cell** is
-  what they have in common. **A groove** is the places that follow one
+  what they have in common. A place whose cells turn out to be of two
+  kinds is parted in two. **A groove** is the places that follow one
   another. A take may hold several grooves (a verse beat, a chorus
-  beat).
+  beat); a short stretch of other playing with one way in and one way
+  out is a groove of its own.
 - **An odd cell** is unlike the usual cell of every place: a one-off
   fill, a flub, a break, a stretch of silence. A fill you play the same
   way every fourth cell is a place of its groove and is not odd.
+- **A take with no groove.** "As alike as cells ever are in this take"
+  finds a best in anything — strokes thrown at random have one too. So
+  the take is first held against chance: its cells, a pattern apart,
+  must be clearly more alike than the same cells with one of each pair
+  slid along its Q. When they are not, Pocket says so (§3.7): every
+  played cell is then one groove, so the least bad loop can still be
+  picked (Q-P4), and nothing about it is called tight or clean.
 
 *As built (P0).* Each cell is judged against its own place, not over a
 stretch of n cells. What keeps a two-bar figure whole is the cost of a
-jump that lands on its wrong half (§3.5) and a Length that is a whole
-number of patterns (Q-P11); a pick may still start on either half.
+jump that goes where the playing never does (§3.5) and a Length that is
+a whole number of patterns (Q-P11); a pick may still start on either
+half.
 
 ### 3.4 Tight
 
@@ -269,8 +292,12 @@ The ruler is **the groove's own usual places** — where its hits fall
 most often in the pattern — never an even division of Q. Swing is the
 feel, not an error, and seven hits in a cell are seven usual places.
 
+- **A usual place** is one that half or more of the place's cells play
+  — counted by cells, so a double stroke in a few of them is not one.
 - A cell's **lean** is the one shift that best lays its hits on the
-  usual places: +14 ms is a cell played 14 ms behind the groove.
+  usual places: +14 ms is a cell played 14 ms behind the groove. The
+  shift is found first and the hits laid by it, so a cell played 31 ms
+  late over hats 60 ms apart reads as 31 behind, not 29 ahead.
 - Its **scatter** is what is left once the lean is taken out: a root
   mean square, so one hit far out counts for more than several a little
   out, and a usual place left with no hit in reach counts as one at the
@@ -288,12 +315,18 @@ The pick is the best closed chain of Length cells: the sum of its
 cells' scores, less the cost of each seam.
 
 - **The next cell of the take is no seam** and costs nothing.
-- **A jump from cell a to cell b** costs by how unlike b is to the cell
-  that followed a, and a to the cell that came before b — so a jump
-  lands on what would have come next (57, 58, 59 → 71, where 71 is
-  what 60 should have been). To that is added the seam's own cost
-  (§3.6) and a fixed toll, so a pick is spliced only when the splice
-  gains more than the toll.
+- **A jump from cell a to cell b** costs by where it goes in the
+  playing, never by what it skips. Over the whole take Pocket knows
+  which places follow which. A jump between two places that do follow
+  one another somewhere in the take costs nothing here: 57, 58, 59 →
+  71 is the groove going on as it does everywhere else, whatever cell
+  60 holds — a flub, a one-off fill, silence. That is what a splice is
+  for. A jump the playing never makes — the first half of a two-bar
+  figure straight into the first half again — costs by how unlike the
+  landing is to the nearest place that does follow, and the cell left
+  to the nearest that does come before. To that is added the seam's
+  own cost (§3.6) and a fixed toll, so a pick is spliced only when the
+  splice gains more than the toll.
 - **The wrap** from the last cell to the first is a jump like any
   other. In an unbroken run it is the only seam.
 - **Company.** When the loops the take was played against come round
@@ -311,9 +344,13 @@ cells' scores, less the cost of each seam.
   (Q-P1): the Length on the chip. When the pattern does not divide the
   Length, the pick is still made and the verdict says so.
 
-The chain is found exactly — 168 cells by 16 steps is small work — and
-the same take always gives the same candidates, in the same order.
-There is no chance in it.
+The chain is found exactly, and the same take always gives the same
+candidates, in the same order. There is no chance in it. The search
+first works out, once, the least any chain can still cost from each
+cell on; a first cell that cannot beat the best loop found so far is
+then settled without being searched. 168 cells by 16 steps takes
+milliseconds, 720 by 35 under a second; a take of over 2048 Qs is
+refused.
 
 The loop's ↺ (its top, loop_selection.md §9) is put on the first cell
 of the pick's longest run.
@@ -355,12 +392,19 @@ law).
 
 - Clean: `Pocket: 57–59 + 71 of 168 · 4Q · ±6 ms · seams clean` — the
   cells, the length, the **spread** (how far the pick's hits lie from
-  the groove's usual places, typically), the seams.
+  the groove's usual places, typically — a usual place the pick leaves
+  unplayed counts as a hit at the reach's edge, so bars that drop hits
+  do not read as tight), the seams.
 - Not clean (Q-P4): the pick is still made, and the weakest thing is
   named — `Pocket: 100–103 of 168 · 4Q · ±19 ms · seam 103→100: 14 ms
-  lean step`.
+  lean step`; `… · seam 59→71: a sliced hit`.
+- No groove (§3.3): the pick is still made, and no spread is claimed —
+  there are no usual places to lie near — `Pocket: 21–24 of 40 · 4Q ·
+  no groove found · seams clean`. Such a pick is never called clean.
 - Left alone, with the reason: `Pocket: the take is 5Q, too short for
-  4Q — left as played`; `Pocket: no hits found — left as played`.
+  4Q — left as played`; `Pocket: no hits found — left as played`;
+  `Pocket: the take is 2100Q, more than the 2048 Pocket reads — left as
+  played`.
 
 The report also holds each groove's lean against the Q line ("the
 groove sits 12 ms behind the line"). Pocket never acts on it: nothing
@@ -369,20 +413,24 @@ re-times unless you do (loop_selection.md §9), and the ↺ is yours.
 ### 3.8 Starting values
 
 To be tuned by ear. None is law. The values are those of **measurement
-v1** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
+v2** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
 they live; a change to any raises `kMeasurementVersion`, and a
 scoreboard row (§9.1) names the version it was measured with.
 
 | what | starting value |
 |---|---|
-| bands | below 150 Hz · 150 Hz–2.5 kHz · above 5 kHz |
+| bands | 30–150 Hz · 150 Hz–2.5 kHz · above 5 kHz |
 | onset strength read every | 1 ms |
-| a hit | a rise of 0.5 or more in the level compressed about a knee 30 dB under the band's loud level; two hits of a band at least 30 ms apart |
+| a hit | a rise of 0.5 or more **over the band's held level**, in the level compressed about a knee 30 dB under the band's loud level; two hits of a band at least 30 ms apart, peak from peak and start from start |
+| the held level falls | 40 dB a second in the low band, 100 in the mid, 150 in the high |
 | fingerprint blur (so a few ms do not break a likeness) | ±20 ms — half the lean's reach |
 | how alike cells ever are, in one take | the 90th percentile of its likenesses |
 | alike, for one groove | 0.75 or more **of how alike cells ever are in that take** |
 | two places that are one | usual cells 0.85 alike |
-| pattern lengths tried | 1, 2, 3, 4, 6, 8, 12, 16 cells; the smallest within 0.02 of the best |
+| one place that is two | its two halves' usual cells less alike than 0.85 of what two halves taken blindly are |
+| two places of one groove | a quarter or more of the rarer one's successions run between them |
+| pattern lengths tried | 1, 2, 3, 4, 6, 8, 12, 16 cells; the smallest within 0.02 of the best; a length needs as many played pairs as it is long |
+| a groove at all | cells a pattern apart 1.4 times as alike as the same cells slid against each other (the middle of 16 slides) |
 | lean searched | ±40 ms |
 | a usual place | where half or more of a place's cells have a hit; two of a band at least 20 ms apart |
 | a cell's cost, in ms | its lean off the groove's middle + its scatter + 1 per dB of level off the usual + 40 per unit of unlikeness |
@@ -390,13 +438,15 @@ scoreboard row (§9.1) names the version it was measured with.
 | a sliced hit | one that starts within 10 ms before a cut or inside the fade after it; a strong one costs 30 |
 | a ringing step that costs | 6 dB in any band, over the last 80 ms; 2 per dB over |
 | a lean step that costs | 12 ms; 2 per ms over |
-| a jump | 40 per unit of unlikeness to what would have come next, and a toll of 6 per splice |
-| a clean verdict | spread within 10 ms and no seam over either step |
+| a jump | 40 per unit of how far it falls short of a succession the take usually plays (a quarter or more of a place's), and a toll of 6 per splice; 20 more when it is not a whole number of the company's cycles |
+| a clean verdict | a groove found, spread within 10 ms, no seam over either step and none slicing a hit |
+| the most cells read | 2048 |
 | the loop to aim for | 15 to 20 s (Q-P11) |
 | the bar, without Q | 0.8 s to 6 s |
 | a steady stretch, without Q | each bar within 1.5 % of the stretch's mean |
 | drift followed from bar to bar | 4 % |
 | time to measure | under 250 ms for six minutes of eight mics, off the audio thread |
+| time to choose | under a second at 700 cells |
 
 **What the real takes changed (P0, 2026-11-26).** Three of the first
 starting values did not survive the corpus:
@@ -421,6 +471,45 @@ starting values did not survive the corpus:
 The weights of a cell's cost and of a jump were put in at this pass and
 are the least tested numbers here: they decide when a splice pays, and
 only listening can set them.
+
+**What the review changed (v2, 2026-12-03).** An adversarial review of
+v1 — each point reproduced on a made take before it was accepted —
+found the measurement wrong in ways no tuning would mend:
+
+- **A hit was any rise.** A drum's decay swells and beats, and v1 read
+  each re-rise as a hit: about three for every stroke on the made
+  takes, 46 for one crash. The fingerprint, the usual places and the
+  scatter were mostly ringing. A hit now has to carry the level over
+  the band's held level (§3.2). The made takes read 112 hits for 96
+  strokes — the sixteen more are the kick's click in the mid band —
+  and none off a stroke; the real kits 5 to 12 hits a second, where v1
+  read 12 to 18.
+- **A jump was charged for what it skipped.** v1 costed a splice by how
+  unlike its landing was to the cell that would have come next, so
+  dropping a fill, a flub or a bar of silence was dearest exactly when
+  it was wanted — against Q-P3. A jump is costed by where it goes in
+  the playing (§3.5), and costs nothing between places that follow one
+  another.
+- **The hats outvoted the kit.** Eight hats to the cell against two
+  kicks made every cell alike, and a figure two cells long read as one
+  place. Each band counts the same (§3.3), and a place whose cells part
+  in two is two.
+- **No take was ever loose.** Likeness is judged against the take's own
+  best, so strokes thrown at random formed a groove. A take has to beat
+  itself slid against itself (§3.3); one of the eleven kits does not,
+  and its verdict says no groove was found.
+- **The lean was not searched.** v1 laid hits on usual places at no
+  shift: a cell played 31 ms late among hats 60 ms apart read as 29 ms
+  early. The shift is found first (§3.4).
+- **Smaller ones.** A usual place is counted by cells, not hits; the
+  pattern is judged over played cells only; a short stretch of other
+  playing is its own groove; a usual place left empty counts in the
+  spread; the choice reads the tuning its take was measured with; the
+  search is bounded — 10 to 17 s at 600 to 720 cells became under a
+  second — and a take over 2048 cells is refused.
+
+The held level's fall and the 1.4 are new at this pass: set on the made
+takes and the eleven kits, heard by nobody.
 
 ---
 
@@ -667,11 +756,18 @@ node scripts/pocket_survey.mjs mastering/corpus/sessions --json mastering/corpus
 
 Each run leaves `scoreboard_v<version>_<stamp>.json` (per kit: the
 candidates, the owner's region scored and where it stands, the times),
-a summary, and in `wavs_v<version>/` three WAVs per kit, each looped
-twice — the owner's region as stored and Pocket's best of that length
-as `…_own_length_A` and `…_B`, and Pocket's best at 15–20 s as
+a summary, and in `wavs_v<version>_<stamp>/` three WAVs per kit, each
+looped twice — the owner's region as stored and Pocket's best of that
+length as `…_own_length_A` and `…_B`, and Pocket's best at 15–20 s as
 `…_long_<n>Q`. Which of A and B is whose is in
-`blind_key_v<version>.txt`, beside that folder and not in it. The rig
+`blind_key_v<version>_<stamp>.txt`, beside that folder and not in it,
+and is thrown afresh for every run: a key read once gives nothing away
+about the next. Every file carries the version and the stamp, so no run
+writes over another. The WAVs and the measurement hear the mics summed
+as the project sets them — each at its gain, polarity and alignment,
+muted ones left out; the mics' own effects are not run (§3.1). A kit
+whose take holds no loop of the owner's length is left out of the
+counts of where his region stands. The rig
 is built with `cmake --build build --target CelestrianPocketRig`; its
 times are fair only from a Release build. All of it is under
 `mastering/corpus/`, which git
@@ -694,6 +790,33 @@ scoreboard is for and proves nothing yet: the weights of §3.8 have not
 been heard, his regions were drawn for reasons a measurement cannot
 see, and five of them cannot be made of whole cells at all. The WAVs
 are there to settle it.
+
+**v1 was wrong** (§3.8, what the review changed): its row above stands
+as a record, not as a reading of the kits. The same eleven under the
+mended measurement, run `20261203-011934`:
+
+| | v2 · 2026-12-03 |
+|---|---|
+| kits measured | 11 of 11, each mic at its own gain, polarity and alignment (all eleven are at unity, unmuted and unaligned, so v1 heard the same sum). 5 to 12 hits a second. The groove played most holds 9 to 72 cells; 8 to 41 cells a take are odd — 4 cells in 10 in the middle, and up to 7 in 10 |
+| a groove at all | 10 of 11: cells a pattern apart are 1.6 to 4.5 times as alike as chance gives. **20260922-04 reads 1.03 — no groove found**; it still gets its least bad loop, and its verdict says so |
+| the 15–20 s pick | 2Q to 12Q, 15.2 s to 20.3 s; 6 unbroken runs, 5 spliced (two, two, two, three and five pieces); spread ±8 to ±14 ms, ±10 in the middle; 6 of the ten with a groove have every seam clean, **1 is clean by §3.7's whole rule** (the others' spread is over 10 ms); the rest name a ringing step (3) or a lean step (1) |
+| against v1's pick | the same loop for 2 kits (20260915-01, 20261001-01 muted), another for 9 |
+| the owner's region, as whole cells | Pocket's own best loop of that length for none; among the first three for 2; it holds a cell Pocket never chooses for 4; it costs 1.1 to 6.4 times Pocket's best per Q, 2.4 in the middle |
+| …among the unbroken runs Pocket may choose | in the cheapest quarter for 4 kits, and no more in the cheapest half. v1 counted every run of the take, the silent and the odd among them, which flattered his |
+| …among the loops Pocket could set (one per first cell) | in the cheapest quarter for 4 kits, and no more in the cheapest half |
+| regions that start off the Q line | 5 of 11, as before |
+| time to measure | 49 to 81 ms of processor time per six minutes of take; with the rig's own summing scaled to eight mics, 64 to 157 ms — within 250 ms for 11 of 11, in one run. Choosing: under 1 ms at these lengths (26 to 116 cells); 0.2 to 0.8 s on made takes of 600 to 720 cells |
+| judged by ear | **no** |
+
+v2 agrees with the owner no more than v1 did — his region costs 2.4
+times Pocket's best in the middle, where v1 said 1.5 — and that is no
+mark against either: some of v1's agreement came from what it counted.
+What the row does say is where to listen first. Close to half of a real
+take's cells read as odd, so the longer picks are heavily spliced —
+20261024-01's twelve cells come from five places in the take — and
+whether `alike` (0.75) is too strict for a drummer still learning can
+only be heard. And one kit reads as no groove at all: either its
+playing does not repeat by Q, or the floor (1.4) is wrong for it.
 
 The survey also found 35 WAVs in the projects that no track names —
 some thirty minutes of audio, apparently takes of deleted tracks. Not
@@ -743,10 +866,21 @@ The first three are pinned for the case with Q by
 - **Under Record** (station.md §3) a pick is a region edit like any
   other. How a region edit is written into the song is S1's question.
 - **Playing it again** (Q-P5).
+- **A soft stroke inside a louder one's ring** — a ghost note straight
+  after an accent, in the same band — is softer than the held level and
+  is not read (§3.2). It neither helps nor hurts a cell.
+- **A take with no low drum** still shows low hits where its loud
+  strokes land: the low band is read from a thinned signal, and what is
+  far above it leaks in. They sit on real strokes, so they do no harm
+  to timing; the low band says nothing true about such a take.
+- **A cell that leans 20 ms or more under close hats** gives its last
+  hat to the cell that follows (a hit within 40 ms before a line counts
+  with the next cell), and reads some 9 ms more scattered than it is.
+- **2048 cells.** A longer take is refused, and says so (§3.7).
 
 ---
 
-## 12. Rulings (Q-P1–Q-P4), and what is open
+## 12. Rulings (Q-P1–Q-P4, Q-P10, Q-P11), and what is open
 
 Each question was put as a situation in bars. The four were put
 together, each with its recommendation, and accepted together.

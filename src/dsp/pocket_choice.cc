@@ -15,6 +15,9 @@ namespace celestrian::dsp::pocket {
 namespace {
 
 constexpr double kNever = std::numeric_limits<double>::infinity();
+/** Two costs within this of each other are the same cost to the search:
+ * sums of the same numbers in another order. */
+constexpr double kSameCost = 1.0e-9;
 
 float jumpCost(const Measurement& measurement, int from, int to) {
   return measurement.jump_cost[(size_t)from * (size_t)measurement.cell_count +
@@ -29,71 +32,101 @@ bool mayChoose(const Measurement& measurement, int cell) {
          measurement.cells[(size_t)cell].groove >= 0;
 }
 
-/** The exact search for the cheapest closed chain of `length` allowed
- * cells with a given first cell: over (cells used, pieces, the cell the
- * chain stands on), stepping to the next cell for nothing or jumping
- * ahead for the jump's cost and the toll; the wrap closes it. */
+/** THE EXACT SEARCH for the cheapest closed chain of `length` cells of
+ * `allowed`: a chain steps to the next cell for nothing or jumps ahead
+ * for the jump's cost and the toll, in at most kMaxPieces pieces, and the
+ * wrap closes it.
+ *
+ * Two tables. WHAT IS LEFT (built once): from each cell, the least a
+ * chain still pays to take so many more cells with so many jumps left —
+ * every chain's cost but its wrap. THE CHAINS FROM ONE FIRST CELL (from):
+ * over (cells used, pieces, the cell stood on), where a state is dropped
+ * as soon as what it has paid, what is left at the least and the least
+ * wrap back to the first cell come to more than the ceiling it is held
+ * to. With the best chain found so far as the ceiling, most first cells
+ * are settled without a step; the answer is the one a search of every
+ * chain gives. */
 class ChainSearch {
  public:
-  ChainSearch(const Measurement& measurement, int length, const Tuning& tuning)
+  ChainSearch(const Measurement& measurement, int length,
+              const std::vector<char>& allowed)
       : measurement_(measurement),
         length_(length),
         count_(measurement.cell_count),
-        toll_(tuning.splice_toll) {
+        toll_(measurement.tuning.splice_toll),
+        allowed_(allowed) {
+    allowed_after_.assign((size_t)count_ + 1, 0);
+    cost_.assign((size_t)count_, kNever);
+    landing_.assign((size_t)count_, kNever);
+    for (int cell = count_ - 1; cell >= 0; --cell) {
+      allowed_after_[(size_t)cell] = allowed_after_[(size_t)cell + 1] +
+                                     (allowed_[(size_t)cell] ? 1 : 0);
+      if (!allowed_[(size_t)cell]) continue;
+      cost_[(size_t)cell] = measurement_.cells[(size_t)cell].cost;
+      landing_[(size_t)cell] = cost_[(size_t)cell] + toll_;
+    }
+    buildWhatIsLeft();
+    // The least any chain from a first cell pays to wrap back to it: its
+    // last cell is at least length − 1 cells above.
+    least_wrap_.assign((size_t)count_, kNever);
+    for (int first = 0; first < count_; ++first) {
+      for (int last = first + length_ - 1; last < count_; ++last) {
+        if (!allowed_[(size_t)last]) continue;
+        least_wrap_[(size_t)first] =
+            std::min(least_wrap_[(size_t)first],
+                     (double)jumpCost(measurement_, last, first));
+      }
+    }
     const size_t states =
         (size_t)(length_ + 1) * (size_t)(kMaxPieces + 1) * (size_t)count_;
     best_.assign(states, kNever);
     came_from_.assign(states, -1);
-    landing_.assign((size_t)count_, kNever);
-    allowed_after_.assign((size_t)count_ + 1, 0);
   }
 
-  /** The cells that may be used from now on. */
-  void allow(const std::vector<char>& allowed) {
-    allowed_ = allowed;
-    for (int cell = count_ - 1; cell >= 0; --cell) {
-      allowed_after_[(size_t)cell] = allowed_after_[(size_t)cell + 1] +
-                                     (allowed_[(size_t)cell] ? 1 : 0);
-      landing_[(size_t)cell] =
-          allowed_[(size_t)cell]
-              ? measurement_.cells[(size_t)cell].cost + toll_
-              : kNever;
-    }
+  /** Whether a chain's lowest cell can be `first`. */
+  bool reaches(int first) const { return leastFrom(first) != kNever; }
+
+  /** No chain whose lowest cell is `first` costs less than this (kNever
+   * when there is none). */
+  double leastFrom(int first) const {
+    if (!allowed_[(size_t)first]) return kNever;
+    return cost_[(size_t)first] + left(length_ - 1, kMaxPieces - 1, first) +
+           least_wrap_[(size_t)first];
   }
 
-  /** The least cost of a chain whose lowest cell is `first` (kNever when
-   * there is none); its cells into `chain` when given. */
-  double from(int first, std::vector<int>* chain) {
-    if (!allowed_[(size_t)first] ||
-        allowed_after_[(size_t)first] < length_) {
-      return kNever;
-    }
+  /** The least cost of a chain whose lowest cell is `first`, and its
+   * cells into `chain` when given — exact when it is no more than
+   * `ceiling`; when it is more, an answer over the ceiling or kNever. */
+  double from(int first, double ceiling, std::vector<int>* chain) {
+    if (leastFrom(first) == kNever) return kNever;
+    const double wrap = least_wrap_[(size_t)first];
     std::fill(best_.begin(), best_.end(), kNever);
-    best_[at(1, 1, first)] = measurement_.cells[(size_t)first].cost;
+    best_[at(1, 1, first)] = cost_[(size_t)first];
     for (int used = 1; used < length_; ++used) {
       const int most_pieces = std::min(used, kMaxPieces);
       for (int pieces = 1; pieces <= most_pieces; ++pieces) {
         for (int cell = first; cell < count_; ++cell) {
           const double cost = best_[at(used, pieces, cell)];
           if (cost == kNever) continue;
-          // Too few cells are left above to finish the chain, here and
-          // from every later cell.
-          if (allowed_after_[(size_t)cell + 1] < length_ - used) break;
+          if (cost + left(length_ - used, kMaxPieces - pieces, cell) + wrap >
+              ceiling + kSameCost) {
+            continue;
+          }
           if (cell + 1 < count_ && allowed_[(size_t)cell + 1]) {
             relax(used + 1, pieces, cell + 1,
-                  cost + measurement_.cells[(size_t)cell + 1].cost, cell);
+                  cost + cost_[(size_t)cell + 1], cell);
           }
           if (pieces == kMaxPieces) continue;
           const float* jumps = measurement_.jump_cost.data() +
                                (size_t)cell * (size_t)count_;
           double* next = best_.data() + at(used + 1, pieces + 1, 0);
-          int16_t* next_from = came_from_.data() + at(used + 1, pieces + 1, 0);
+          int32_t* next_from = came_from_.data() + at(used + 1, pieces + 1, 0);
           for (int to = cell + 2; to < count_; ++to) {
             const double landed =
                 cost + (double)jumps[to] + landing_[(size_t)to];
             if (landed < next[to]) {
               next[to] = landed;
-              next_from[to] = (int16_t)cell;
+              next_from[to] = (int32_t)cell;
             }
           }
         }
@@ -141,7 +174,50 @@ class ChainSearch {
     const size_t index = at(used, pieces, cell);
     if (cost < best_[index]) {
       best_[index] = cost;
-      came_from_[index] = (int16_t)before;
+      came_from_[index] = (int32_t)before;
+    }
+  }
+
+  size_t leftAt(int cells, int jumps, int cell) const {
+    return ((size_t)cells * (size_t)kMaxPieces + (size_t)jumps) *
+               (size_t)count_ +
+           (size_t)cell;
+  }
+  /** The least a chain standing on `cell` still pays to take `cells`
+   * more, with `jumps` jumps left. */
+  double left(int cells, int jumps, int cell) const {
+    return left_[leftAt(cells, jumps, cell)];
+  }
+
+  void buildWhatIsLeft() {
+    left_.assign((size_t)length_ * (size_t)kMaxPieces * (size_t)count_, 0.0);
+    std::vector<double> after_landing((size_t)count_);
+    for (int cells = 1; cells < length_; ++cells) {
+      for (int jumps = 0; jumps < kMaxPieces; ++jumps) {
+        if (jumps > 0) {
+          for (int to = 0; to < count_; ++to) {
+            after_landing[(size_t)to] =
+                landing_[(size_t)to] + left(cells - 1, jumps - 1, to);
+          }
+        }
+        for (int cell = 0; cell < count_; ++cell) {
+          double least = kNever;
+          if (allowed_after_[(size_t)cell + 1] >= cells) {
+            if (cell + 1 < count_ && allowed_[(size_t)cell + 1]) {
+              least = cost_[(size_t)cell + 1] + left(cells - 1, jumps, cell + 1);
+            }
+            if (jumps > 0) {
+              const float* row = measurement_.jump_cost.data() +
+                                 (size_t)cell * (size_t)count_;
+              for (int to = cell + 2; to < count_; ++to) {
+                least = std::min(least,
+                                 (double)row[to] + after_landing[(size_t)to]);
+              }
+            }
+          }
+          left_[leftAt(cells, jumps, cell)] = least;
+        }
+      }
     }
   }
 
@@ -149,32 +225,54 @@ class ChainSearch {
   const int length_;
   const int count_;
   const double toll_;
-  std::vector<char> allowed_;
+  const std::vector<char> allowed_;
   std::vector<int> allowed_after_;
+  /** A cell's cost, and its cost landed on by a jump (kNever for a cell
+   * not allowed). */
+  std::vector<double> cost_;
   std::vector<double> landing_;
+  std::vector<double> left_;
+  std::vector<double> least_wrap_;
   std::vector<double> best_;
-  std::vector<int16_t> came_from_;
+  std::vector<int32_t> came_from_;
 };
 
-/** The cheapest chain over `allowed`, or none. Ties go to the earlier
- * first cell. */
+/** The first cells a chain can start on, the most promising first (of
+ * two as promising, the earlier). */
+std::vector<int> firstsInOrder(const ChainSearch& search, int count) {
+  std::vector<int> firsts;
+  for (int first = 0; first < count; ++first) {
+    if (search.reaches(first)) firsts.push_back(first);
+  }
+  std::stable_sort(firsts.begin(), firsts.end(), [&search](int a, int b) {
+    return search.leastFrom(a) < search.leastFrom(b);
+  });
+  return firsts;
+}
+
+/** The cheapest chain over `allowed`, or none, and its cost into `cost`
+ * when given. Ties go to the earlier first cell. */
 std::vector<int> bestChain(const Measurement& measurement, int length,
                            const std::vector<char>& allowed,
-                           const Tuning& tuning) {
-  ChainSearch search(measurement, length, tuning);
-  search.allow(allowed);
+                           double* cost = nullptr) {
+  ChainSearch search(measurement, length, allowed);
   double least = kNever;
   int best_first = -1;
-  for (int first = 0; first < measurement.cell_count; ++first) {
-    const double cost = search.from(first, nullptr);
-    if (cost < least) {
-      least = cost;
+  std::vector<int> best;
+  std::vector<int> chain;
+  for (const int first : firstsInOrder(search, measurement.cell_count)) {
+    if (search.leastFrom(first) > least + kSameCost) break;
+    const double found = search.from(first, least, &chain);
+    if (found == kNever) continue;
+    if (found < least - kSameCost ||
+        (found <= least + kSameCost && first < best_first)) {
+      least = found;
       best_first = first;
+      best = chain;
     }
   }
-  std::vector<int> chain;
-  if (best_first >= 0) search.from(best_first, &chain);
-  return chain;
+  if (cost != nullptr) *cost = least;
+  return best;
 }
 
 /** "57–59 + 71". */
@@ -209,6 +307,17 @@ SeamFaults faultsOf(const Seam& seam, const Tuning& tuning) {
   faults.lean = tuning.lean_step_weight *
                 std::max(0.0, seam.lean_step_ms - tuning.lean_step_ms);
   return faults;
+}
+
+/** The cells Pocket may choose of one groove. */
+std::vector<char> allowedOf(const Measurement& measurement, int groove) {
+  std::vector<char> allowed((size_t)measurement.cell_count, 0);
+  for (int cell = 0; cell < measurement.cell_count; ++cell) {
+    allowed[(size_t)cell] =
+        mayChoose(measurement, cell) &&
+        measurement.cells[(size_t)cell].groove == groove;
+  }
+  return allowed;
 }
 
 }  // namespace
@@ -247,10 +356,17 @@ int lengthFor(int64_t quantum, double sample_rate, int pattern,
 }
 
 Candidate scoreCells(const Measurement& measurement,
-                     const std::vector<int>& cells, const Tuning& tuning) {
+                     const std::vector<int>& cells) {
+  const Tuning& tuning = measurement.tuning;
   Candidate candidate;
-  candidate.cells = cells;
   if (cells.empty() || measurement.cell_count == 0) return candidate;
+  for (size_t index = 0; index < cells.size(); ++index) {
+    if (cells[index] < 0 || cells[index] >= measurement.cell_count ||
+        (index > 0 && cells[index] <= cells[index - 1])) {
+      return candidate;
+    }
+  }
+  candidate.cells = cells;
   // The runs of consecutive cells, as [first index, last index].
   std::vector<std::pair<size_t, size_t>> runs;
   for (size_t index = 0; index < cells.size();) {
@@ -264,7 +380,7 @@ Candidate scoreCells(const Measurement& measurement,
   size_t longest = 0;
   for (size_t run = 0; run < runs.size(); ++run) {
     Seam seam = judgeSeam(measurement, cells[runs[run].second],
-                          cells[runs[(run + 1) % runs.size()].first], tuning);
+                          cells[runs[(run + 1) % runs.size()].first]);
     seam.wrap = run + 1 == runs.size();
     // The table's cost is the one the search adds.
     seam.cost = (double)jumpCost(measurement, seam.from_cell, seam.to_cell) +
@@ -291,21 +407,21 @@ Candidate scoreCells(const Measurement& measurement,
   candidate.top_cell = cells[runs[longest].first];
   candidate.top = (int64_t)candidate.top_cell * measurement.quantum;
   candidate.groove = measurement.cells[(size_t)cells.front()].groove;
-  double matched = 0.0;
-  double deviation = 0.0;
+  double weight = 0.0;
+  double distance = 0.0;
   for (const int cell : cells) {
     const Cell& one = measurement.cells[(size_t)cell];
     candidate.cell_cost += one.cost;
-    matched += one.matched_weight;
-    deviation += one.deviation_sum_ms;
+    weight += one.spread_weight;
+    distance += one.spread_sum_ms;
     if (!mayChoose(measurement, cell)) candidate.holds_unchosen_cell = true;
   }
   candidate.cost = candidate.cell_cost + candidate.seam_cost;
-  candidate.spread_ms = matched > 0.0 ? deviation / matched : 0.0;
+  candidate.spread_ms = weight > 0.0 ? distance / weight : 0.0;
   candidate.whole_patterns =
       measurement.pattern >= 1 && (int)cells.size() % measurement.pattern == 0;
-  candidate.clean =
-      matched > 0.0 && candidate.spread_ms <= tuning.clean_spread_ms;
+  candidate.clean = !measurement.loose && weight > 0.0 &&
+                    candidate.spread_ms <= tuning.clean_spread_ms;
   for (const Seam& seam : candidate.seams) {
     if (faultsOf(seam, tuning).worst() > 0.0) candidate.clean = false;
   }
@@ -313,19 +429,16 @@ Candidate scoreCells(const Measurement& measurement,
 }
 
 std::vector<Candidate> choose(const Measurement& measurement, int length,
-                              int count, const Tuning& tuning) {
+                              int count) {
   std::vector<Candidate> candidates;
   if (measurement.refusal != Refusal::NONE || length < 1 || count < 1 ||
       measurement.cell_count < length + 2) {
     return candidates;
   }
   const size_t grooves = measurement.grooves.size();
-  std::vector<std::vector<char>> allowed(
-      grooves, std::vector<char>((size_t)measurement.cell_count, 0));
-  for (int cell = 0; cell < measurement.cell_count; ++cell) {
-    if (mayChoose(measurement, cell)) {
-      allowed[(size_t)measurement.cells[(size_t)cell].groove][(size_t)cell] = 1;
-    }
+  std::vector<std::vector<char>> allowed;
+  for (size_t groove = 0; groove < grooves; ++groove) {
+    allowed.push_back(allowedOf(measurement, (int)groove));
   }
   // Round by round: each groove's best loop of the cells its earlier
   // candidates left.
@@ -336,13 +449,13 @@ std::vector<Candidate> choose(const Measurement& measurement, int length,
          groove < grooves && (int)candidates.size() < count; ++groove) {
       if (spent[groove]) continue;
       const std::vector<int> chain =
-          bestChain(measurement, length, allowed[groove], tuning);
+          bestChain(measurement, length, allowed[groove]);
       if (chain.empty()) {
         spent[groove] = 1;
         continue;
       }
       for (const int cell : chain) allowed[groove][(size_t)cell] = 0;
-      candidates.push_back(scoreCells(measurement, chain, tuning));
+      candidates.push_back(scoreCells(measurement, chain));
       any = true;
     }
     if (!any) break;
@@ -350,8 +463,7 @@ std::vector<Candidate> choose(const Measurement& measurement, int length,
   return candidates;
 }
 
-Standing standingOf(const Measurement& measurement, int length, double cost,
-                    const Tuning& tuning) {
+Standing standingOf(const Measurement& measurement, int length, double cost) {
   Standing standing;
   standing.best_cost = kNever;
   standing.best_run_cost = kNever;
@@ -361,44 +473,55 @@ Standing standingOf(const Measurement& measurement, int length, double cost,
   }
   // A cost within this of another stands level with it.
   constexpr double kLevel = 1.0e-6;
-  standing.rank = 1;
-  standing.run_rank = 1;
-  const size_t grooves = measurement.grooves.size();
-  for (size_t groove = 0; groove < grooves; ++groove) {
-    std::vector<char> allowed((size_t)measurement.cell_count, 0);
-    for (int cell = 0; cell < measurement.cell_count; ++cell) {
-      allowed[(size_t)cell] =
-          mayChoose(measurement, cell) &&
-          measurement.cells[(size_t)cell].groove == (int)groove;
-    }
-    ChainSearch search(measurement, length, tuning);
-    search.allow(allowed);
+  int cheaper_loops = 0;
+  for (size_t groove = 0; groove < measurement.grooves.size(); ++groove) {
+    const std::vector<char> allowed = allowedOf(measurement, (int)groove);
+    double least = kNever;
+    bestChain(measurement, length, allowed, &least);
+    standing.best_cost = std::min(standing.best_cost, least);
+    ChainSearch search(measurement, length, allowed);
     for (int first = 0; first < measurement.cell_count; ++first) {
-      const double best = search.from(first, nullptr);
-      if (best == kNever) continue;
+      if (!search.reaches(first)) continue;
       ++standing.loop_count;
-      standing.best_cost = std::min(standing.best_cost, best);
-      if (best < cost - kLevel) ++standing.rank;
+      // Only a first cell that could cost less is searched, and only for
+      // a loop that does.
+      if (search.leastFrom(first) >= cost - kLevel) continue;
+      if (search.from(first, cost, nullptr) < cost - kLevel) ++cheaper_loops;
     }
   }
+  standing.rank = standing.loop_count > 0 ? 1 + cheaper_loops : 0;
+  int cheaper_runs = 0;
   std::vector<int> run((size_t)length);
   for (int first = 0; first + length <= measurement.cell_count; ++first) {
     std::iota(run.begin(), run.end(), first);
-    const double run_cost = scoreCells(measurement, run, tuning).cost;
+    bool may = true;
+    for (const int cell : run) {
+      may = may && mayChoose(measurement, cell) &&
+            measurement.cells[(size_t)cell].groove ==
+                measurement.cells[(size_t)first].groove;
+    }
+    if (!may) continue;
+    const double run_cost = scoreCells(measurement, run).cost;
     ++standing.run_count;
     standing.best_run_cost = std::min(standing.best_run_cost, run_cost);
-    if (run_cost < cost - kLevel) ++standing.run_rank;
+    if (run_cost < cost - kLevel) ++cheaper_runs;
   }
+  standing.run_rank = standing.run_count > 0 ? 1 + cheaper_runs : 0;
   return standing;
 }
 
 std::string verdictOf(const Measurement& measurement,
-                      const Candidate& candidate, const Tuning& tuning) {
+                      const Candidate& candidate) {
+  const Tuning& tuning = measurement.tuning;
   std::string text = "Pocket: " + describeCells(candidate.cells) + " of " +
                      std::to_string(measurement.cell_count) + " · " +
-                     std::to_string(candidate.cells.size()) + "Q · ±" +
-                     std::to_string((int)std::lround(candidate.spread_ms)) +
-                     " ms · ";
+                     std::to_string(candidate.cells.size()) + "Q · ";
+  // With no groove there are no usual places to lie near or far from.
+  text += measurement.loose
+              ? std::string("no groove found")
+              : "±" + std::to_string((int)std::lround(candidate.spread_ms)) +
+                    " ms";
+  text += " · ";
   const Seam* weakest = nullptr;
   double worst = 0.0;
   for (const Seam& seam : candidate.seams) {
@@ -438,6 +561,10 @@ std::string refusalVerdict(const Measurement& measurement, int length) {
       return "Pocket: the take is not a whole number of Q — left as played";
     case Refusal::NO_HITS:
       return "Pocket: no hits found — left as played";
+    case Refusal::TOO_MANY_CELLS:
+      return "Pocket: the take is " + std::to_string(measurement.cell_count) +
+             "Q, more than the " + std::to_string(kMaxCells) +
+             " Pocket reads — left as played";
     case Refusal::NONE:
       break;
   }
