@@ -1094,7 +1094,9 @@ double leanShiftOf(const Cells& cells, int cell,
 
 /** Lays one cell's hits on a place's usual places, the cell's lean taken
  * out first (leanShiftOf): nearest pairs first, each hit and each usual
- * place once, none farther than the lean's reach. */
+ * place once, none farther than the lean's reach from where its place
+ * stands with the lean on it — a hit 15 ms behind a cell that leans 30
+ * is 15 out, not 45. */
 std::vector<Laid> layHits(const Cells& cells, int cell,
                           const std::vector<UsualPlace>& usual,
                           const Tuning& tuning) {
@@ -1113,11 +1115,13 @@ std::vector<Laid> layHits(const Cells& cells, int cell,
     for (int index = 0; index < (int)usual.size(); ++index) {
       if (usual[(size_t)index].band != band) continue;
       const double at = usual[(size_t)index].offset_ms;
+      const double leaned = at + shift;
       auto first = std::lower_bound(offsets.begin(), offsets.end(),
-                                    at - tuning.lean_search_ms);
+                                    leaned - tuning.lean_search_ms);
       for (auto hit = first;
-           hit != offsets.end() && *hit <= at + tuning.lean_search_ms; ++hit) {
-        pairs.push_back({std::abs(*hit - at - shift), index,
+           hit != offsets.end() && *hit <= leaned + tuning.lean_search_ms;
+           ++hit) {
+        pairs.push_back({std::abs(*hit - leaned), index,
                          (int)(hit - offsets.begin()), *hit - at});
       }
     }
@@ -1580,24 +1584,55 @@ void readJumps(Measurement& measurement) {
   }
 }
 
-/** The starting values with those a measurement cannot be made with
- * brought into range. */
+/** `value` when it is a number no less than `least`, else `least`. */
+double atLeast(double value, double least) {
+  return value >= least ? value : least;
+}
+
+/** The starting values with those a measurement cannot be made with, or
+ * that would turn a cost into a reward, brought into range. */
 Tuning inRange(Tuning tuning) {
   constexpr double kLeast = 1.0;
-  for (double& window : tuning.level_window_ms) window = std::max(window, kLeast);
-  for (double& release : tuning.hit_hold_release_db_per_second) {
-    release = std::max(release, 0.0);
+  // Lengths and rates a table or a filter is built from.
+  for (double* length :
+       {&tuning.low_band_bottom_hz, &tuning.low_band_top_hz,
+        &tuning.mid_band_bottom_hz, &tuning.mid_band_top_hz,
+        &tuning.high_band_bottom_hz, &tuning.level_window_ms[kLowBand],
+        &tuning.level_window_ms[kMidBand], &tuning.level_window_ms[kHighBand],
+        &tuning.hit_spacing_ms, &tuning.blur_ms, &tuning.fingerprint_step_ms,
+        &tuning.lean_search_ms, &tuning.usual_place_spacing_ms,
+        &tuning.ringing_window_ms}) {
+    *length = atLeast(*length, kLeast);
   }
-  tuning.hit_spacing_ms = std::max(tuning.hit_spacing_ms, kLeast);
-  tuning.blur_ms = std::max(tuning.blur_ms, kLeast);
-  tuning.fingerprint_step_ms = std::max(tuning.fingerprint_step_ms, kLeast);
-  tuning.lean_search_ms = std::max(tuning.lean_search_ms, kLeast);
-  tuning.usual_place_spacing_ms =
-      std::max(tuning.usual_place_spacing_ms, kLeast);
-  tuning.ringing_window_ms = std::max(tuning.ringing_window_ms, kLeast);
+  // A toll or a weight under nothing would pay a pick for what it should
+  // cost; a threshold under nothing is met by everything.
+  for (double* amount :
+       {&tuning.hit_hold_release_db_per_second[kLowBand],
+        &tuning.hit_hold_release_db_per_second[kMidBand],
+        &tuning.hit_hold_release_db_per_second[kHighBand],
+        &tuning.hit_minimum_rise, &tuning.pattern_tolerance,
+        &tuning.groove_over_chance, &tuning.seam_lean_span_ms,
+        &tuning.unmeasured_scatter_ms, &tuning.lean_weight,
+        &tuning.scatter_weight, &tuning.level_weight,
+        &tuning.unlikeness_weight, &tuning.fade_ms, &tuning.attack_ms,
+        &tuning.ringing_step_db, &tuning.lean_step_ms, &tuning.sliced_hit_cost,
+        &tuning.ringing_weight, &tuning.lean_step_weight, &tuning.quiet_weight,
+        &tuning.jump_unlikeness_weight, &tuning.splice_toll,
+        &tuning.company_toll, &tuning.clean_spread_ms,
+        &tuning.loop_shortest_seconds, &tuning.loop_longest_seconds}) {
+    *amount = atLeast(*amount, 0.0);
+  }
+  // Shares and percentiles.
+  for (double* share :
+       {&tuning.loud_percentile, &tuning.attack_start_share,
+        &tuning.strong_hit_percentile, &tuning.best_likeness_percentile,
+        &tuning.alike, &tuning.same_place_likeness, &tuning.succession_share,
+        &tuning.usual_place_share}) {
+    *share = std::min(atLeast(*share, 0.0), 1.0);
+  }
   tuning.minimum_place_cells = std::max(tuning.minimum_place_cells, 1);
   // The leads are a table per millisecond.
-  tuning.lead_longest_ms = std::clamp(tuning.lead_longest_ms, 0.0, 250.0);
+  tuning.lead_longest_ms = std::min(atLeast(tuning.lead_longest_ms, 0.0), 250.0);
   return tuning;
 }
 
@@ -1756,6 +1791,7 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
   measurement.cell_count = (int)(take.sample_count / take.quantum);
   const Cells cells = readCells(take, reading, band_hits, tuning);
   const int count = measurement.cell_count;
+  StageClock pairs_clock;
   measurement.likeness.assign((size_t)count * (size_t)count, 0.0f);
   for (int a = 0; a < count; ++a) {
     for (int b = a; b < count; ++b) {
@@ -1768,6 +1804,7 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
       measurement.likeness[(size_t)b * (size_t)count + (size_t)a] = likeness;
     }
   }
+  stage.pairs_ms = pairs_clock.lap();
   findPattern(measurement, cells, tuning);
   {
     std::vector<float> between;
@@ -1802,7 +1839,9 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
                tuning);
   stage.tightness_ms = clock.lap();
   readLines(measurement, reading, tuning);
+  pairs_clock.lap();
   readJumps(measurement);
+  stage.pairs_ms += pairs_clock.lap();
   stage.seams_ms = clock.lap();
   return measurement;
 }

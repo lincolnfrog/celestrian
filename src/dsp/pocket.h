@@ -57,7 +57,7 @@
 namespace celestrian::dsp::pocket {
 
 /** Raised with every change to Tuning's defaults or to the method. */
-inline constexpr int kMeasurementVersion = 3;
+inline constexpr int kMeasurementVersion = 4;
 
 inline constexpr int kBandCount = 3;  // low, mid, high
 inline constexpr int kLowBand = 0;
@@ -166,8 +166,10 @@ struct Tuning {
   double succession_share = 0.25;
 
   // --- Tight (§3.4).
-  /** Hits within this of the Q line before it count with the cell that
-   * follows; a hit is laid on a usual place within this of it. */
+  /** The lean's reach. Hits within this of the Q line before it count
+   * with the cell that follows; a cell's lean is looked for within this;
+   * and a hit is laid on a usual place within this of where the place
+   * stands with the cell's lean on it. */
   double lean_search_ms = 40.0;
   /** A usual place is one where at least this share of a place's cells
    * have a hit. */
@@ -400,9 +402,11 @@ struct Candidate {
 /** What a take holds. */
 struct Measurement {
   int version = kMeasurementVersion;
-  /** The starting values the take was measured with (out-of-range ones
-   * brought into range). The choice reads these and no others, so a
-   * measurement is never scored by values it was not measured with. */
+  /** The starting values the take was measured with, out-of-range ones
+   * brought into range: a length at least a millisecond, a weight or a
+   * toll no less than nothing, a share between 0 and 1. The choice reads
+   * these and no others, so a measurement is never scored by values it
+   * was not measured with. */
   Tuning tuning;
   Refusal refusal = Refusal::NONE;
   double sample_rate = 0.0;
@@ -477,6 +481,10 @@ struct StageTimes {
   double places_ms = 0.0;     // places and grooves
   double tightness_ms = 0.0;  // usual places, lean, scatter
   double seams_ms = 0.0;      // every cut and every jump
+  /** Of the stages above, what holds every cell against every other —
+   * the table of likenesses and the table of jumps. It grows with the
+   * square of the take's length, the rest with the length. */
+  double pairs_ms = 0.0;
 
   double total() const {
     return bands_ms + hits_ms + cells_ms + places_ms + tightness_ms + seams_ms;

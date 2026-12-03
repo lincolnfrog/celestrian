@@ -32,9 +32,10 @@
  *      and finds where it stands among Pocket's loops of that length;
  *   5. writes the owner's region as stored, Pocket's best at that length
  *      and Pocket's best at 15–20 s as WAVs, each looped twice so the
- *      wrap is heard, every seam crossfaded as the engine's seam fade
- *      does (kernel.md §2). The first two are named A and B by a coin
- *      tossed afresh for every run, and the key is kept apart from them.
+ *      wrap is heard, every seam smoothed as the engine's seam fade
+ *      smooths it (kernel.md §2) and the file itself faded in and out.
+ *      The first two are named A and B by a coin tossed afresh for every
+ *      run, and the key is kept apart from them.
  *
  * It writes, under --out, every file named by the measurement's version
  * and the run's stamp: scoreboard_v<version>_<stamp>.json, summary_…txt
@@ -44,6 +45,9 @@
  *
  * Times are processor time (the budget of pocket.md §3.8 is judged on a
  * Release build): a busy machine does not count against the measurement.
+ * A take's time is brought to the budget's six minutes at the same Q:
+ * what holds every cell against every other by the square of the
+ * lengths' ratio, the rest by the ratio.
  *
  * The projects are read, never written: only the survey's JSON and the
  * member WAVs it names are opened, for reading.
@@ -367,46 +371,101 @@ bool coinOf(const juce::String& text) {
 }
 
 /** `pieces` played in order from `first` and round, `kLoopPasses` times,
- * as the engine's seam fade plays a seam: the outgoing piece runs on
- * past its cut, crossfading into the incoming over the fade. */
+ * every seam smoothed as the engine's seam fade smooths it (kernel.md
+ * §2, ClipNode::applySeamFades), by the first of three ways its material
+ * allows: where the take runs on past the outgoing piece, that tail is
+ * crossed into the incoming AFTER the seam; else, where the take holds
+ * material before the incoming piece, the outgoing is crossed into that
+ * lead-in BEFORE the seam; else both sides dip. Two pieces that meet in
+ * the take are no seam. The file itself starts and ends in silence: its
+ * first piece fades in, and its last runs on and fades out — or fades
+ * out where it ends, when the take ends with it. */
 std::vector<float> renderLoop(const std::vector<float>& take,
                               const std::vector<pocket::Piece>& pieces,
                               size_t first, double sample_rate, float gain) {
-  const int64_t fade =
-      (int64_t)std::llround(kSeamFadeMs * sample_rate / 1000.0);
   std::vector<float> out;
   if (pieces.empty()) return out;
-  const auto sampleAt = [&take](int64_t position) {
-    return position >= 0 && position < (int64_t)take.size()
-               ? take[(size_t)position]
-               : 0.0f;
+  const int64_t size = (int64_t)take.size();
+  const auto sampleAt = [&take, size](int64_t position) {
+    return position >= 0 && position < size ? (double)take[(size_t)position]
+                                            : 0.0;
   };
+  // No two seams' fades meet: half the shortest piece bounds the fade.
+  int64_t fade = (int64_t)std::llround(kSeamFadeMs * sample_rate / 1000.0);
+  for (const pocket::Piece& piece : pieces) {
+    fade = std::min(fade, (piece.end - piece.start) / 2);
+  }
   const double pi = 3.14159265358979323846;
-  const auto incomingShare = [&](int64_t index) {
-    return 0.5 - 0.5 * std::cos(pi * ((double)index + 0.5) / (double)fade);
+  /** How much of the incoming side is heard `index` samples into a fade
+   * of `length`. */
+  const auto ramp = [pi](int64_t index, int64_t length) {
+    return 0.5 - 0.5 * std::cos(pi * ((double)index + 0.5) / (double)length);
   };
-  int64_t outgoing_end =
-      pieces[(first + pieces.size() - 1) % pieces.size()].end;
+  /** A seam: where the incoming piece begins in the loop as played, and
+   * the take positions on either side of it. */
+  struct Join {
+    int64_t at;
+    int64_t outgoing_end;
+    int64_t incoming_start;
+  };
+  std::vector<Join> joins;
+  std::vector<double> played;
+  int64_t outgoing_end = -1;
   for (int pass = 0; pass < kLoopPasses; ++pass) {
     for (size_t step = 0; step < pieces.size(); ++step) {
       const pocket::Piece& piece = pieces[(first + step) % pieces.size()];
+      if (outgoing_end >= 0 && piece.start != outgoing_end) {
+        joins.push_back({(int64_t)played.size(), outgoing_end, piece.start});
+      }
       for (int64_t position = piece.start; position < piece.end; ++position) {
-        const int64_t into = position - piece.start;
-        double value = sampleAt(position);
-        if (into < fade) {
-          const double share = incomingShare(into);
-          value = share * value + (1.0 - share) * sampleAt(outgoing_end + into);
-        }
-        out.push_back(gain * (float)value);
+        played.push_back(sampleAt(position));
       }
       outgoing_end = piece.end;
     }
   }
-  // The last piece runs on and fades, as it would into another pass.
-  for (int64_t into = 0; into < fade; ++into) {
-    out.push_back(gain * (float)((1.0 - incomingShare(into)) *
-                                 sampleAt(outgoing_end + into)));
+  if (fade >= 2) {
+    for (const Join& join : joins) {
+      if (join.outgoing_end + fade <= size) {
+        for (int64_t index = 0; index < fade; ++index) {
+          const double share = ramp(index, fade);
+          double& value = played[(size_t)(join.at + index)];
+          value = share * value +
+                  (1.0 - share) * sampleAt(join.outgoing_end + index);
+        }
+      } else if (join.incoming_start - fade >= 0) {
+        for (int64_t index = 0; index < fade; ++index) {
+          const double share = ramp(index, fade);
+          double& value = played[(size_t)(join.at - fade + index)];
+          value = (1.0 - share) * value +
+                  share * sampleAt(join.incoming_start - fade + index);
+        }
+      } else {
+        const int64_t half = fade / 2;
+        for (int64_t index = 0; index < half; ++index) {
+          const double share = ramp(index, half);
+          played[(size_t)(join.at - half + index)] *= 1.0 - share;
+          played[(size_t)(join.at + index)] *= share;
+        }
+      }
+    }
+    // The file's own edges: in from silence, and out to it.
+    for (int64_t index = 0; index < fade; ++index) {
+      played[(size_t)index] *= ramp(index, fade);
+    }
+    if (outgoing_end + fade <= size) {
+      for (int64_t index = 0; index < fade; ++index) {
+        played.push_back((1.0 - ramp(index, fade)) *
+                         sampleAt(outgoing_end + index));
+      }
+    } else {
+      const int64_t from = (int64_t)played.size() - fade;
+      for (int64_t index = 0; index < fade; ++index) {
+        played[(size_t)(from + index)] *= 1.0 - ramp(index, fade);
+      }
+    }
   }
+  out.reserve(played.size());
+  for (const double value : played) out.push_back(gain * (float)value);
   return out;
 }
 
@@ -743,13 +802,21 @@ int run(const Options& options) {
         pocket::measure(take, tuning, &stages);
     const double measure_processor_ms = processorMs() - measure_processor_start;
     const double measure_ms = millisecondsSince(measure_start);
-    // The budget's take: six minutes of eight mics. Held in processor
-    // time, so a busy machine does not count against the measurement.
+    // The budget's take: six minutes of eight mics at this Q. Held in
+    // processor time, so a busy machine does not count against the
+    // measurement. Reading the take grows with its length; what holds
+    // every cell against every other (StageTimes::pairs_ms) grows with
+    // the square of it.
     const double budget_scale = kBudgetSeconds / take_seconds;
+    const double paired_share =
+        stages.total() > 0.0 ? stages.pairs_ms / stages.total() : 0.0;
+    const double measure_scaled_ms =
+        measure_processor_ms *
+        ((1.0 - paired_share) * budget_scale +
+         paired_share * budget_scale * budget_scale);
     const double scaled_ms =
-        (sum_ms * (double)kBudgetMics / (double)channels +
-         measure_processor_ms) *
-        budget_scale;
+        sum_ms * (double)kBudgetMics / (double)channels * budget_scale +
+        measure_scaled_ms;
 
     if (measurement.refusal != pocket::Refusal::NONE &&
         measurement.refusal != pocket::Refusal::NO_GROOVE) {
@@ -875,7 +942,16 @@ int run(const Options& options) {
     const double start_in_q =
         (double)example.region.front().start / (double)example.quantum;
     const int own_first = own_cells.empty() ? 0 : own_cells.front();
-    const double off_line_q = start_in_q - std::round(start_in_q);
+    // How far the region lies off the Q lines: the edge, of any of its
+    // pieces, that is farthest from one.
+    double off_line_q = 0.0;
+    for (const pocket::Piece& piece : example.region) {
+      for (const int64_t edge : {piece.start, piece.end}) {
+        const double edge_in_q = (double)edge / (double)example.quantum;
+        const double off = edge_in_q - std::round(edge_in_q);
+        if (std::abs(off) > std::abs(off_line_q)) off_line_q = off;
+      }
+    }
     const bool off_line =
         std::abs(off_line_q) * quantum_seconds * 1000.0 >
         measurement.tuning.lead_longest_ms;
@@ -1040,6 +1116,7 @@ int run(const Options& options) {
                        {"placesMs", stages.places_ms},
                        {"tightnessMs", stages.tightness_ms},
                        {"seamsMs", stages.seams_ms},
+                       {"pairsMs", stages.pairs_ms},
                        {"chooseProcessorMs", choose_ms},
                        {"chooseLongProcessorMs", choose_long_ms},
                        {"scaledToBudgetTakeMs", scaled_ms},
@@ -1161,7 +1238,10 @@ int run(const Options& options) {
          << fixed(stages.cells_ms, 0) << ", places "
          << fixed(stages.places_ms, 0) << ", tightness "
          << fixed(stages.tightness_ms, 0) << ", seams "
-         << fixed(stages.seams_ms, 0) << "). Choosing, processor: "
+         << fixed(stages.seams_ms, 0) << "; of these "
+         << fixed(stages.pairs_ms, 0)
+         << " holding every cell against every other, scaled by the square). "
+            "Choosing, processor: "
          << fixed(choose_long_ms, 0) << " ms at " << long_length << "Q, "
          << fixed(choose_ms - choose_long_ms, 0) << " ms at " << own_length
          << "Q\n";
@@ -1216,7 +1296,7 @@ int run(const Options& options) {
                  : juce::String("-"))
                 .paddedLeft(' ', 8)
          << " | "
-         << fixed(measure_processor_ms * budget_scale, 0).paddedLeft(' ', 4)
+         << fixed(measure_scaled_ms, 0).paddedLeft(' ', 4)
          << fixed(scaled_ms, 0).paddedLeft(' ', 5)
          << fixed(choose_long_ms, 0).paddedLeft(' ', 7);
     row.line = line;
@@ -1282,8 +1362,10 @@ int run(const Options& options) {
          "loops<: how many of the loops Pocket could set (one per first cell) "
          "cost less than his; runs<: how many of the unbroken runs Pocket may "
          "choose do.\n"
-         "ms/6min: processor time to measure, as for a six-minute take; +sum: "
-         "with the rig's own summing, as for eight mics (budget "
+         "ms/6min: processor time to measure, as for a six-minute take at this "
+         "Q (what holds every cell against every other scaled by the square of "
+         "the length, the rest by the length); +sum: with the rig's own "
+         "summing, as for eight mics (budget "
       << fixed(kBudgetMs, 0)
       << "); choose: processor ms to choose the 15-20 s candidates.\n\n";
   for (const Row& row : rows) summary << row.text << "\n";

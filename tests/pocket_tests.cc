@@ -19,18 +19,22 @@
  *   (d) the choice: a planted best stretch is the pick; a planted flub —
  *       or a one-off fill, or silence — is dropped by a splice that is
  *       not charged for what it skips (the brief's 57–59 + 71 of 168); a
- *       cell played late is read by its lean; a crash ringing across a
- *       line, a lean that steps and a sliced hit are measured, named by
- *       the verdict and passed over; an early downbeat is cut ahead of,
- *       not sliced; company is kept;
+ *       cell played late is read by its lean, and its hits are laid
+ *       within reach of where their places stand with that lean on them;
+ *       a crash ringing across a line, a lean that steps and a sliced
+ *       hit are measured, named by the verdict and passed over; an early
+ *       downbeat is cut ahead of, not sliced; company is kept;
  *   (e) the search is exact (held to every chain of a small take, and of
  *       a hand-made one where every jump has its own cost), keeps to
- *       eight pieces, and its cost is the cost a region is scored by;
+ *       eight pieces, and its cost is the cost a region is scored by; of
+ *       loops that cost the same the earliest is the pick, and a run of
+ *       near-ties does not walk away from the cheapest;
  *   (f) every candidate is a legal region: by the rules restated here
  *       and by AudioEngine::setSegments itself, which refuses the same
  *       region bent out of them;
  *   (g) the same take gives the same report, every time;
- *   (h) the length that lands a loop in 15–20 s; the refusals; company.
+ *   (h) the length that lands a loop in 15–20 s; the refusals; company;
+ *       starting values out of range are brought into it.
  */
 
 #include <juce_core/juce_core.h>
@@ -880,6 +884,38 @@ class PocketTests : public juce::UnitTest {
                  pair.cells[10].missed_places == 0,
              "with every hit on its own place (scatter " +
                  juce::String(pair.cells[10].scatter_ms, 1) + " ms)");
+      // The reach is held round where a place stands with the cell's lean
+      // on it. Cell 10 of straight fours is 30 ms behind, and its first
+      // snare somewhere else: 15 ms further behind it is 15 out, as it
+      // is 15 ms the other way; 65 ms ahead of the cell it is on no place.
+      const auto leaningCell = [](double snare_ms) {
+        made::Program program;
+        program.cells = 24;
+        program.bar = [](int) { return made::straightFour(); };
+        program.late_ms = [snare_ms](int cell, int stroke) {
+          if (cell != 10) return 0.0;
+          return stroke == 2 ? snare_ms : 30.0;
+        };
+        return measureOf(program, made::render(program)).cells[10];
+      };
+      const pocket::Cell behind = leaningCell(45.0);
+      const pocket::Cell ahead = leaningCell(15.0);
+      const pocket::Cell out_of_reach = leaningCell(-35.0);
+      expectWithinAbsoluteError(behind.lean_ms, 30.0, 2.0,
+                                "the cell is read 30 ms behind");
+      expectEquals(behind.missed_places, 0,
+                   "a snare 15 ms behind a cell that leans 30 is laid on "
+                   "its place");
+      expectEquals(ahead.missed_places, 0, "as one 15 ms ahead of it is");
+      expectWithinAbsoluteError(
+          behind.scatter_ms, ahead.scatter_ms, 0.5,
+          "and the two cells read as scattered as each other");
+      expectEquals(out_of_reach.missed_places, 1,
+                   "a snare 65 ms ahead of the cell's lean is on no place");
+      expect(out_of_reach.scatter_ms > behind.scatter_ms + 3.0,
+             "and its cell reads the more scattered (" +
+                 juce::String(out_of_reach.scatter_ms, 1) + " against " +
+                 juce::String(behind.scatter_ms, 1) + " ms)");
     }
 
     beginTest("(d) a sliced hit and a lean step each decide a pick, and "
@@ -1282,6 +1318,34 @@ class PocketTests : public juce::UnitTest {
           1.0e-9, "two dear cells and a toll per splice");
     }
 
+    beginTest("(e) of loops that cost the same the earliest is the pick, "
+              "and a run of near-ties does not walk away from the cheapest");
+    {
+      // Single cells whose cost falls by 0.8e-9 a cell from cell 1 to
+      // cell 20. Cells 19 and 20 are the same cost to the search (within
+      // 1e-9); cell 1 is fifteen times that dearer. Sameness held from
+      // one loop to the next would step from 20 all the way down to 1.
+      std::vector<double> costs(22, 50.0);
+      for (int cell = 1; cell <= 20; ++cell) {
+        costs[(size_t)cell] = 10.0 - 0.8e-9 * (double)cell;
+      }
+      const pocket::Measurement stepped = handMade(costs);
+      const std::vector<pocket::Candidate> picked =
+          pocket::choose(stepped, 1, 1);
+      expectEquals((int)picked.size(), 1, "a pick");
+      expectEquals(picked[0].cells[0], 19,
+                   "the earliest cell that costs the same as the cheapest");
+      const pocket::Standing standing =
+          pocket::standingOf(stepped, 1, picked[0].cost);
+      expectWithinAbsoluteError(standing.best_cost, costs[20], 1.0e-12,
+                                "the best cost is the cheapest cell's");
+      // Exactly level: the first cells that may be chosen.
+      const pocket::Measurement level = handMade(std::vector<double>(22, 10.0));
+      const std::vector<pocket::Candidate> first = pocket::choose(level, 3, 1);
+      expectEquals((int)first.size(), 1, "a pick of level cells");
+      expect(first[0].cells == cellRun(1, 3), "cells 1 to 3");
+    }
+
     // ------------------------------------------------------------------
     beginTest("(f) every candidate is a legal region by AudioEngine::"
               "setSegments itself, which refuses the same region bent");
@@ -1543,6 +1607,60 @@ class PocketTests : public juce::UnitTest {
       expect(pocket::judgeSeam(kept, 10, 15).in_company &&
                  !pocket::judgeSeam(kept, 10, 14).in_company,
              "the seam says which");
+    }
+
+    beginTest("(h) starting values out of range are brought into it");
+    {
+      made::Program program =
+          straightProgram(30, 3.0, 5, [](int) { return false; });
+      const std::vector<float> samples = made::render(program);
+      pocket::Take take;
+      take.samples = samples.data();
+      take.sample_count = (int64_t)samples.size();
+      take.sample_rate = program.sample_rate;
+      take.quantum = program.quantum;
+      pocket::Tuning wild;
+      wild.splice_toll = -50.0;
+      wild.company_toll = -1.0;
+      wild.lean_weight = -2.0;
+      wild.sliced_hit_cost = -30.0;
+      wild.alike = 7.0;
+      wild.usual_place_share = -0.5;
+      wild.best_likeness_percentile = std::numeric_limits<double>::quiet_NaN();
+      wild.lead_longest_ms = 1.0e9;
+      wild.blur_ms = 0.0;
+      const pocket::Tuning held = pocket::measure(take, wild).tuning;
+      expectEquals(held.splice_toll, 0.0, "a toll under nothing is none");
+      expectEquals(held.company_toll, 0.0, "nor the company's");
+      expectEquals(held.lean_weight, 0.0, "a weight under nothing is none");
+      expectEquals(held.sliced_hit_cost, 0.0, "nor a cost");
+      expectEquals(held.alike, 1.0, "a share over the whole is the whole");
+      expectEquals(held.usual_place_share, 0.0, "one under nothing is none");
+      expectEquals(held.best_likeness_percentile, 0.0,
+                   "one that is no number is none");
+      expectEquals(held.lead_longest_ms, 250.0, "the leads keep their table");
+      expectEquals(held.blur_ms, 1.0, "a length is at least a millisecond");
+      // A toll under nothing would pay a pick for every splice: it is
+      // measured as no toll, and the pick is the one no toll gives.
+      pocket::Tuning paid;
+      paid.splice_toll = -50.0;
+      pocket::Tuning free_splices;
+      free_splices.splice_toll = 0.0;
+      const pocket::Measurement with_paid = pocket::measure(take, paid);
+      const pocket::Measurement with_free =
+          pocket::measure(take, free_splices);
+      const std::vector<pocket::Candidate> paid_pick =
+          pocket::choose(with_paid, 8, 1);
+      const std::vector<pocket::Candidate> free_pick =
+          pocket::choose(with_free, 8, 1);
+      expect(paid_pick.size() == 1 && free_pick.size() == 1, "a pick each");
+      expect(paid_pick[0].cost > 0.0,
+             "no pick is paid to be spliced (cost " +
+                 juce::String(paid_pick[0].cost, 2) + ")");
+      expect(paid_pick[0].cells == free_pick[0].cells,
+             "the pick under a toll of -50 is the pick under none");
+      expectWithinAbsoluteError(paid_pick[0].cost, free_pick[0].cost, 1.0e-9,
+                                "at the same cost");
     }
   }
 };

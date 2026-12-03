@@ -250,29 +250,40 @@ std::vector<int> firstsInOrder(const ChainSearch& search, int count) {
   return firsts;
 }
 
-/** The cheapest chain over `allowed`, or none, and its cost into `cost`
- * when given. Ties go to the earlier first cell. */
-std::vector<int> bestChain(const Measurement& measurement, int length,
-                           const std::vector<char>& allowed,
+/** The cheapest chain `search` holds, or none, and the least cost into
+ * `cost` when given. Of the first cells whose best chain is the same
+ * cost as the cheapest of all (kSameCost), the earliest: the sameness is
+ * held to the one least cost, never from one chain to the next, so a run
+ * of near-ties cannot walk away from it. */
+std::vector<int> bestChain(ChainSearch& search, int cell_count,
                            double* cost = nullptr) {
-  ChainSearch search(measurement, length, allowed);
+  /** A first cell whose best chain is as cheap as any found so far. */
+  struct Contender {
+    int first;
+    double cost;
+    std::vector<int> chain;
+  };
+  std::vector<Contender> contenders;
   double least = kNever;
-  int best_first = -1;
-  std::vector<int> best;
   std::vector<int> chain;
-  for (const int first : firstsInOrder(search, measurement.cell_count)) {
+  for (const int first : firstsInOrder(search, cell_count)) {
     if (search.leastFrom(first) > least + kSameCost) break;
     const double found = search.from(first, least, &chain);
-    if (found == kNever) continue;
-    if (found < least - kSameCost ||
-        (found <= least + kSameCost && first < best_first)) {
+    if (found == kNever || found > least + kSameCost) continue;
+    if (found < least) {
       least = found;
-      best_first = first;
-      best = chain;
+      std::erase_if(contenders, [least](const Contender& one) {
+        return one.cost > least + kSameCost;
+      });
     }
+    contenders.push_back({first, found, chain});
   }
   if (cost != nullptr) *cost = least;
-  return best;
+  const Contender* best = nullptr;
+  for (const Contender& one : contenders) {
+    if (best == nullptr || one.first < best->first) best = &one;
+  }
+  return best != nullptr ? best->chain : std::vector<int>();
 }
 
 /** "57–59 + 71". */
@@ -448,8 +459,9 @@ std::vector<Candidate> choose(const Measurement& measurement, int length,
     for (size_t groove = 0;
          groove < grooves && (int)candidates.size() < count; ++groove) {
       if (spent[groove]) continue;
+      ChainSearch search(measurement, length, allowed[groove]);
       const std::vector<int> chain =
-          bestChain(measurement, length, allowed[groove]);
+          bestChain(search, measurement.cell_count);
       if (chain.empty()) {
         spent[groove] = 1;
         continue;
@@ -475,11 +487,13 @@ Standing standingOf(const Measurement& measurement, int length, double cost) {
   constexpr double kLevel = 1.0e-6;
   int cheaper_loops = 0;
   for (size_t groove = 0; groove < measurement.grooves.size(); ++groove) {
-    const std::vector<char> allowed = allowedOf(measurement, (int)groove);
+    // One search per groove: its tables serve the best loop and every
+    // first cell's.
+    ChainSearch search(measurement, length,
+                       allowedOf(measurement, (int)groove));
     double least = kNever;
-    bestChain(measurement, length, allowed, &least);
+    bestChain(search, measurement.cell_count, &least);
     standing.best_cost = std::min(standing.best_cost, least);
-    ChainSearch search(measurement, length, allowed);
     for (int first = 0; first < measurement.cell_count; ++first) {
       if (!search.reaches(first)) continue;
       ++standing.loop_count;

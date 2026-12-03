@@ -7,10 +7,12 @@
 //   node scripts/pocket_survey.mjs <projects folder> [--json <file>]
 //
 // A UNIT is a thing a region can be chosen from: a group whose direct
-// audio tracks are one take (same origin, same length — the shape the
-// definer law reads), or an audio track outside such a group. A unit is an
-// EXAMPLE when it stores a region shorter than its take: "chose this out
-// of that". The bundle format is the one in src/session_io.h.
+// clips are one take (the shape the definer law reads, isOneTakeStack in
+// src/engine/definer.cc), or an audio track outside such a group. A unit
+// is an EXAMPLE when it stores a region shorter than its take: "chose this
+// out of that" — whether or not the region is switched on; the unit says
+// which (regionBypassed), and the totals count those switched off. The
+// bundle format is the one in src/session_io.h.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -110,6 +112,52 @@ function isAudioClip(record) {
     record.hasAudio !== false;
 }
 
+/** Whether a clip record holds a committed take: a period on an island
+ * with Q; where there is none, audio or MIDI events of its own. */
+function isCommittedClip(record, quantum) {
+  if (record.type !== 'clip') return false;
+  const period = ratio(record.periodQ);
+  if (quantum > 0 && period !== null) return period > 0;
+  return record.hasAudio === true || record.midi !== undefined;
+}
+
+function holdsCommittedClip(record, quantum) {
+  if (record.type === 'clip') return isCommittedClip(record, quantum);
+  return (record.nodes ?? []).some((child) => holdsCommittedClip(child, quantum));
+}
+
+/** THE DEFINER STACK'S SHAPE on one stack, as the engine reads it
+ * (isOneTakeStack, src/engine/definer.cc): its committed direct clips are
+ * one take — two or more, one length, none a one-shot, all at one origin,
+ * and that origin the stack's own when the stack is anchored — and no
+ * nested stack holds a committed clip. `audioFacts` are the facts of its
+ * direct audio clips: an audio take's length is its WAV's. */
+function isOneTakeStack(stack, audioFacts, quantum) {
+  const framesOf = new Map(audioFacts.map((facts) => [facts.id, facts.frames]));
+  const inSamples = (inQ) => Math.round((inQ ?? 0) * Math.max(0, quantum));
+  let origin = stack.anchored
+    ? Math.round(positionSamples(stack, 'origin', quantum) ?? 0) : null;
+  let frames = null;
+  let direct = 0;
+  for (const child of stack.nodes ?? []) {
+    if (child.type !== 'clip') {
+      if (holdsCommittedClip(child, quantum)) return false;
+      continue;
+    }
+    if (!isCommittedClip(child, quantum)) continue;
+    if (child.periodSource === 'context') return false;
+    const childOrigin = inSamples(ratio(child.originQ));
+    const childFrames = framesOf.get(child.id) ?? inSamples(ratio(child.periodQ));
+    if (direct === 0) {
+      if (origin === null) origin = childOrigin;
+      frames = childFrames;
+    }
+    if (childOrigin !== origin || childFrames !== frames) return false;
+    direct += 1;
+  }
+  return direct >= 2;
+}
+
 /** One project: its island facts, its units, its unreferenced WAVs. */
 function surveyProject(directory) {
   const name = path.basename(directory);
@@ -140,12 +188,11 @@ function surveyProject(directory) {
     const period = ratio(record.periodQ);
     const frames = wav ? wav.frames
       : period !== null && quantum > 0 ? period * quantum : 0;
-    const origin = ratio(record.originQ);
     // How the clip is heard in its group (session_io.h): its gain (linear),
     // its mute, and its mic alignment — the samples its take is read on by,
     // and a polarity flip (docs/mic_align.md). `company` is how many Qs the
     // loops it was played against take to come round (its context cycle).
-    return { id: record.id, name: record.name ?? '', frames, origin,
+    return { id: record.id, name: record.name ?? '', frames,
              file: wav ? path.relative(directory, file) : null,
              rate: wav ? wav.sampleRate : sampleRate, takes: Number(record.takes) || 1,
              gain: record.gain === undefined ? 1 : Number(record.gain),
@@ -180,9 +227,7 @@ function surveyProject(directory) {
     for (const child of record.nodes ?? []) {
       if (child.type === 'stack' || Array.isArray(child.nodes)) {
         const direct = (child.nodes ?? []).filter(isAudioClip).map(clipFacts);
-        const oneTake = direct.length >= 2 && direct.every((member) =>
-          member.frames === direct[0].frames && member.origin === direct[0].origin);
-        if (oneTake) {
+        if (direct.length >= 1 && isOneTakeStack(child, direct, quantum)) {
           addUnit('group', child, direct, trail).regionUnderAncestor = underRegion;
           // A track inside the take with a region of its own is noted, not a unit.
           continue;
