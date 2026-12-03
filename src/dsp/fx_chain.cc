@@ -32,30 +32,38 @@ struct Param {
   float min, max;
 };
 
+// `freq` and `lowcut` are 0…1 dial positions on log scales
+// (FxEQ::midFreqHz / lowCutHz); `lowcut` 0 is off.
 constexpr Param<FxEQ> kEqParams[] = {
+    {"lowcut", &FxEQ::low_cut, 0.0f, 1.0f},
     {"low", &FxEQ::low_db, -12.0f, 12.0f},
     {"mid", &FxEQ::mid_db, -12.0f, 12.0f},
+    {"freq", &FxEQ::mid_freq, 0.0f, 1.0f},
     {"high", &FxEQ::high_db, -12.0f, 12.0f},
 };
 
-// `makeup` is an output trim: it may cut as well as raise.
+// `character` is a choice (0 Gentle, 1 Punch, 2 Squash); `gain` is an
+// output trim on top of the automatic makeup.
 constexpr Param<FxCompressor> kCompressorParams[] = {
-    {"threshold", &FxCompressor::threshold_db, -60.0f, 0.0f},
-    {"ratio", &FxCompressor::ratio, 1.0f, 20.0f},
-    {"attack", &FxCompressor::attack_ms, 0.1f, 100.0f},
-    {"release", &FxCompressor::release_ms, 10.0f, 1000.0f},
-    {"makeup", &FxCompressor::makeup_db, -12.0f, 24.0f},
+    {"amount", &FxCompressor::amount, 0.0f, 1.0f},
+    {"character", &FxCompressor::character, 0.0f, 2.0f},
+    {"gain", &FxCompressor::gain_db, -12.0f, 12.0f},
 };
 
+// `sync` 0 is free time; n > 0 is FxEcho::kSyncFractions[n] of Q.
+// `pingpong` is a switch (0 / 1).
 constexpr Param<FxEcho> kEchoParams[] = {
     {"time", &FxEcho::time_s, 0.05f, 2.0f},
+    {"sync", &FxEcho::sync, 0.0f, 8.0f},
     {"feedback", &FxEcho::feedback, 0.0f, 0.9f},
+    {"tone", &FxEcho::tone, 0.0f, 1.0f},
+    {"pingpong", &FxEcho::ping_pong, 0.0f, 1.0f},
     {"mix", &FxEcho::mix, 0.0f, 1.0f},
 };
 
 constexpr Param<FxReverb> kReverbParams[] = {
     {"size", &FxReverb::size, 0.0f, 1.0f},
-    {"damp", &FxReverb::damp, 0.0f, 1.0f},
+    {"tone", &FxReverb::tone, 0.0f, 1.0f},
     {"mix", &FxReverb::mix, 0.0f, 1.0f},
 };
 
@@ -73,6 +81,11 @@ constexpr float maxOf(const Param<Fx> (&table)[N], std::string_view key) {
 }
 // A `time` past the echo's delay line would be cut to the line unheard.
 static_assert(maxOf(kEchoParams, "time") <= FxEcho::kLineSeconds);
+// Every `sync` value names a fraction.
+static_assert(maxOf(kEchoParams, "sync") ==
+              (float)(FxEcho::kSyncFractions.size() - 1));
+static_assert(maxOf(kCompressorParams, "character") ==
+              (float)(FxCompressor::kCharacters - 1));
 
 /** Stores `value`, clamped to its row's range, in the parameter `key`
  * names; false when the table has no such key. */
@@ -95,9 +108,7 @@ void fillFromTable(const Param<Fx> (&table)[N], const Fx& fx,
 }  // namespace
 
 bool EqSlot::setParam(const juce::String& key, double value) {
-  if (!setFromTable(kEqParams, eq, key, value)) return false;
-  eq.markDirty();
-  return true;
+  return setFromTable(kEqParams, eq, key, value);
 }
 
 void EqSlot::fillParams(juce::DynamicObject& out) const {
@@ -105,6 +116,12 @@ void EqSlot::fillParams(juce::DynamicObject& out) const {
 }
 
 bool CompressorSlot::setParam(const juce::String& key, double value) {
+  // A session saved before the one-dial compressor: its threshold
+  // becomes the amount that puts the threshold there, its makeup the
+  // trim. Its ratio, attack and release have no dial any more.
+  if (key == "threshold")
+    return setParam("amount", -value / FxCompressor::kAmountRangeDb);
+  if (key == "makeup") return setParam("gain", value);
   return setFromTable(kCompressorParams, compressor, key, value);
 }
 
@@ -121,9 +138,9 @@ void EchoSlot::fillParams(juce::DynamicObject& out) const {
 }
 
 bool ReverbSlot::setParam(const juce::String& key, double value) {
-  if (!setFromTable(kReverbParams, reverb, key, value)) return false;
-  reverb.markDirty();
-  return true;
+  // A session saved before `tone`: its damping is tone's opposite.
+  if (key == "damp") return setParam("tone", 1.0 - value);
+  return setFromTable(kReverbParams, reverb, key, value);
 }
 
 void ReverbSlot::fillParams(juce::DynamicObject& out) const {
@@ -215,12 +232,13 @@ void FxChain::followRate(double sample_rate) {
 }
 
 bool FxChain::run(float* l, float* r, int sample_count, bool stereo_in,
-                  const juce::MidiBuffer* live_midi) {
+                  const juce::MidiBuffer* live_midi, int64_t quantum) {
   bool stereo = stereo_in;
   bool internal_right = false;  // r is the chain's own scratch
   float* right = stereo ? r : nullptr;
   for (const auto& slot : slots_) {
     if (!slot->enabled.load()) continue;
+    slot->setQuantum(quantum);
     if (!stereo && slot->wantsStereo()) {
       // Q-V1 promotion at the first enabled VST3 slot: duplicate the
       // mono signal into the right channel and go stereo from here.

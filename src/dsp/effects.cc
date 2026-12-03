@@ -5,20 +5,56 @@
 namespace celestrian::dsp {
 
 namespace {
-// EQ band placement (fixed 3-band tone control — see FxEQ).
+constexpr double kPi = juce::MathConstants<double>::pi;
+
+// Every glide's time constant, ms (NO DIAL CLICKS, effects.h).
+constexpr double kGlideMs = 30.0;
+// Parameters that only move filter coefficients are stepped once per
+// chunk of this many samples, not per sample.
+constexpr int kChunk = 16;
+
+// EQ band placement. The mid band sweeps kMidFreqLowHz…kMidFreqHighHz
+// on a log dial whose centre is kMidPeakHz; the low-cut sweeps
+// kLowCutLowHz…kLowCutHighHz above off.
 constexpr double kLowShelfHz = 120.0;
 constexpr double kMidPeakHz = 1000.0;
+constexpr double kMidFreqLowHz = 200.0;
+constexpr double kMidFreqHighHz = 5000.0;
 constexpr double kMidQ = 0.7;
 constexpr double kHighShelfHz = 6000.0;
 constexpr double kShelfSlope = 0.9;
+constexpr double kLowCutLowHz = 20.0;
+constexpr double kLowCutHighHz = 400.0;
+constexpr double kButterworthQ = 0.7071067811865476;
 
-// Slack past FxEcho::kLineSeconds, so the read head never catches the
-// write head at the longest delay.
-constexpr int kEchoLineSlackSamples = 64;
-
-// Below this the compressor envelope is treated as silence — log10 of a
-// true 0 is -inf and the gain computer has nothing to act on anyway.
+// Below this a detector is treated as silence — log10 of a true 0 is
+// -inf and the gain computer has nothing to act on anyway.
 constexpr float kEnvelopeFloor = 1.0e-6f;
+
+// Slack past FxEcho::kLineSeconds, so the read head (and its
+// interpolation taps) never catch the write head at the longest delay.
+constexpr int kEchoLineSlackSamples = 64;
+// The shortest delay the interpolating read takes, samples.
+constexpr double kEchoMinDelay = 3.0;
+// How long the delay takes to glide to a new time (the tape sweep), ms.
+constexpr double kEchoGlideMs = 120.0;
+// The repeats' rumble guard: a one-pole high-pass on the feedback.
+constexpr double kEchoHighPassHz = 80.0;
+
+/** A soft clip that is near-transparent at ordinary levels and bends
+ * toward ±kEchoSaturation: the echo's feedback warms and saturates
+ * instead of running away. (A rational tanh, clamped where it peaks.) */
+constexpr float kEchoSaturation = 2.0f;
+inline float softClip(float x) {
+  x = juce::jlimit(-3.0f, 3.0f, x / kEchoSaturation);
+  const float x2 = x * x;
+  return kEchoSaturation * x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
+
+/** The pole of a one-pole low-pass at `hz` (clamped below Nyquist). */
+inline float onePole(double hz, double sr) {
+  return (float)std::exp(-2.0 * kPi * std::min(hz, 0.45 * sr) / sr);
+}
 
 }  // namespace
 
@@ -90,95 +126,164 @@ std::complex<double> Biquad::response(double w) const {
 
 // ===== EQ =====
 
+double FxEQ::midFreqHz(double position) {
+  return kMidFreqLowHz * std::pow(kMidFreqHighHz / kMidFreqLowHz,
+                                  juce::jlimit(0.0, 1.0, position));
+}
+
+double FxEQ::lowCutHz(double position) {
+  if (position <= 0.0) return 0.0;
+  return kLowCutLowHz *
+         std::pow(kLowCutHighHz / kLowCutLowHz, juce::jmin(1.0, position));
+}
+
 void FxEQ::prepare(double sampleRate) {
   sr_ = sampleRate;
-  low_.reset();
-  mid_.reset();
-  high_.reset();
-  low_r_.reset();
-  mid_r_.reset();
-  high_r_.reset();
-  dirty_.store(true);
+  for (Smoothed* s : {&low_s_, &mid_s_, &high_s_, &freq_s_, &cut_s_})
+    s->prepare(sr_ / kChunk, kGlideMs);
+  for (int ch = 0; ch < 2; ++ch) {
+    cut_[(size_t)ch].reset();
+    low_[(size_t)ch].reset();
+    mid_[(size_t)ch].reset();
+    high_[(size_t)ch].reset();
+  }
+  cut_live_ = false;
+  applied_.fill(-1.0e9f);  // the first chunk sets every coefficient
 }
 
 void FxEQ::updateCoeffs() {
-  low_.setLowShelf(sr_, kLowShelfHz, low_db.load());
-  mid_.setPeaking(sr_, kMidPeakHz, kMidQ, mid_db.load());
-  high_.setHighShelf(sr_, kHighShelfHz, high_db.load());
-  low_r_.setLowShelf(sr_, kLowShelfHz, low_db.load());
-  mid_r_.setPeaking(sr_, kMidPeakHz, kMidQ, mid_db.load());
-  high_r_.setHighShelf(sr_, kHighShelfHz, high_db.load());
-}
-
-void FxEQ::process(float* x, int n) {
-  if (dirty_.exchange(false)) updateCoeffs();  // cheap, allocation-free
-  for (int i = 0; i < n; ++i) {
-    x[i] = high_.processSample(mid_.processSample(low_.processSample(x[i])));
+  const float low = low_s_.next(low_db.load());
+  const float mid = mid_s_.next(mid_db.load());
+  const float high = high_s_.next(high_db.load());
+  const float freq = freq_s_.next(mid_freq.load());
+  const float cut = cut_s_.next(low_cut.load());
+  // Settled and unchanged: the coefficients already say this.
+  const std::array<float, 5> now = {low, mid, high, freq, cut};
+  if (now == applied_) return;
+  applied_ = now;
+  // The low-cut joins the path the moment its dial leaves off (at
+  // 20 Hz: inaudible), and leaves it once the glide is back at off.
+  const bool cut_live = cut > 0.0f;
+  if (cut_live && !cut_live_) {
+    cut_[0].reset();
+    cut_[1].reset();
+  }
+  cut_live_ = cut_live;
+  for (int ch = 0; ch < 2; ++ch) {
+    if (cut_live_)
+      cut_[(size_t)ch].setHighPass(sr_, juce::jmax(kLowCutLowHz, lowCutHz(cut)),
+                                   kButterworthQ);
+    low_[(size_t)ch].setLowShelf(sr_, kLowShelfHz, low);
+    mid_[(size_t)ch].setPeaking(sr_, midFreqHz(freq), kMidQ, mid);
+    high_[(size_t)ch].setHighShelf(sr_, kHighShelfHz, high);
   }
 }
 
-void FxEQ::processStereo(float* l, float* r, int n) {
-  if (dirty_.exchange(false)) updateCoeffs();
-  for (int i = 0; i < n; ++i) {
-    l[i] = high_.processSample(mid_.processSample(low_.processSample(l[i])));
-    r[i] =
-        high_r_.processSample(mid_r_.processSample(low_r_.processSample(r[i])));
+void FxEQ::run(float* l, float* r, int n) {
+  for (int start = 0; start < n; start += kChunk) {
+    const int end = std::min(n, start + kChunk);
+    updateCoeffs();  // cheap, allocation-free
+    for (int ch = 0; ch < (r != nullptr ? 2 : 1); ++ch) {
+      float* x = ch == 0 ? l : r;
+      Biquad& cut = cut_[(size_t)ch];
+      Biquad& low = low_[(size_t)ch];
+      Biquad& mid = mid_[(size_t)ch];
+      Biquad& high = high_[(size_t)ch];
+      for (int i = start; i < end; ++i) {
+        float v = x[i];
+        if (cut_live_) v = cut.processSample(v);
+        x[i] = high.processSample(mid.processSample(low.processSample(v)));
+      }
+    }
   }
 }
 
 // ===== Compressor =====
 
+namespace {
+/** What a CHARACTER sets (FxCompressor). `rms` 1 = an RMS detector
+ * (smooth, levelling), 0 = peak (fast, catches transients). */
+struct Character {
+  float ratio, knee_db, rms, attack_ms, release_ms;
+};
+constexpr std::array<Character, FxCompressor::kCharacters> kCharacterTable = {{
+    {2.0f, 12.0f, 1.0f, 25.0f, 300.0f},  // Gentle: levels, barely heard
+    {4.0f, 6.0f, 0.0f, 12.0f, 120.0f},   // Punch: lets the attack through
+    {10.0f, 3.0f, 0.0f, 1.0f, 60.0f},    // Squash: grabs everything
+}};
+// The RMS detector's averaging time, ms.
+constexpr double kRmsWindowMs = 15.0;
+// Auto makeup gives back this share of the reduction the curve applies
+// to a full-scale signal.
+constexpr float kAutoMakeupShare = 0.5f;
+}  // namespace
+
+float FxCompressor::staticReductionDb(float level_db, float threshold_db,
+                                      float ratio, float knee_db) {
+  const float over = level_db - threshold_db;
+  const float slope = 1.0f - 1.0f / ratio;
+  if (2.0f * over <= -knee_db) return 0.0f;
+  if (knee_db > 0.0f && 2.0f * std::abs(over) < knee_db) {
+    const float t = over + knee_db / 2.0f;
+    return slope * t * t / (2.0f * knee_db);
+  }
+  return slope * over;
+}
+
 void FxCompressor::prepare(double sampleRate) {
   sr_ = sampleRate;
-  env_ = 0.0f;
+  rms_ms_ = 0.0f;
+  gr_state_ = 0.0f;
+  for (Smoothed* s :
+       {&thr_s_, &ratio_s_, &knee_s_, &rms_s_, &att_s_, &rel_s_, &out_s_})
+    s->prepare(sr_ / kChunk, kGlideMs);
 }
 
-FxCompressor::Coefficients FxCompressor::loadCoefficients() const {
-  return {
-      threshold_db.load(),
-      ratio.load(),
-      std::exp(-1.0f / (attack_ms.load() * 0.001f * (float)sr_)),
-      std::exp(-1.0f / (release_ms.load() * 0.001f * (float)sr_)),
-      std::pow(10.0f, makeup_db.load() / 20.0f),
-  };
-}
-
-float FxCompressor::gainStep(float detector, const Coefficients& c) {
-  // Peak envelope: fast attack, slow release.
-  env_ = detector > env_ ? c.attack * env_ + (1.0f - c.attack) * detector
-                         : c.release * env_ + (1.0f - c.release) * detector;
-  if (env_ <= kEnvelopeFloor) return 1.0f;
-  const float envelope_db = 20.0f * std::log10(env_);
-  if (envelope_db <= c.threshold_db) return 1.0f;
-  const float output_db =
-      c.threshold_db + (envelope_db - c.threshold_db) / c.ratio;
-  return std::pow(10.0f, (output_db - envelope_db) / 20.0f);
-}
-
-void FxCompressor::process(float* x, int n) {
-  const Coefficients c = loadCoefficients();
-  float min_gain = 1.0f;  // deepest reduction this block → GR meter
-  for (int i = 0; i < n; ++i) {
-    const float gain = gainStep(std::abs(x[i]), c);
-    if (gain < min_gain) min_gain = gain;
-    x[i] *= gain * c.makeup;
+void FxCompressor::run(float* l, float* r, int n) {
+  const int which =
+      juce::jlimit(0, kCharacters - 1, (int)std::lround(character.load()));
+  const Character& c = kCharacterTable[(size_t)which];
+  const float c_rms = (float)std::exp(-1.0 / (kRmsWindowMs * 0.001 * sr_));
+  float max_gr = 0.0f;  // deepest reduction this block → GR meter
+  for (int start = 0; start < n; start += kChunk) {
+    const int end = std::min(n, start + kChunk);
+    const float thr =
+        thr_s_.next(-kAmountRangeDb * juce::jlimit(0.0f, 1.0f, amount.load()));
+    const float ratio = ratio_s_.next(c.ratio);
+    const float knee = knee_s_.next(c.knee_db);
+    const float rms = rms_s_.next(c.rms);
+    const float att =
+        (float)std::exp(-1.0 / (att_s_.next(c.attack_ms) * 0.001 * sr_));
+    const float rel =
+        (float)std::exp(-1.0 / (rel_s_.next(c.release_ms) * 0.001 * sr_));
+    // Auto makeup + the trim, gliding in dB.
+    // (The hard-knee figure, so amount 0 has no makeup at all.)
+    const float out_db = out_s_.next(
+        kAutoMakeupShare * -thr * (1.0f - 1.0f / ratio) + gain_db.load());
+    for (int i = start; i < end; ++i) {
+      // Stereo-linked: one detector from the louder channel (peak) or
+      // the pair's power (RMS), one gain to both — per-channel gains
+      // would pull the image toward the quieter side on every hit.
+      const float a = std::abs(l[i]);
+      const float b = r != nullptr ? std::abs(r[i]) : a;
+      rms_ms_ = c_rms * rms_ms_ + (1.0f - c_rms) * 0.5f * (a * a + b * b);
+      const float detector =
+          rms * std::sqrt(rms_ms_) + (1.0f - rms) * juce::jmax(a, b);
+      const float want = detector <= kEnvelopeFloor
+                             ? 0.0f
+                             : staticReductionDb(20.0f * std::log10(detector),
+                                                 thr, ratio, knee);
+      // The reduction itself is what glides: attack into it, release
+      // out of it (smooth in dB, so the release sounds even).
+      const float k = want > gr_state_ ? att : rel;
+      gr_state_ = want + k * (gr_state_ - want);
+      if (gr_state_ > max_gr) max_gr = gr_state_;
+      const float gain = std::pow(10.0f, (out_db - gr_state_) / 20.0f);
+      l[i] *= gain;
+      if (r != nullptr) r[i] *= gain;
+    }
   }
-  gr_db_.store(min_gain < 1.0f ? -20.0f * std::log10(min_gain) : 0.0f);
-}
-
-void FxCompressor::processStereo(float* l, float* r, int n) {
-  const Coefficients c = loadCoefficients();
-  float min_gain = 1.0f;
-  for (int i = 0; i < n; ++i) {
-    // Stereo-linked: one envelope from the louder channel, one gain to
-    // both — per-channel envelopes would pull the image toward the
-    // quieter side on every transient.
-    const float gain = gainStep(juce::jmax(std::abs(l[i]), std::abs(r[i])), c);
-    if (gain < min_gain) min_gain = gain;
-    l[i] *= gain * c.makeup;
-    r[i] *= gain * c.makeup;
-  }
-  gr_db_.store(min_gain < 1.0f ? -20.0f * std::log10(min_gain) : 0.0f);
+  gr_db_.store(max_gr);
 }
 
 // ===== Echo =====
@@ -190,88 +295,301 @@ void FxEcho::prepare(double sampleRate) {
   line_.assign((size_t)line_length, 0.0f);  // message thread only
   line_r_.assign((size_t)line_length, 0.0f);
   write_ = 0;
+  delay_s_.prepare(sr_, kEchoGlideMs);
+  fb_s_.prepare(sr_, kGlideMs);
+  mix_s_.prepare(sr_, kGlideMs);
+  tone_s_.prepare(sr_ / kChunk, kGlideMs);
+  pp_s_.prepare(sr_ / kChunk, kGlideMs);
+  lp_z_ = {};
+  hp_x_ = {};
+  hp_y_ = {};
 }
 
-FxEcho::Parameters FxEcho::loadParameters(int line_length) const {
-  // The one bound the DSP keeps for itself: the read head stays inside
-  // the line whatever rate the line was sized at.
-  return {
-      juce::jlimit(1, line_length - 1, (int)(time_s.load() * (float)sr_)),
-      feedback.load(),
-      mix.load(),
+double FxEcho::targetDelaySamples(int64_t quantum) const {
+  const double longest =
+      (double)line_.size() - kEchoLineSlackSamples + kEchoMinDelay;
+  const int s = juce::jlimit(0, (int)kSyncFractions.size() - 1,
+                             (int)std::lround(sync.load()));
+  double d = (double)time_s.load() * sr_;
+  if (s > 0 && quantum > 0) {
+    d = (double)quantum * kSyncFractions[(size_t)s];
+    while (d > longest) d *= 0.5;  // still on the grid
+  }
+  return juce::jlimit(kEchoMinDelay, juce::jmax(kEchoMinDelay, longest), d);
+}
+
+float FxEcho::readAt(const std::vector<float>& line, double delay) const {
+  // Cubic (Catmull-Rom) between the four taps around write_ − delay.
+  const int size = (int)line.size();
+  const double pos = (double)write_ - delay;
+  const double base = std::floor(pos);
+  const float f = (float)(pos - base);
+  int i0 = (int)base % size;
+  if (i0 < 0) i0 += size;
+  const auto at = [&](int k) {
+    int j = i0 + k;
+    if (j < 0)
+      j += size;
+    else if (j >= size)
+      j -= size;
+    return line[(size_t)j];
   };
+  const float ym1 = at(-1), y0 = at(0), y1 = at(1), y2 = at(2);
+  const float c1 = 0.5f * (y1 - ym1);
+  const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+  const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+  return ((c3 * f + c2) * f + c1) * f + y0;
 }
 
-void FxEcho::process(float* x, int n) {
+void FxEcho::run(float* l, float* r, int n) {
   const int line_length = (int)line_.size();
   if (line_length == 0) return;  // enabled before prepare: fail silent
-  const Parameters p = loadParameters(line_length);
-
-  for (int i = 0; i < n; ++i) {
-    int read = write_ - p.delay;
-    if (read < 0) read += line_length;
-    const float delayed = line_[(size_t)read];
-    line_[(size_t)write_] = x[i] + delayed * p.feedback;
-    x[i] += delayed * p.wet;
-    if (++write_ >= line_length) write_ = 0;
-  }
-}
-
-void FxEcho::processStereo(float* l, float* r, int n) {
-  const int line_length = (int)line_.size();
-  if (line_length == 0 || (int)line_r_.size() != line_length) return;
-  const Parameters p = loadParameters(line_length);
-
-  for (int i = 0; i < n; ++i) {
-    int read = write_ - p.delay;
-    if (read < 0) read += line_length;
-    const float delayed_left = line_[(size_t)read];
-    const float delayed_right = line_r_[(size_t)read];
-    line_[(size_t)write_] = l[i] + delayed_left * p.feedback;
-    line_r_[(size_t)write_] = r[i] + delayed_right * p.feedback;
-    l[i] += delayed_left * p.wet;
-    r[i] += delayed_right * p.wet;
-    if (++write_ >= line_length) write_ = 0;
+  if (r != nullptr && (int)line_r_.size() != line_length) return;
+  const float target_delay = (float)targetDelaySamples(quantum_);
+  const float fb_target = feedback.load();
+  const float mix_target = mix.load();
+  const float hp = onePole(kEchoHighPassHz, sr_);
+  for (int start = 0; start < n; start += kChunk) {
+    const int end = std::min(n, start + kChunk);
+    // Tone: the repeats' low-pass, ~1.2 kHz (dark) … ~19 kHz (bright),
+    // easing fully open at 1 so the brightest setting is unfiltered.
+    const float t = tone_s_.next(tone.load());
+    const float lp =
+        onePole(1200.0 * std::pow(16.0, t), sr_) * (1.0f - std::pow(t, 8.0f));
+    const float pp = r != nullptr
+                         ? pp_s_.next(ping_pong.load() >= 0.5f ? 1.0f : 0.0f)
+                         : 0.0f;
+    for (int i = start; i < end; ++i) {
+      const double d = delay_s_.next(target_delay);
+      const float fb = fb_s_.next(fb_target);
+      const float wet = mix_s_.next(mix_target);
+      const float dl = readAt(line_, d);
+      const float dr = r != nullptr ? readAt(line_r_, d) : 0.0f;
+      // PING-PONG (pp 1): the input enters on the left, and each line
+      // feeds the other, so repeats alternate sides. pp 0 is two plain
+      // echoes. The blend glides, so the switch never clicks.
+      const float in_l = l[i];
+      const float in_r = r != nullptr ? r[i] : 0.0f;
+      const float src[2] = {
+          r != nullptr ? (1.0f - pp) * in_l + pp * 0.5f * (in_l + in_r) : in_l,
+          (1.0f - pp) * in_r};
+      const float back[2] = {(1.0f - pp) * dl + pp * dr,
+                             (1.0f - pp) * dr + pp * dl};
+      for (int ch = 0; ch < (r != nullptr ? 2 : 1); ++ch) {
+        // The feedback is rumble-guarded (so lows never pile up over
+        // the repeats) and saturated; the write path darkens — so each
+        // pass is a little darker and thinner than the last.
+        float& hx = hp_x_[(size_t)ch];
+        float& hy = hp_y_[(size_t)ch];
+        hy = hp * (hy + back[ch] - hx);
+        hx = back[ch];
+        const float v = src[ch] + softClip(fb * hy);
+        float& z = lp_z_[(size_t)ch];
+        z = v + lp * (z - v);
+        (ch == 0 ? line_ : line_r_)[(size_t)write_] = z;
+      }
+      l[i] = in_l + wet * dl;
+      if (r != nullptr) r[i] = in_r + wet * dr;
+      if (++write_ >= line_length) write_ = 0;
+    }
   }
 }
 
 // ===== Reverb =====
 
+namespace {
+// The network's lines, ms: mutually prime-ish lengths, so their echoes
+// never line up into a pitch.
+constexpr std::array<double, FxReverb::kLines> kLineMs = {
+    29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.1, 73.7};
+// Each line's modulation rate, Hz (slow: a shimmer, not a chorus).
+constexpr std::array<double, FxReverb::kLines> kModHz = {
+    0.31, 0.43, 0.53, 0.61, 0.71, 0.83, 0.97, 1.07};
+// The modulation's depth, ms.
+constexpr double kModDepthMs = 0.3;
+// The input diffusers: Schroeder all-passes, ms, and their gain.
+constexpr std::array<double, FxReverb::kDiffusers> kDiffuserMs = {4.77, 3.59,
+                                                                  12.73, 9.31};
+constexpr float kDiffuserGain = 0.65f;
+// Pre-delay: kPreDelayMinMs at size 0 … +kPreDelaySpanMs at size 1.
+constexpr double kPreDelayMinMs = 5.0;
+constexpr double kPreDelaySpanMs = 35.0;
+// The wet signal's fixed low-cut, Hz: the tail never muddies the bass.
+constexpr double kWetLowCutHz = 150.0;
+// The wet level: a steady noise comes back about 3 dB under the dry at
+// the default size, so mix 0.5 sits near the dry level.
+constexpr float kWetGain = 0.85f;
+// The sign patterns the lines are fed with and read out to L / R:
+// orthogonal, so the two sides decorrelate.
+constexpr std::array<float, FxReverb::kLines> kInSign = {1, -1, 1, -1,
+                                                         1, -1, 1, -1};
+constexpr std::array<float, FxReverb::kLines> kOutL = {1, -1, 1, -1,
+                                                       1, -1, 1, -1};
+constexpr std::array<float, FxReverb::kLines> kOutR = {1, 1, -1, -1,
+                                                       1, 1, -1, -1};
+}  // namespace
+
+double FxReverb::decaySeconds(double size) {
+  return 0.4 * std::pow(20.0, juce::jlimit(0.0, 1.0, size));
+}
+
 void FxReverb::prepare(double sampleRate) {
-  // Apply the law BEFORE setSampleRate: juce::Reverb's level smoothers
-  // snap to their targets on reset, so the first block runs at our
-  // dry/wet instead of ramping in from Freeverb's defaults.
-  applyParams();
-  reverb_.setSampleRate(sampleRate);
-  reverb_.reset();
-  dirty_.store(false);
+  sr_ = sampleRate;
+  const auto samples = [&](double ms) { return ms * 0.001 * sr_; };
+  mod_depth_ = (float)samples(kModDepthMs);
+  pre_.buf.assign((size_t)samples(kPreDelayMinMs + kPreDelaySpanMs) + 8, 0.0f);
+  pre_.write = 0;
+  for (int k = 0; k < kDiffusers; ++k) {
+    diff_len_[(size_t)k] =
+        juce::jmax(1, (int)std::lround(samples(kDiffuserMs[(size_t)k])));
+    diff_[(size_t)k].buf.assign((size_t)diff_len_[(size_t)k] + 2, 0.0f);
+    diff_[(size_t)k].write = 0;
+  }
+  for (int i = 0; i < kLines; ++i) {
+    len_[(size_t)i] = (float)std::round(samples(kLineMs[(size_t)i]));
+    lines_[(size_t)i].buf.assign(
+        (size_t)(len_[(size_t)i] + 2.0f * mod_depth_) + 8, 0.0f);
+    lines_[(size_t)i].write = 0;
+    const double w = 2.0 * kPi * kModHz[(size_t)i] / sr_;
+    // Start the phasors spread around the circle.
+    const double phase = 2.0 * kPi * i / kLines;
+    mod_c_[(size_t)i] = (float)std::cos(phase);
+    mod_s_[(size_t)i] = (float)std::sin(phase);
+    mod_rc_[(size_t)i] = (float)std::cos(w);
+    mod_rs_[(size_t)i] = (float)std::sin(w);
+  }
+  damp_z_ = {};
+  mod_renorm_ = 0;
+  for (auto& ch : wet_filters_)
+    for (auto& f : ch) f.reset();
+  size_s_.prepare(sr_ / kChunk, kGlideMs);
+  tone_s_.prepare(sr_ / kChunk, kGlideMs);
+  mix_s_.prepare(sr_ / kChunk, kGlideMs);
+  pre_s_.prepare(sr_, kGlideMs * 3.0);
+  tone_applied_ = -1.0f;
+  size_applied_ = -1.0f;
+  dry_prev_ = 1.0f;
+  wet_prev_ = 0.0f;
 }
 
-void FxReverb::applyParams() {
-  juce::Reverb::Parameters p;
-  p.roomSize = size.load();
-  p.damping = damp.load();
-  // MIX LAW: an equal-power crossfade, unity-preserving — dry cos(θ),
-  // wet sin(θ) with θ = mix·π/2 (mix 0 = bit-exact dry, mix 1 = fully
-  // wet, mix 0.5 = both at −3 dB). juce::Reverb SCALES its levels
-  // internally (dry ×2, wet ×3 — Freeverb's convention); passing
-  // dry = 1.0 would boost the dry signal +6 dB the moment the slot
-  // enables, so the scales are divided back out here.
-  const float theta = mix.load() * juce::MathConstants<float>::halfPi;
-  p.wetLevel = std::sin(theta) / 3.0f;
-  p.dryLevel = std::cos(theta) / 2.0f;
-  p.width = 1.0f;
-  reverb_.setParameters(p);
+void FxReverb::updateChunk() {
+  const float size_now = size_s_.next(size.load());
+  if (size_now != size_applied_) {
+    size_applied_ = size_now;
+    updateSize(size_now);
+  }
+  const float tone_now = tone_s_.next(tone.load());
+  if (tone_now != tone_applied_) {
+    tone_applied_ = tone_now;
+    updateTone(tone_now);
+  }
 }
 
-void FxReverb::process(float* x, int n) {
-  if (dirty_.exchange(false)) applyParams();
-  reverb_.processMono(x, n);
+void FxReverb::updateSize(float size_now) {
+  const double rt60 = decaySeconds(size_now);
+  for (int i = 0; i < kLines; ++i) {
+    // −60 dB after rt60: each pass through a line of `len` samples
+    // loses 60·len/(rt60·sr) dB (the modulation's average included).
+    const double pass = len_[(size_t)i] + mod_depth_;
+    gain_[(size_t)i] = (float)std::pow(10.0, -3.0 * pass / (rt60 * sr_));
+  }
+  pre_target_ = (float)juce::jmax(
+      1.0, (kPreDelayMinMs + kPreDelaySpanMs * size_now) * 0.001 * sr_);
 }
 
-void FxReverb::processStereo(float* l, float* r, int n) {
-  if (dirty_.exchange(false)) applyParams();
-  reverb_.processStereo(l, r, n);
+void FxReverb::updateTone(float tone_now) {
+  // In the loop: how fast the highs die (2.5 … ~14 kHz).
+  damp_coeff_ = onePole(2500.0 * std::pow(2.0, 2.5 * tone_now), sr_);
+  // On the wet output: the low-cut, and a top cut (4 … ~18 kHz).
+  const double top =
+      juce::jmin(0.45 * sr_, 4000.0 * std::pow(2.0, 2.2 * tone_now));
+  for (auto& ch : wet_filters_) {
+    ch[0].setHighPass(sr_, kWetLowCutHz, kButterworthQ);
+    ch[1].setLowPass(sr_, top, kButterworthQ);
+  }
+}
+
+void FxReverb::run(float* l, float* r, int n) {
+  if (lines_[0].buf.empty()) return;  // enabled before prepare
+  juce::ScopedNoDenormals no_denormals;
+  const float out_scale = kWetGain / std::sqrt((float)kLines);
+  for (int start = 0; start < n; start += kChunk) {
+    const int end = std::min(n, start + kChunk);
+    updateChunk();
+    // MIX LAW: an equal-power crossfade, unity-preserving — dry cos(θ),
+    // wet sin(θ) with θ = mix·π/2 (mix 0 = bit-exact dry, mix 1 = fully
+    // wet). Ramped across the chunk from the last chunk's gains.
+    const bool first = !mix_s_.seeded();
+    const float theta =
+        mix_s_.next(mix.load()) * juce::MathConstants<float>::halfPi;
+    const float dry1 = std::cos(theta), wet1 = std::sin(theta);
+    if (first) {
+      dry_prev_ = dry1;
+      wet_prev_ = wet1;
+    }
+    const float span = (float)(end - start);
+    for (int i = start; i < end; ++i) {
+      const float t = (float)(i - start + 1) / span;
+      const float dry = dry_prev_ + (dry1 - dry_prev_) * t;
+      const float wetg = wet_prev_ + (wet1 - wet_prev_) * t;
+      const float in_l = l[i];
+      const float in_r = r != nullptr ? r[i] : in_l;
+      // Pre-delay, then the diffusers smear the onset into a cloud.
+      float x = pre_.tap(pre_s_.next(pre_target_));
+      pre_.push(0.5f * (in_l + in_r));
+      for (int k = 0; k < kDiffusers; ++k) {
+        Line& ap = diff_[(size_t)k];
+        const float delayed = ap.tap((float)diff_len_[(size_t)k]);
+        const float w = x + kDiffuserGain * delayed;
+        x = delayed - kDiffuserGain * w;
+        ap.push(w);
+      }
+      // The network: read each line (modulated), damp it, scale it by
+      // its decay, mix through a Householder reflection, write back.
+      std::array<float, kLines> y{};
+      float sum = 0.0f, out_l = 0.0f, out_r = 0.0f;
+      for (int j = 0; j < kLines; ++j) {
+        const size_t s = (size_t)j;
+        const float c = mod_c_[s], sn = mod_s_[s];
+        mod_c_[s] = c * mod_rc_[s] - sn * mod_rs_[s];
+        mod_s_[s] = c * mod_rs_[s] + sn * mod_rc_[s];
+        const float tap = lines_[s].tap(len_[s] + mod_depth_ * (1.0f + c));
+        out_l += kOutL[s] * tap;
+        out_r += kOutR[s] * tap;
+        damp_z_[s] = tap + damp_coeff_ * (damp_z_[s] - tap);
+        y[s] = gain_[s] * damp_z_[s];
+        sum += y[s];
+      }
+      const float reflect = sum * (2.0f / kLines);
+      for (int j = 0; j < kLines; ++j) {
+        const size_t s = (size_t)j;
+        lines_[s].push(y[s] - reflect + kInSign[s] * x);
+      }
+      out_l = wet_filters_[0][1].processSample(
+          wet_filters_[0][0].processSample(out_l * out_scale));
+      out_r = wet_filters_[1][1].processSample(
+          wet_filters_[1][0].processSample(out_r * out_scale));
+      if (r != nullptr) {
+        l[i] = dry * in_l + wetg * out_l;
+        r[i] = dry * in_r + wetg * out_r;
+      } else {
+        l[i] = dry * in_l + wetg * 0.5f * (out_l + out_r);
+      }
+    }
+    dry_prev_ = dry1;
+    wet_prev_ = wet1;
+    // The phasors drift off the unit circle in float: pull them back.
+    if (++mod_renorm_ >= 64) {
+      mod_renorm_ = 0;
+      for (int j = 0; j < kLines; ++j) {
+        const size_t s = (size_t)j;
+        const float m =
+            1.0f / std::sqrt(mod_c_[s] * mod_c_[s] + mod_s_[s] * mod_s_[s]);
+        mod_c_[s] *= m;
+        mod_s_[s] *= m;
+      }
+    }
+  }
 }
 
 }  // namespace celestrian::dsp

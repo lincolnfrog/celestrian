@@ -11,17 +11,23 @@
  */
 
 import { AMBER, REC, DIM, GRID, CREAM, rgbaOf, fitCanvas } from './theme.js';
+import { eqMidFreqHz, eqLowCutHz, ECHO_SYNC } from './effect_schema.js';
 
 /* ---------- RBJ biquad magnitude (mirrors src/dsp/effects.cc) ---------- */
 
-/** The EQ's fixed bands, as the engine places them (effects.cc;
- * pinned by effect_contract.test.mjs). */
+/** The EQ's band placement, as the engine places them (effects.cc;
+ * pinned by effect_contract.test.mjs). The mid sweeps on a log dial
+ * centred on midPeakHz; the low-cut is a 12 dB/oct Butterworth. */
 export const EQ_BANDS = Object.freeze({
     lowShelfHz: 120,
     midPeakHz: 1000,
+    midFreqLowHz: 200,
+    midFreqHighHz: 5000,
     midQ: 0.7,
     highShelfHz: 6000,
     shelfSlope: 0.9,
+    lowCutLowHz: 20,
+    lowCutHighHz: 400,
 });
 
 /** A biquad section's coefficients, normalized so a0 = 1.
@@ -84,6 +90,22 @@ function highShelf(sr, f0, gainDb) {
     };
 }
 
+/** RBJ high-pass at `f0` Hz with quality `q`.
+ * @returns {Biquad} */
+function highPass(sr, f0, q) {
+    const w0 = 2 * Math.PI * f0 / sr;
+    const cw = Math.cos(w0);
+    const alpha = Math.sin(w0) / (2 * q);
+    const a0 = 1 + alpha;
+    return {
+        b0: (1 + cw) / 2 / a0,
+        b1: -(1 + cw) / a0,
+        b2: (1 + cw) / 2 / a0,
+        a1: -2 * cw / a0,
+        a2: (1 - alpha) / a0,
+    };
+}
+
 /** |H(e^jw)|² for one normalized biquad section. */
 function magSquared(c, w) {
     const cw = Math.cos(w), c2w = Math.cos(2 * w);
@@ -99,14 +121,16 @@ const RESPONSE_SAMPLE_RATE = 48000;
 /** An echo repeat quieter than this is not drawn. */
 const TAP_FLOOR = 0.02;
 
-/** The 3-band EQ's response in dB at each frequency. */
-export function eqResponseDb(freqs, { low = 0, mid = 0, high = 0 },
+/** The EQ's response in dB at each frequency: the low-cut (when on),
+ * the two shelves and the swept mid. */
+export function eqResponseDb(freqs, { low = 0, mid = 0, high = 0, freq = 0.5, lowcut = 0 },
                              sr = RESPONSE_SAMPLE_RATE) {
     const sections = [
         lowShelf(sr, EQ_BANDS.lowShelfHz, low),
-        peaking(sr, EQ_BANDS.midPeakHz, EQ_BANDS.midQ, mid),
+        peaking(sr, eqMidFreqHz(freq), EQ_BANDS.midQ, mid),
         highShelf(sr, EQ_BANDS.highShelfHz, high),
     ];
+    if (lowcut > 0) sections.push(highPass(sr, eqLowCutHz(lowcut), Math.SQRT1_2));
     return freqs.map(f => {
         const w = 2 * Math.PI * f / sr;
         let db = 0;
@@ -121,24 +145,44 @@ export function logFreqs(n, fLo = 40, fHi = 16000) {
         (_, i) => fLo * Math.pow(fHi / fLo, i / (n - 1)));
 }
 
-/** Echo tap timeline: dry pulse then repeats at k·time, mix·fb^(k−1). */
-export function echoTaps({ time, feedback, mix }, horizonS = 4, maxTaps = 12) {
-    const taps = [{ t: 0, h: 1, dry: true }];
+/** The echo's longest delay, s (engine FxEcho::kLineSeconds). */
+const ECHO_LINE_SECONDS = 2;
+
+/** The delay the echo plays, s: with `sync` on and a loop of `loopS`
+ * seconds, that fraction of the loop (halved until it fits the line,
+ * as the engine does); else the free `time`. */
+export function echoDelaySeconds({ time, sync = 0 }, loopS = 0) {
+    const fraction = (ECHO_SYNC[Math.round(sync)] || ECHO_SYNC[0]).fraction;
+    if (!(fraction > 0) || !(loopS > 0)) return time;
+    let d = loopS * fraction;
+    while (d > ECHO_LINE_SECONDS) d /= 2;
+    return d;
+}
+
+/** Echo tap timeline: dry pulse then repeats at k·delay, mix·fb^(k−1).
+ * With ping-pong the repeats alternate sides (`side` −1 L / +1 R). */
+export function echoTaps(params, loopS = 0, horizonS = 4, maxTaps = 12) {
+    const { feedback, mix, pingpong = 0 } = params;
+    const time = echoDelaySeconds(params, loopS);
+    const taps = [{ t: 0, h: 1, dry: true, side: 0 }];
     // No delay time: every repeat would pile onto the dry pulse.
     if (time <= 0) return taps;
     let h = mix;
     for (let k = 1; k <= maxTaps; k++) {
         const t = k * time;
         if (t > horizonS || h < TAP_FLOOR) break;
-        taps.push({ t, h, dry: false });
+        taps.push({ t, h, dry: false, side: pingpong >= 0.5 ? (k % 2 ? -1 : 1) : 0 });
         h *= feedback;
     }
     return taps;
 }
 
-/** Visual decay time for the reverb tail (longer room, darker = shorter). */
-export function reverbTailSeconds({ size, damp }) {
-    return (0.25 + 2.75 * size) * (1 - 0.45 * damp);
+/** Visual decay time for the reverb tail: the engine's decay
+ * (FxReverb::decaySeconds, 0.4 s … 8 s by size), a darker tone dying a
+ * little sooner. Drawn as e^(−3t/T), so a third of the RT60. */
+export function reverbTailSeconds({ size, tone = 0.5 }) {
+    const rt60 = 0.4 * Math.pow(20, Math.max(0, Math.min(1, size)));
+    return rt60 / 3 * (0.75 + 0.25 * tone);
 }
 
 /**
@@ -370,7 +414,7 @@ export function drawEchoViz(canvas, taps, peak, horizonS = 4) {
     taps.forEach(tap => {
         const x = 4 + (tap.t / horizonS) * (w - 8);
         const bh = Math.max(2, tap.h * breathe * (h - 6));
-        ctx.fillStyle = tap.dry ? DIM : AMBER;
+        ctx.fillStyle = tap.dry ? DIM : tap.side > 0 ? CREAM : AMBER;
         ctx.fillRect(x - 1.5, h - 2 - bh, 3, bh);
         ctx.beginPath();
         ctx.arc(x, h - 2 - bh, 2.5, 0, 2 * Math.PI);

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    eqResponseDb, logFreqs, echoTaps, reverbTailSeconds, holdSpectrum,
+    eqResponseDb, logFreqs, echoTaps, echoDelaySeconds, reverbTailSeconds, holdSpectrum,
 } from '../fx_viz.js';
 
 test('eqResponseDb: flat gains → flat 0 dB curve', () => {
@@ -33,7 +33,7 @@ test('eqResponseDb: −12 mid peak notches 1 kHz symmetrically', () => {
 
 test('echoTaps: dry pulse then geometric repeats at k·time', () => {
     const taps = echoTaps({ time: 0.5, feedback: 0.5, mix: 0.8 });
-    assert.deepEqual(taps[0], { t: 0, h: 1, dry: true });
+    assert.deepEqual(taps[0], { t: 0, h: 1, dry: true, side: 0 });
     assert.equal(taps[1].t, 0.5);
     assert.equal(taps[1].h, 0.8);            // first repeat = mix
     assert.equal(taps[2].h, 0.4);            // then ×feedback
@@ -43,6 +43,30 @@ test('echoTaps: dry pulse then geometric repeats at k·time', () => {
 
 test('echoTaps: zero mix → dry pulse only', () => {
     assert.equal(echoTaps({ time: 0.5, feedback: 0.5, mix: 0 }).length, 1);
+});
+
+test('echoDelaySeconds: sync takes a fraction of the loop, halving to fit', () => {
+    const p = { time: 0.3, sync: 3, feedback: 0.5, mix: 0.8 };  // 1/4
+    assert.equal(echoDelaySeconds(p, 2), 0.5);
+    assert.equal(echoDelaySeconds(p, 0), 0.3, 'no loop: the free time');
+    assert.equal(echoDelaySeconds({ ...p, sync: 0 }, 2), 0.3, 'free');
+    assert.equal(echoDelaySeconds({ ...p, sync: 1 }, 8), 2, '1/2 of 8 s halves to 2 s');
+    assert.equal(echoTaps(p, 2)[1].t, 0.5, 'the taps follow the synced time');
+});
+
+test('echoTaps: ping-pong alternates sides, L first', () => {
+    const taps = echoTaps({ time: 0.5, feedback: 0.5, mix: 0.8, pingpong: 1 });
+    assert.deepEqual(taps.slice(1, 4).map(t => t.side), [-1, 1, -1]);
+    assert.ok(echoTaps({ time: 0.5, feedback: 0.5, mix: 0.8 }).every(t => t.side === 0));
+});
+
+test('eqResponseDb: the low-cut removes the lows; the mid follows its dial', () => {
+    const [low, high] = eqResponseDb([40, 4000], { lowcut: 1 });
+    assert.ok(low < -20, `400 Hz cut takes 40 Hz down hard, got ${low}`);
+    assert.ok(Math.abs(high) < 0.5, `4 kHz untouched, got ${high}`);
+    const pos3k = Math.log(3000 / 200) / Math.log(25);
+    const [at3k] = eqResponseDb([3000], { mid: 12, freq: pos3k });
+    assert.ok(at3k > 11, `the swept mid boosts its centre, got ${at3k}`);
 });
 
 test('holdSpectrum: rises fast, falls slowly — silence cannot drag it down', () => {
@@ -73,11 +97,11 @@ test('holdSpectrum: rises fast, falls slowly — silence cannot drag it down', (
     assert.deepEqual(holdSpectrum(held, [0.1, 0.2, 0.3]), [0.1, 0.2, 0.3]);
 });
 
-test('reverbTailSeconds: grows with size, shrinks with damping', () => {
-    const small = reverbTailSeconds({ size: 0.1, damp: 0.5 });
-    const big = reverbTailSeconds({ size: 0.9, damp: 0.5 });
-    const damped = reverbTailSeconds({ size: 0.9, damp: 1.0 });
+test('reverbTailSeconds: grows with size, shrinks as the tone darkens', () => {
+    const small = reverbTailSeconds({ size: 0.1, tone: 0.5 });
+    const big = reverbTailSeconds({ size: 0.9, tone: 0.5 });
+    const dark = reverbTailSeconds({ size: 0.9, tone: 0 });
     assert.ok(big > small, 'bigger room, longer tail');
-    assert.ok(damped < big, 'more damping, shorter tail');
+    assert.ok(dark < big, 'darker, shorter tail');
     assert.ok(small > 0, 'always positive');
 });

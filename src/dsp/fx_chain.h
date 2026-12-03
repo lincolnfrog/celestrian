@@ -113,6 +113,11 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
     juce::ignoreUnused(out);
   }
 
+  /** Audio thread, before each process call: the loop's length (Q) in
+   * samples at the device rate, 0 while there is none. A slot that
+   * locks to the loop (the echo's sync) keeps it. */
+  virtual void setQuantum(int64_t samples) { juce::ignoreUnused(samples); }
+
   /** Reported processing latency (docs/vst3.md §3.4). Echo, EQ,
    * compressor and reverb are 0; Finish reports its lookahead; VST3
    * slots forward the plugin's report. */
@@ -174,6 +179,7 @@ class EchoSlot : public FxSlot {
  public:
   FxEcho echo;
   const char* typeId() const override { return "echo"; }
+  void setQuantum(int64_t samples) override { echo.setQuantum(samples); }
   void process(float* x, int n) override { echo.process(x, n); }
   void processStereo(float* l, float* r, int n) override {
     echo.processStereo(l, r, n);
@@ -279,9 +285,10 @@ class FxChain {
    *
    * `live_midi`: the block's live events for MIDI-consuming slots —
    * null on every path except a MIDI-armed node's fx pass.
+   * `quantum`: the loop's length in samples (FxSlot::setQuantum).
    */
   bool run(float* l, float* r, int sample_count, bool stereo_in,
-           const juce::MidiBuffer* live_midi = nullptr);
+           const juce::MidiBuffer* live_midi = nullptr, int64_t quantum = 0);
 
   // Thin wrappers over run() for the pure-built-in paths and the DSP
   // tests.

@@ -16,10 +16,10 @@ let slotCounter = 0;
 
 /** The built-ins' initial values (engine: the dsp:: classes'). */
 const BUILT_IN_DEFAULTS = [
-    ['eq', { low: 0, mid: 0, high: 0 }],
-    ['compressor', { threshold: -18, ratio: 4, attack: 10, release: 100, makeup: 0 }],
-    ['echo', { time: 0.35, feedback: 0.35, mix: 0.35 }],
-    ['reverb', { size: 0.5, damp: 0.5, mix: 0.3 }],
+    ['eq', { lowcut: 0, low: 0, mid: 0, freq: 0.5, high: 0 }],
+    ['compressor', { amount: 0.5, character: 1, gain: 0 }],
+    ['echo', { time: 0.35, sync: 0, feedback: 0.35, tone: 0.5, pingpong: 0, mix: 0.35 }],
+    ['reverb', { size: 0.5, tone: 0.5, mix: 0.3 }],
     ['finish', { amount: 0.5, target: -14 }],
 ];
 
