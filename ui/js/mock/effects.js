@@ -9,7 +9,7 @@
  */
 
 import { EFFECT_SCHEMA } from '../effect_schema.js';
-import { state, findNode, nodeOrRoot, eachNode } from './state.js';
+import { findNode, nodeOrRoot, eachNode } from './state.js';
 import { getKnownPlugins } from './plugins.js';
 
 let slotCounter = 0;

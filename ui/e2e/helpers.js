@@ -340,7 +340,6 @@ export const redo = page => page.keyboard.press('ControlOrMeta+Shift+z');
  */
 export function sampleFrames(page, probe, arg, { ms = 0, frames = 0 }) {
     return page.evaluate(({ src, arg, ms, frames }) => new Promise(done => {
-        // eslint-disable-next-line no-new-func
         const probe = new Function('arg', 'return (' + src + ')(arg);');
         const rows = [];
         const t0 = performance.now();
@@ -363,7 +362,6 @@ export function sampleFrames(page, probe, arg, { ms = 0, frames = 0 }) {
  */
 export async function watchFrames(page, probe, arg = null) {
     const key = await page.evaluate(({ src, arg }) => {
-        // eslint-disable-next-line no-new-func
         const probe = new Function('arg', 'return (' + src + ')(arg);');
         const all = window.__frameWatch || (window.__frameWatch = []);
         const w = { rows: [], marks: {}, run: true };

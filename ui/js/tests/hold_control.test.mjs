@@ -30,7 +30,7 @@ function wired(opts = {}) {
     const node = control();
     const log = [];
     holdControl(node, {
-        onStart: ev => { log.push('start'); return opts.decline ? false : undefined; },
+        onStart: () => { log.push('start'); return opts.decline ? false : undefined; },
         onMove: ev => log.push('move ' + ev.clientX),
         onEnd: ev => log.push(ev ? 'end' : 'lost'),
         ...opts.spec,

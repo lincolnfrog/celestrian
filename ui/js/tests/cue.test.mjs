@@ -56,7 +56,7 @@ function advanceInto(Q, from, to) {
 }
 
 test('cue: stores, publishes, survives undo/redo; VM exposes it', async () => {
-    const { a, Q } = await seedCuedSong();
+    const { a } = await seedCuedSong();
     const st = getState();
     assert.deepEqual(st.sequence.steps.map(s => !!s.cue), [false, true],
         'the flag publishes per step');
