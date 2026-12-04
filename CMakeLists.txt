@@ -380,6 +380,14 @@ target_compile_definitions(CelestrianTests PRIVATE
 celestrian_enable_asio(CelestrianTests)
 celestrian_enable_au_hosting(CelestrianTests)
 
+# A test's runTest() holds every case's locals in one frame, and an MSVC
+# Debug build gives each scope its own slots: UndoTests::runTest alone
+# needs more than Windows' default 1 MB main-thread stack and dies with a
+# stack overflow before its first case. Linux and macOS give 8 MB; match.
+if (MSVC)
+    target_link_options(CelestrianTests PRIVATE "/STACK:8388608")
+endif()
+
 # --- In-repo test VST3 plugins (docs/vst3.md phase 3 + §4) -------------
 # Two deterministic real-binary validation targets for the hosting path,
 # neither of which is ever shipped:
