@@ -279,7 +279,26 @@ jobs:
         run: cmake --build build --parallel --target Celestrian CelestrianTests CelestrianHeadless CelestrianPocketRig
 
       - name: C++ unit tests
-        run: ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+        id: cpp-tests
+        run: |
+          ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host ("CelestrianTests exited with {0} (0x{0:X8})" -f $code)
+            exit 1
+          }
+
+      # A crash on Windows prints nothing: rerun the suite under cdb so
+      # the log shows the faulting stack. JUCE's own assertion breaks
+      # (int 3) are let through, as when no debugger is attached.
+      - name: Stack trace of a crashed C++ test
+        if: failure() && steps.cpp-tests.outcome == 'failure'
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb)) { Write-Host "cdb not installed"; exit 0 }
+          $dump = '.lastevent; .ecxr; kb 60; q'
+          & $cdb -g -G -lines -y build -c "sxi bpe; sxi 80000003; sxe -c `"$dump`" av; sxe -c `"$dump`" sov; sxe -c `"$dump`" c0000409; sxe -c `"$dump`" 40000015; sxd -c2 `"$dump`" eh; g" ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+          exit 0
 
       - name: Check the contract captures were written
         run: |
