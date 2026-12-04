@@ -124,7 +124,11 @@ bool CompressorSlot::setParam(const juce::String& key, double value) {
   //  - makeup → the trim that keeps the saved output level: the old
   //    makeup was all the gain there was, so the automatic makeup the
   //    new curve adds is taken back off it. Recomputed whenever any of
-  //    the three lands, so the keys' order does not matter;
+  //    the three lands, so the keys' order does not matter. The trim
+  //    reaches ±12 dB and is held there: a saved level that needs more
+  //    is not kept. The deepest case comes back 4.2 dB louder: a
+  //    threshold of −36 dB at 10:1 with no makeup, whose automatic
+  //    makeup is 16.2 dB;
   //  - attack and release have no dial any more (dropped).
   const bool legacy = key == "threshold" || key == "ratio" || key == "makeup";
   if (key == "threshold") {

@@ -167,8 +167,9 @@ run from there on, and the node's render path treats the fx output as
 stereo from that point. Built-in slots after the promotion use their
 existing stereo paths. Two built-ins promote the same way
 (`FxSlot::wantsStereo`, 2026-12-04): the **reverb**, whose tail is wide,
-and the **echo while ping-pong is on**. A chain with none of these
-enabled behaves exactly as the mono rack does.
+and the **echo while ping-pong is on** — and after it is switched off,
+until what it bounced has rung out (`FxEcho::sidesDiffer`). A chain
+with none of these enabled behaves exactly as the mono rack does.
 
 **Pan is unaffected by promotion.** Pan applies AFTER the chain at the
 output stage, per channel under the balance law (`outputStageGains`). A

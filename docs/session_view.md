@@ -189,11 +189,18 @@ for simple and great-sounding over feature lists:
 **No dial clicks.** Every parameter glides (~30 ms) into the DSP, so a
 drag, an undo or a jump never steps the signal. On a mono track the
 reverb, and the echo while ping-pong is on, promote the pass to stereo
-(vst3.md §3.3). Old sessions load at their saved level: a compressor's
-`threshold` becomes the amount that puts it there, its `ratio` the
-nearest feel (split at 2.8:1 and 6.3:1), and its `makeup` the trim minus
-the automatic makeup the new curve adds; attack and release are
-dropped. A reverb's `damp` becomes `1 − tone`.
+(vst3.md §3.3). Ping-pong switched off, the pass stays stereo until
+what it bounced has rung out — the two lines within −100 dB of each
+other for a whole line's length, 2 s — so the repeats on the right die
+away where they were and are not cut over to the left's; a mono pass
+writes the right line as the left's twin, so switching ping-pong on
+again brings nothing old back. Old sessions load at their saved level:
+a compressor's `threshold` becomes the amount that puts it there, its
+`ratio` the nearest feel (split at 2.8:1 and 6.3:1), and its `makeup`
+the trim minus the automatic makeup the new curve adds; attack and
+release are dropped. The trim reaches ±12 dB, so a saved level that
+needs more is held there: the deepest old setting (−36 dB at 10:1, no
+makeup) loads 4.2 dB louder. A reverb's `damp` becomes `1 − tone`.
 
 **Visualizations.** Every card carries a live canvas fed by the chain's
 SCOPE. The audio thread only copies the pre-chain signal into a
