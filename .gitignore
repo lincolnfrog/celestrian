@@ -46,6 +46,8 @@ shared/display_contract_capture.json
 # Test logs
 ui/playwright-report/
 ui/test-results/
+ui/coverage/
+/coverage/
 test-results/
 
 # Derived / runtime artifacts (never source)
