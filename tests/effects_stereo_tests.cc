@@ -81,23 +81,19 @@ class EffectsStereoTests : public juce::UnitTest {
           makeSine(440.0, sample_rate, length, quiet_amplitude);
 
       dsp::FxCompressor linked;
+      linked.amount.store(1.0f);
+      linked.character.store(2.0f);
       linked.prepare(sample_rate);
-      linked.threshold_db.store(-30.0f);
-      linked.ratio.store(8.0f);
-      linked.attack_ms.store(1.0f);
-      linked.release_ms.store(200.0f);
       std::vector<float> left = loud, right = quiet;
       linked.processStereo(left.data(), right.data(), length);
 
       // The same quiet signal through a FRESH compressor with the same
-      // params: its own envelope barely crosses threshold, so it comes
+      // params: its own detector barely crosses threshold, so it comes
       // out LOUDER than the linked case driven by the loud channel.
       dsp::FxCompressor solo;
+      solo.amount.store(1.0f);
+      solo.character.store(2.0f);
       solo.prepare(sample_rate);
-      solo.threshold_db.store(-30.0f);
-      solo.ratio.store(8.0f);
-      solo.attack_ms.store(1.0f);
-      solo.release_ms.store(200.0f);
       std::vector<float> quiet_alone = quiet;
       solo.process(quiet_alone.data(), length);
 
@@ -139,14 +135,21 @@ class EffectsStereoTests : public juce::UnitTest {
       right[(size_t)right_impulse_position] = 1.0f;
       chain->processStereo(left.data(), right.data(), (int)left.size());
 
-      expectWithinAbsoluteError(left[(size_t)(left_impulse_position + 2205)],
-                                0.8f, 0.01f, "L echo lands at L's position");
-      expectWithinAbsoluteError(right[(size_t)(right_impulse_position + 2205)],
-                                0.8f, 0.01f, "R echo lands at R's position");
-      expectWithinAbsoluteError(right[(size_t)(left_impulse_position + 2205)],
-                                0.0f, 0.001f, "L's echo does not land on R");
-      expectWithinAbsoluteError(left[(size_t)(right_impulse_position + 2205)],
-                                0.0f, 0.001f, "R's echo does not land on L");
+      // The repeat is darkened a little (tone), so it is a short smear
+      // around the position rather than one sample.
+      const auto near = [](const std::vector<float>& x, int at) {
+        return peakOf(x, (size_t)(at - 4), (size_t)(at + 40));
+      };
+      expectGreaterThan(near(left, left_impulse_position + 2205), 0.1f,
+                        "L echo lands at L's position");
+      expectGreaterThan(near(right, right_impulse_position + 2205), 0.1f,
+                        "R echo lands at R's position");
+      expectLessThan(peakOf(right, (size_t)(right_impulse_position + 1),
+                            (size_t)(right_impulse_position + 2200)),
+                     0.001f, "L's echo does not land on R");
+      expectLessThan(peakOf(left, (size_t)(left_impulse_position + 1),
+                            (size_t)(left_impulse_position + 2200)),
+                     0.001f, "R's echo does not land on L");
     }
 
     beginTest(

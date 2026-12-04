@@ -228,6 +228,7 @@ class EngineBridgeTests : public juce::UnitTest {
         engine.setSlotParam(uuid, slot, "time", 0.1);
         engine.setSlotParam(uuid, slot, "feedback", 0.0);
         engine.setSlotParam(uuid, slot, "mix", 1.0);
+        engine.setSlotParam(uuid, slot, "tone", 1.0);  // undarkened tap
         return slot;
       };
 

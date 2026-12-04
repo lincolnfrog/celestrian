@@ -165,8 +165,10 @@ to stereo at the first enabled plugin slot**: the mono signal is copied
 into a preallocated right-channel scratch inside the chain, both channels
 run from there on, and the node's render path treats the fx output as
 stereo from that point. Built-in slots after the promotion use their
-existing stereo paths. A chain with no enabled plugin slots behaves
-exactly as the mono rack does.
+existing stereo paths. Two built-ins promote the same way
+(`FxSlot::wantsStereo`, 2026-12-04): the **reverb**, whose tail is wide,
+and the **echo while ping-pong is on**. A chain with none of these
+enabled behaves exactly as the mono rack does.
 
 **Pan is unaffected by promotion.** Pan applies AFTER the chain at the
 output stage, per channel under the balance law (`outputStageGains`). A

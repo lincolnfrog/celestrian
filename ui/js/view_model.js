@@ -190,6 +190,9 @@ export function deriveViewModel(state, opts = {}) {
         // so every loop region is display-only.
         mapEditsLocked: facts.anyTakeActive,
         sampleRate: perf.sampleRate || 44100,
+        // The island's loop length in samples (0 until it exists): what
+        // the echo's sync locks to.
+        quantumSamples: qEstablished && quantum > 0 ? quantum : 0,
         // The Car check (docs/mastering.md §2a): the speakers are
         // playing the car's version of the master, not the master.
         carCheck: !!state.carCheck,

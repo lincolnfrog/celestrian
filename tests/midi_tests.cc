@@ -148,10 +148,10 @@ class MidiTests : public juce::UnitTest {
       effect->enabled.store(false);
 
       // A built-in that was in the chain BEFORE the synth shapes it too:
-      // compressor at unity ratio with -6.02 dB makeup halves the level.
-      comp->setParam("threshold", 0.0);
-      comp->setParam("ratio", 1.0);
-      comp->setParam("makeup", 20.0 * std::log10(0.5));
+      // compressor at amount 0 (no reduction at this level, no makeup)
+      // with a -6.02 dB trim halves the level.
+      comp->setParam("amount", 0.0);
+      comp->setParam("gain", 20.0 * std::log10(0.5));
       comp->enabled.store(true);
       {
         std::vector<float> l(256, 0.0f), r(256, 0.0f);

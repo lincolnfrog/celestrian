@@ -113,14 +113,24 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
     juce::ignoreUnused(out);
   }
 
+  /** Audio thread, before each process call: the loop's length (Q) in
+   * samples at the device rate, 0 while there is none. A slot that
+   * locks to the loop (the echo's sync) keeps it. */
+  virtual void setQuantum(int64_t samples) { juce::ignoreUnused(samples); }
+
   /** Reported processing latency (docs/vst3.md §3.4). Echo, EQ,
    * compressor and reverb are 0; Finish reports its lookahead; VST3
    * slots forward the plugin's report. */
   virtual int latencySamples() const { return 0; }
 
-  /** True for slots that only process stereo (VST3, Q-V1): the chain
-   * PROMOTES a mono signal to stereo at the first enabled such slot. */
+  /** True for slots that want a stereo pass (VST3, Q-V1; the reverb,
+   * whose tail is wide; the echo while ping-pong is on): the chain
+   * PROMOTES a mono signal to stereo at the first enabled such slot.
+   * Audio-thread safe; it may follow a parameter. */
   virtual bool wantsStereo() const { return false; }
+  /** True for a slot that can EVER want stereo — what sizes the chain's
+   * promotion scratch when the chain is built. */
+  virtual bool mayWantStereo() const { return wantsStereo(); }
 
   /** True for instrument slots (VST3 synths): they GENERATE the signal
    * (processBlock overwrites the buffer) and consume live MIDI, so the
@@ -168,12 +178,20 @@ class CompressorSlot : public FxSlot {
   void doPrepare(double sample_rate) override {
     compressor.prepare(sample_rate);
   }
+  // A legacy session's makeup (setParam), kept so the trim can be
+  // recomputed as its threshold and ratio land in any order.
+  double legacy_makeup_db_ = 0.0;
+  bool has_legacy_makeup_ = false;
 };
 
 class EchoSlot : public FxSlot {
  public:
   FxEcho echo;
   const char* typeId() const override { return "echo"; }
+  void setQuantum(int64_t samples) override { echo.setQuantum(samples); }
+  /** Ping-pong needs two sides: a mono pass promotes here while on. */
+  bool wantsStereo() const override { return echo.ping_pong.load() >= 0.5f; }
+  bool mayWantStereo() const override { return true; }
   void process(float* x, int n) override { echo.process(x, n); }
   void processStereo(float* l, float* r, int n) override {
     echo.processStereo(l, r, n);
@@ -189,6 +207,8 @@ class ReverbSlot : public FxSlot {
  public:
   FxReverb reverb;
   const char* typeId() const override { return "reverb"; }
+  /** The tail is wide: a mono pass promotes here. */
+  bool wantsStereo() const override { return true; }
   void process(float* x, int n) override { reverb.process(x, n); }
   void processStereo(float* l, float* r, int n) override {
     reverb.processStereo(l, r, n);
@@ -279,9 +299,10 @@ class FxChain {
    *
    * `live_midi`: the block's live events for MIDI-consuming slots —
    * null on every path except a MIDI-armed node's fx pass.
+   * `quantum`: the loop's length in samples (FxSlot::setQuantum).
    */
   bool run(float* l, float* r, int sample_count, bool stereo_in,
-           const juce::MidiBuffer* live_midi = nullptr);
+           const juce::MidiBuffer* live_midi = nullptr, int64_t quantum = 0);
 
   // Thin wrappers over run() for the pure-built-in paths and the DSP
   // tests.

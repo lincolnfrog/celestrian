@@ -16,10 +16,10 @@ import { ctx } from './context.js';
 import { el, setText, setTitle, holdControl, MAX_INDENT_DEPTH }
     from './sv_util.js';
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
-import { EFFECT_SCHEMA } from '../effect_schema.js';
+import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
 import {
     drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
-    echoTaps, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
+    echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
 } from '../fx_viz.js';
 
 /* Scrolling compressor envelope: samples kept (one per ~50ms poll —
@@ -190,6 +190,9 @@ function chainEntry(lane, slotUuid) {
 export function patchFxRow(row, lane, vm) {
     row._lane = lane;
     const sampleRate = (vm && vm.sampleRate) || 0;
+    // The loop's length, s, for the echo's synced taps (0: no loop yet).
+    const loopSeconds = vm && vm.quantumSamples > 0 && sampleRate > 0
+        ? vm.quantumSamples / sampleRate : 0;
     const effects = lane.effects;
     if (!effects || !Array.isArray(effects.chain)) return;
     const body = row.querySelector('.fx-body');
@@ -216,7 +219,17 @@ export function patchFxRow(row, lane, vm) {
             if (parseFloat(input.value) !== v) input.value = String(v);
             setText(input.parentElement.querySelector('.fx-param-value'), p.fmt(v));
         });
-        drawCardViz(card, fx.type, entry, scope, sampleRate);
+        if (fx.type === 'echo') {
+            // Synced to a loop that exists: the free time is not what
+            // plays, so its row dims (it stays draggable, for when sync
+            // is switched off).
+            const time = card.querySelector('input[data-key="time"]');
+            if (time) {
+                time.parentElement.classList.toggle('inactive',
+                    echoTimeIsSynced(entry, loopSeconds));
+            }
+        }
+        drawCardViz(card, fx.type, entry, scope, sampleRate, loopSeconds);
     });
 }
 
@@ -275,19 +288,20 @@ function patchVst3Chip(chip, entry) {
  * carries what accumulates across polls: `_avgSpec`, the EQ's
  * slow-falling spectrum high-water mark, and `_hist`, the compressor's
  * scrolling pre-rack peak envelope. */
-function drawCardViz(card, type, entry, scope, sampleRate) {
+function drawCardViz(card, type, entry, scope, sampleRate, loopSeconds) {
     const viz = card.querySelector('.fx-viz');
     if (type === 'eq') {
         viz._avgSpec = holdSpectrum(viz._avgSpec, scope && scope.spectrum);
         drawEqViz(viz, scope && scope.spectrum,
-            { low: entry.low, mid: entry.mid, high: entry.high },
+            { low: entry.low, mid: entry.mid, high: entry.high,
+              freq: entry.freq, lowcut: entry.lowcut },
             undefined, viz._avgSpec);
     } else if (type === 'compressor') {
         const hist = viz._hist || (viz._hist = []);
         hist.push(scope ? scope.peak || 0 : 0);
         if (hist.length > COMP_HISTORY_LEN) hist.shift();
         const gr = scope ? scope.gr || 0 : 0;
-        drawCompViz(viz, hist, entry.threshold, gr);
+        drawCompViz(viz, hist, compThresholdDb(entry.amount), gr);
         setText(card.querySelector('.fx-gr'),
             gr > GR_SHOWN_DB ? '−' + gr.toFixed(1) + ' dB' : '');
     } else if (type === 'finish') {
@@ -298,7 +312,7 @@ function drawCardViz(card, type, entry, scope, sampleRate) {
         setText(card.querySelector('.fx-lufs'), finishReadout(meter));
         setTitle(viz, meter ? finishSummary(meter, sampleRate) : '');
     } else if (type === 'echo') {
-        drawEchoViz(viz, echoTaps(entry), scope ? scope.peak : 0);
+        drawEchoViz(viz, echoTaps(entry, loopSeconds), scope ? scope.peak : 0);
     } else if (type === 'reverb') {
         drawReverbViz(viz, reverbTailSeconds(entry), entry.mix,
             scope ? scope.peak : 0);
