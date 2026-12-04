@@ -30,12 +30,14 @@
  *   4. scores the owner's stored region by the same costs — each piece
  *      snapped to the nearest Q lines when it starts off them (Q-P10) —
  *      and finds where it stands among Pocket's loops of that length;
- *   5. writes the owner's region as stored, Pocket's best at that length
- *      and Pocket's best at 15–20 s as WAVs, each looped twice so the
- *      wrap is heard, every seam smoothed as the engine's seam fade
- *      smooths it (kernel.md §2) and the file itself faded in and out.
- *      The first two are named A and B by a coin tossed afresh for every
- *      run, and the key is kept apart from them.
+ *   5. writes the owner's region, Pocket's best at that length and
+ *      Pocket's best at 15–20 s as WAVs, each looped twice so the wrap is
+ *      heard, every seam smoothed as the engine's seam fade smooths it
+ *      (kernel.md §2) and the file itself faded in and out. The owner's
+ *      region is heard as the app plays it, in place: begun at the Q line
+ *      inside it and wrapped round, wherever its edges lie. The first two
+ *      are named A and B by a coin tossed afresh for every run, and the
+ *      key is kept apart from them.
  *
  * It writes, under --out, every file named by the measurement's version
  * and the run's stamp: scoreboard_v<version>_<stamp>.json, summary_…txt
@@ -112,12 +114,18 @@ bool setTuning(pocket::Tuning& tuning, const juce::String& name,
       {"hit_spacing_ms", &tuning.hit_spacing_ms},
       {"level_knee_db", &tuning.level_knee_db},
       {"blur_ms", &tuning.blur_ms},
+      {"ring_stroke_ms", &tuning.ring_stroke_ms},
+      {"ring_window_ms", &tuning.ring_window_ms},
+      {"ring_floor_db", &tuning.ring_floor_db},
+      {"ring_same_db", &tuning.ring_same_db},
+      {"ring_apart_db", &tuning.ring_apart_db},
       {"alike", &tuning.alike},
       {"same_place_likeness", &tuning.same_place_likeness},
       {"best_likeness_percentile", &tuning.best_likeness_percentile},
       {"pattern_tolerance", &tuning.pattern_tolerance},
       {"groove_over_chance", &tuning.groove_over_chance},
       {"succession_share", &tuning.succession_share},
+      {"other_sound_turn", &tuning.other_sound_turn},
       {"lean_search_ms", &tuning.lean_search_ms},
       {"usual_place_share", &tuning.usual_place_share},
       {"usual_place_spacing_ms", &tuning.usual_place_spacing_ms},
@@ -469,6 +477,39 @@ std::vector<float> renderLoop(const std::vector<float>& take,
   return out;
 }
 
+/** `pieces` as a loop heard from a Q line: the same pieces in the same
+ * order, begun at the first Q line that falls inside them and wrapped
+ * round to it. A region plays in place (timing.h, the render equation):
+ * for a take whose origin is on a Q line and that is not re-timed, the
+ * take position that sounds on a Q line of the song is a whole number of
+ * Qs, wherever the region's edges lie. Pieces that begin on a Q line, or
+ * hold none, come back as given. */
+std::vector<pocket::Piece> fromQLine(const std::vector<pocket::Piece>& pieces,
+                                     int64_t quantum) {
+  if (pieces.empty() || quantum <= 0 || pieces.front().start < 0) return pieces;
+  const int64_t into =
+      (quantum - pieces.front().start % quantum) % quantum;
+  if (into == 0) return pieces;
+  int64_t before = 0;
+  for (size_t index = 0; index < pieces.size(); ++index) {
+    const int64_t length = pieces[index].end - pieces[index].start;
+    if (into < before + length) {
+      const int64_t line = pieces[index].start + (into - before);
+      const auto here = pieces.begin() + (std::ptrdiff_t)index;
+      std::vector<pocket::Piece> out;
+      out.push_back({line, pieces[index].end});
+      out.insert(out.end(), here + 1, pieces.end());
+      out.insert(out.end(), pieces.begin(), here);
+      if (line > pieces[index].start) {
+        out.push_back({pieces[index].start, line});
+      }
+      return out;
+    }
+    before += length;
+  }
+  return pieces;
+}
+
 bool writeWav(const juce::File& file, const std::vector<float>& samples,
               double sample_rate) {
   file.deleteFile();
@@ -635,6 +676,18 @@ juce::String cellTable(const pocket::Measurement& measurement) {
     text << "hit weights, band " << "lmh"[band] << ":" << quantiles(weights)
          << "\n";
   }
+  for (int band = 0; band < pocket::kBandCount; ++band) {
+    const pocket::Sounds& sounds = measurement.sounds[band];
+    text << "ring, band " << "lmh"[band] << ": ";
+    if (sounds.turn > 0.0) {
+      text << "two sounds, at " << fixed(sounds.short_db, 1) << " and "
+           << fixed(sounds.long_db, 1) << " dB, turned "
+           << fixed(sounds.turn, 2) << " of a quarter\n";
+    } else {
+      text << "one sound (its two lots at " << fixed(sounds.short_db, 1)
+           << " and " << fixed(sounds.long_db, 1) << " dB)\n";
+    }
+  }
   for (size_t index = 0; index < measurement.grooves.size(); ++index) {
     const pocket::Groove& groove = measurement.grooves[index];
     text << "groove " << (int)index << ": " << groove.cell_count
@@ -657,8 +710,11 @@ juce::String cellTable(const pocket::Measurement& measurement) {
     text << "\n";
   }
   if (measurement.cells.empty()) return text;
+  // The last three columns are each band's ring in the cell, in dB: near
+  // 0 where its strokes sound on, far under it where they are over at
+  // once.
   text << "cell groove place odd  like   lean  head  tail  scat  level  hits "
-          "laid miss   cost\n";
+          "laid miss   cost  ring-l  ring-m  ring-h\n";
   for (size_t index = 0; index < measurement.cells.size(); ++index) {
     const pocket::Cell& cell = measurement.cells[index];
     text << juce::String((int)index).paddedLeft(' ', 4)
@@ -674,7 +730,11 @@ juce::String cellTable(const pocket::Measurement& measurement) {
          << juce::String(cell.hit_count).paddedLeft(' ', 6)
          << juce::String(cell.matched_hits).paddedLeft(' ', 5)
          << juce::String(cell.missed_places).paddedLeft(' ', 5)
-         << fixed(cell.cost, 1).paddedLeft(' ', 7) << "\n";
+         << fixed(cell.cost, 1).paddedLeft(' ', 7);
+    for (int band = 0; band < pocket::kBandCount; ++band) {
+      text << fixed(cell.ring_db[band], 1).paddedLeft(' ', 8);
+    }
+    text << "\n";
   }
   return text;
 }
@@ -993,9 +1053,11 @@ int run(const Options& options) {
     juce::String pocket_file = tag + "_own_length_" + pocket_letter + ".wav";
     juce::String long_file = tag + "_long_" +
                              juce::String(long_length) + "Q.wav";
-    // The owner's region plays as stored, whether or not on Q lines.
+    // The owner's region plays in place, as the app plays it: from the Q
+    // line inside it, whether or not its edges are on Q lines.
     write(owner_file,
-          renderLoop(mono, example.region, 0, example.sample_rate, gain),
+          renderLoop(mono, fromQLine(example.region, example.quantum), 0,
+                     example.sample_rate, gain),
           example.sample_rate);
     const auto topPiece = [](const pocket::Candidate& candidate) {
       for (size_t index = 0; index < candidate.pieces.size(); ++index) {

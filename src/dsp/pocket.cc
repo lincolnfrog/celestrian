@@ -475,12 +475,23 @@ struct Cells {
   std::vector<std::vector<double>> offsets[kBandCount];
   std::vector<std::vector<double>> weights[kBandCount];
   /** Each cell's fingerprint, at unit length (all zero for a cell with
-   * no hits): `width` values per cell, `bins` for each band in turn. */
+   * no hits): `width` values per cell, `bins` for each of `lanes` lanes
+   * in turn. A band's hits lie in its kRingParts lanes, shared between
+   * them by the cosine and the sine of the angle its ring is turned to
+   * (readCells): the product of two cells' parts is then the likeness of
+   * the band's strokes times the cosine of the angle between the rings. */
   int bins = 0;
+  int lanes = 0;
   int width = 0;
   std::vector<float> fingerprints;
   std::vector<char> has_hits;
   std::vector<double> level_db;
+  /** Each cell's ring per band (Cell::ring_db), the take's two sounds
+   * in each, and how far each cell's part of the band is turned for its
+   * ring, as a share of a quarter turn. */
+  std::vector<double> ring_db[kBandCount];
+  Sounds sounds[kBandCount];
+  std::vector<double> turned[kBandCount];
 
   const float* fingerprintOf(int cell) const {
     return fingerprints.data() + (size_t)cell * (size_t)width;
@@ -502,6 +513,92 @@ bool makeUnit(float* values, int width) {
   return true;
 }
 
+/** The lanes a band's hits are shared between by its ring. */
+constexpr int kRingParts = 2;
+
+/** The rings of the strokes of `band` that start in samples
+ * [from, to), each beside its weight (Tuning::ring_stroke_ms): none for
+ * a band that holds nothing to read. `hits` are the band's, by position. */
+std::vector<Weighted> ringsOf(const Reading& reading,
+                              const std::vector<Hit>& hits, int band,
+                              int64_t from, int64_t to, const Tuning& tuning) {
+  std::vector<Weighted> rings;
+  if (reading.empty[band] || reading.loud[band] <= 0.0) return rings;
+  const auto framesOf = [](double milliseconds) {
+    return std::max<int64_t>(
+        1, std::llround(milliseconds * kFramesPerSecond / 1000.0));
+  };
+  const int64_t stroke = framesOf(tuning.ring_stroke_ms);
+  const int64_t window = framesOf(tuning.ring_window_ms);
+  const auto positioned = [](const Hit& hit, int64_t position) {
+    return hit.position < position;
+  };
+  const auto first = std::lower_bound(hits.begin(), hits.end(), from, positioned);
+  const auto last = std::lower_bound(first, hits.end(), to, positioned);
+  for (auto hit = first; hit != last; ++hit) {
+    const int64_t start = reading.frameOf(hit->position);
+    const auto next = std::next(hit);
+    const int64_t until = next != hits.end() ? reading.frameOf(next->position)
+                                             : reading.frame_count;
+    if (start + stroke + window > until) continue;
+    const double own = reading.meanEnergy(band, start, start + stroke);
+    if (own <= 0.0) continue;
+    double least = kNever;
+    for (int64_t at = start + stroke; at + window <= until; at += window) {
+      least = std::min(least, reading.meanEnergy(band, at, at + window));
+    }
+    const double ring = 10.0 * std::log10(std::max(least, 1.0e-30) / own);
+    rings.push_back(
+        {std::clamp(ring, tuning.ring_floor_db, 0.0), hit->weight});
+  }
+  return rings;
+}
+
+/** The two sounds `rings` hold (Tuning::ring_same_db): parted where the
+ * two lots lie closest about their own means, the lower lot the short
+ * sound. */
+Sounds soundsOf(std::vector<double> rings, const Tuning& tuning) {
+  Sounds sounds;
+  if (rings.empty()) return sounds;
+  std::sort(rings.begin(), rings.end());
+  const size_t count = rings.size();
+  std::vector<double> sum(count + 1, 0.0);
+  std::vector<double> sum_of_squares(count + 1, 0.0);
+  for (size_t index = 0; index < count; ++index) {
+    sum[index + 1] = sum[index] + rings[index];
+    sum_of_squares[index + 1] =
+        sum_of_squares[index] + rings[index] * rings[index];
+  }
+  sounds.short_db = sounds.long_db = sum[count] / (double)count;
+  const size_t least = (size_t)std::max(tuning.minimum_place_cells, 1);
+  if (count < 2 * least) return sounds;
+  /** How far the `size` rings from `from` lie from their mean, squared
+   * and summed. */
+  const auto spreadOf = [&sum, &sum_of_squares](size_t from, size_t size) {
+    const double total = sum[from + size] - sum[from];
+    return sum_of_squares[from + size] - sum_of_squares[from] -
+           total * total / (double)size;
+  };
+  size_t parted_at = least;
+  double tightest = kNever;
+  for (size_t lower = least; lower + least <= count; ++lower) {
+    const double spread = spreadOf(0, lower) + spreadOf(lower, count - lower);
+    if (spread < tightest) {
+      tightest = spread;
+      parted_at = lower;
+    }
+  }
+  sounds.short_db = sum[parted_at] / (double)parted_at;
+  sounds.long_db = (sum[count] - sum[parted_at]) / (double)(count - parted_at);
+  const double apart = sounds.long_db - sounds.short_db;
+  if (tuning.ring_apart_db <= 0.0 || apart <= tuning.ring_same_db) return sounds;
+  sounds.turn = apart >= tuning.ring_apart_db
+                    ? 1.0
+                    : (apart - tuning.ring_same_db) /
+                          (tuning.ring_apart_db - tuning.ring_same_db);
+  return sounds;
+}
+
 Cells readCells(const Take& take, const Reading& reading,
                 const std::vector<Hit> band_hits[kBandCount],
                 const Tuning& tuning) {
@@ -514,10 +611,18 @@ Cells readCells(const Take& take, const Reading& reading,
   const int bins =
       std::max(1, (int)std::ceil(quantum_ms / tuning.fingerprint_step_ms));
   cells.bins = bins;
-  cells.width = bins * kBandCount;
+  cells.lanes = kBandCount * kRingParts;
+  cells.width = bins * cells.lanes;
   cells.fingerprints.assign((size_t)cells.count * (size_t)cells.width, 0.0f);
   cells.has_hits.assign((size_t)cells.count, 0);
   cells.level_db.assign((size_t)cells.count, 0.0);
+  /** The first lane of a band in a cell's fingerprint: the band's hits
+   * are laid here, and shared with its second lane once its ring is
+   * known. */
+  const auto partOf = [&cells, bins](int cell, int band) {
+    return cells.fingerprints.data() + (size_t)cell * (size_t)cells.width +
+           (size_t)band * (size_t)kRingParts * (size_t)bins;
+  };
   const double half_base = 2.0 * tuning.blur_ms;
   const int64_t blur_reach = samplesOf(half_base, take.sample_rate);
   for (int band = 0; band < kBandCount; ++band) {
@@ -544,9 +649,7 @@ Cells readCells(const Take& take, const Reading& reading,
       if (first != last) cells.has_hits[(size_t)cell] = 1;
       // The fingerprint: each hit a triangle, those just outside the
       // window reaching into its edge bins.
-      float* fingerprint = cells.fingerprints.data() +
-                           (size_t)cell * (size_t)cells.width +
-                           (size_t)band * (size_t)bins;
+      float* fingerprint = partOf(cell, band);
       first = std::lower_bound(hits.begin(), hits.end(),
                                window_start - blur_reach, positioned);
       last = std::lower_bound(first, hits.end(), window_end + blur_reach,
@@ -572,19 +675,79 @@ Cells readCells(const Take& take, const Reading& reading,
     // do not outweigh two kicks.
     std::vector<double> lengths;
     for (int cell = 0; cell < cells.count; ++cell) {
-      const float* part = cells.fingerprints.data() +
-                          (size_t)cell * (size_t)cells.width +
-                          (size_t)band * (size_t)bins;
+      const float* part = partOf(cell, band);
       const double length = std::sqrt((double)dotOf(part, part, bins));
       if (length > 0.0) lengths.push_back(length);
     }
     const double usual_length = medianOf(lengths);
     if (usual_length <= 0.0) continue;
     for (int cell = 0; cell < cells.count; ++cell) {
-      float* part = cells.fingerprints.data() +
-                    (size_t)cell * (size_t)cells.width +
-                    (size_t)band * (size_t)bins;
+      float* part = partOf(cell, band);
       for (int bin = 0; bin < bins; ++bin) part[bin] /= (float)usual_length;
+    }
+  }
+  // The ring: where a band holds two sounds over the take, its part of
+  // a cell is turned by where the cell's ring lies between them — not at
+  // all at the short sound, by the sounds' whole turn at the long one. A
+  // turn leaves a part's length as it was, and shares its hits between
+  // the band's two lanes. A cell with no stroke to read stands half way.
+  const double quarter_turn = 1.5707963267948966;
+  for (int band = 0; band < kBandCount; ++band) {
+    cells.ring_db[band].assign((size_t)cells.count, 0.0);
+    cells.turned[band].assign((size_t)cells.count, 0.0);
+    std::vector<char> read((size_t)cells.count, 0);
+    std::vector<double> rings;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      const int64_t window_start = (int64_t)cell * take.quantum - cells.guard;
+      std::vector<Weighted> strokes =
+          ringsOf(reading, band_hits[band], band, window_start,
+                  window_start + take.quantum, tuning);
+      // The mean of the shorter half of the strokes, by weight: what the
+      // hand keeps time on, not the crash that rings over a few of them.
+      // The stroke that straddles the half counts by its part under it,
+      // so a stroke more or less moves the mean by little.
+      std::sort(strokes.begin(), strokes.end());
+      double weight = 0.0;
+      for (const Weighted& stroke : strokes) weight += stroke.second;
+      if (weight <= 0.0) continue;
+      const double half = 0.5 * weight;
+      double sum = 0.0;
+      double taken = 0.0;
+      for (const Weighted& stroke : strokes) {
+        const double part = std::min(stroke.second, half - taken);
+        if (part <= 0.0) break;
+        sum += stroke.first * part;
+        taken += part;
+      }
+      cells.ring_db[band][(size_t)cell] = sum / half;
+      read[(size_t)cell] = 1;
+      rings.push_back(cells.ring_db[band][(size_t)cell]);
+    }
+    if (rings.empty()) continue;
+    const Sounds sounds = soundsOf(rings, tuning);
+    cells.sounds[band] = sounds;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      if (!read[(size_t)cell]) {
+        cells.ring_db[band][(size_t)cell] =
+            0.5 * (sounds.short_db + sounds.long_db);
+      }
+    }
+    if (sounds.turn <= 0.0) continue;
+    for (int cell = 0; cell < cells.count; ++cell) {
+      const double way = std::clamp(
+          (cells.ring_db[band][(size_t)cell] - sounds.short_db) /
+              (sounds.long_db - sounds.short_db),
+          0.0, 1.0);
+      cells.turned[band][(size_t)cell] = way * sounds.turn;
+      const double angle = way * sounds.turn * quarter_turn;
+      const float cosine = (float)std::cos(angle);
+      const float sine = (float)std::sin(angle);
+      float* first = partOf(cell, band);
+      float* second = first + bins;
+      for (int bin = 0; bin < bins; ++bin) {
+        second[bin] = first[bin] * sine;
+        first[bin] *= cosine;
+      }
     }
   }
   for (int cell = 0; cell < cells.count; ++cell) {
@@ -604,15 +767,16 @@ Cells readCells(const Take& take, const Reading& reading,
 
 // --- The pattern --------------------------------------------------------
 
-/** The likeness of cell `a` to cell `b` with each band of `b` slid
- * `shift` bins along its Q, round its end. */
+/** The likeness of cell `a` to cell `b` with each lane of `b` slid
+ * `shift` bins along its Q, round its end: the bands' strokes slide,
+ * their rings stay. */
 float slidLikeness(const Cells& cells, int a, int b, int shift) {
   const float* still = cells.fingerprintOf(a);
   const float* slid = cells.fingerprintOf(b);
   float sum = 0.0f;
-  for (int band = 0; band < kBandCount; ++band) {
-    const float* first = still + (size_t)band * (size_t)cells.bins;
-    const float* second = slid + (size_t)band * (size_t)cells.bins;
+  for (int lane = 0; lane < cells.lanes; ++lane) {
+    const float* first = still + (size_t)lane * (size_t)cells.bins;
+    const float* second = slid + (size_t)lane * (size_t)cells.bins;
     const int unwrapped = cells.bins - shift;
     sum += dotOf(first, second + shift, unwrapped);
     sum += dotOf(first + unwrapped, second, shift);
@@ -945,12 +1109,34 @@ int formPlaces(const Measurement& measurement, const Cells& cells,
 }
 
 /** Joins the places into grooves by what follows what, most played
- * first. Answers each place's groove. */
-std::vector<int> formGrooves(Measurement& measurement,
+ * first: two places on one sound by the smaller one's successions, two
+ * on different sounds (Tuning::other_sound_turn) by each one's. Answers
+ * each place's groove. */
+std::vector<int> formGrooves(Measurement& measurement, const Cells& cells,
                              const std::vector<int>& place_of,
                              int place_count, const Tuning& tuning) {
   const int count = measurement.cell_count;
   std::vector<int> sizes((size_t)place_count, 0);
+  // Where each place's cells stand between the take's two sounds, per
+  // band: the mean of their turns.
+  std::vector<double> stands((size_t)place_count * kBandCount, 0.0);
+  for (int cell = 0; cell < count; ++cell) {
+    const int place = place_of[(size_t)cell];
+    if (place < 0) continue;
+    for (int band = 0; band < kBandCount; ++band) {
+      stands[(size_t)place * kBandCount + (size_t)band] +=
+          cells.turned[band][(size_t)cell];
+    }
+  }
+  const auto onOtherSounds = [&stands, &sizes, &tuning](int a, int b) {
+    for (int band = 0; band < kBandCount; ++band) {
+      const double apart =
+          stands[(size_t)a * kBandCount + (size_t)band] / (double)sizes[(size_t)a] -
+          stands[(size_t)b * kBandCount + (size_t)band] / (double)sizes[(size_t)b];
+      if (std::abs(apart) >= tuning.other_sound_turn) return true;
+    }
+    return false;
+  };
   // A place's successions: its cells followed by a cell of any place,
   // and its cells following one.
   std::vector<int> successions((size_t)place_count, 0);
@@ -978,8 +1164,12 @@ std::vector<int> formGrooves(Measurement& measurement,
       const int between = follows[(size_t)a * (size_t)place_count + (size_t)b] +
                           follows[(size_t)b * (size_t)place_count + (size_t)a];
       const int smaller = sizes[(size_t)a] <= sizes[(size_t)b] ? a : b;
-      const double needed =
-          tuning.succession_share * (double)successions[(size_t)smaller];
+      const int larger = smaller == a ? b : a;
+      const int most = onOtherSounds(a, b)
+                           ? std::max(successions[(size_t)smaller],
+                                      successions[(size_t)larger])
+                           : successions[(size_t)smaller];
+      const double needed = tuning.succession_share * (double)most;
       if (between > 0 && (double)between >= needed) {
         const int root_a = rootOf(a);
         const int root_b = rootOf(b);
@@ -1379,6 +1569,7 @@ void measureCells(Measurement& measurement, const Cells& cells,
     Cell& out = measurement.cells[(size_t)cell];
     for (int band = 0; band < kBandCount; ++band) {
       out.hit_count += (int)cells.offsets[band][(size_t)cell].size();
+      out.ring_db[band] = cells.ring_db[band][(size_t)cell];
     }
     out.odd = place_of[(size_t)cell] < 0;
     out.place = place_of[(size_t)cell];
@@ -1601,9 +1792,12 @@ Tuning inRange(Tuning tuning) {
         &tuning.level_window_ms[kMidBand], &tuning.level_window_ms[kHighBand],
         &tuning.hit_spacing_ms, &tuning.blur_ms, &tuning.fingerprint_step_ms,
         &tuning.lean_search_ms, &tuning.usual_place_spacing_ms,
-        &tuning.ringing_window_ms}) {
+        &tuning.ringing_window_ms, &tuning.ring_stroke_ms,
+        &tuning.ring_window_ms}) {
     *length = atLeast(*length, kLeast);
   }
+  // A ring's floor is at or under the stroke it is measured from.
+  tuning.ring_floor_db = -atLeast(-tuning.ring_floor_db, 0.0);
   // A toll or a weight under nothing would pay a pick for what it should
   // cost; a threshold under nothing is met by everything.
   for (double* amount :
@@ -1611,7 +1805,9 @@ Tuning inRange(Tuning tuning) {
         &tuning.hit_hold_release_db_per_second[kMidBand],
         &tuning.hit_hold_release_db_per_second[kHighBand],
         &tuning.hit_minimum_rise, &tuning.pattern_tolerance,
-        &tuning.groove_over_chance, &tuning.seam_lean_span_ms,
+        &tuning.ring_same_db, &tuning.ring_apart_db,
+        &tuning.groove_over_chance,
+        &tuning.seam_lean_span_ms,
         &tuning.unmeasured_scatter_ms, &tuning.lean_weight,
         &tuning.scatter_weight, &tuning.level_weight,
         &tuning.unlikeness_weight, &tuning.fade_ms, &tuning.attack_ms,
@@ -1627,6 +1823,7 @@ Tuning inRange(Tuning tuning) {
        {&tuning.loud_percentile, &tuning.attack_start_share,
         &tuning.strong_hit_percentile, &tuning.best_likeness_percentile,
         &tuning.alike, &tuning.same_place_likeness, &tuning.succession_share,
+        &tuning.other_sound_turn,
         &tuning.usual_place_share}) {
     *share = std::min(atLeast(*share, 0.0), 1.0);
   }
@@ -1790,6 +1987,9 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
             });
   measurement.cell_count = (int)(take.sample_count / take.quantum);
   const Cells cells = readCells(take, reading, band_hits, tuning);
+  for (int band = 0; band < kBandCount; ++band) {
+    measurement.sounds[band] = cells.sounds[band];
+  }
   const int count = measurement.cell_count;
   StageClock pairs_clock;
   measurement.likeness.assign((size_t)count * (size_t)count, 0.0f);
@@ -1833,7 +2033,7 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
     return measurement;
   }
   const std::vector<int> groove_of_place =
-      formGrooves(measurement, place_of, place_count, tuning);
+      formGrooves(measurement, cells, place_of, place_count, tuning);
   stage.places_ms = clock.lap();
   measureCells(measurement, cells, place_of, groove_of_place, place_count,
                tuning);

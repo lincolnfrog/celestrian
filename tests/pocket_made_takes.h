@@ -5,10 +5,13 @@
  * plays a Bar — strokes at shares of Q — and every stroke may be played
  * late or early by a law the test gives.
  *
- * The four drums are sums of sines under an envelope, each inside one
+ * The five drums are sums of sines under an envelope, each inside one
  * of Pocket's bands: the kick under 150 Hz, the snare between 400 Hz
- * and 1.8 kHz, the hat and the crash above 5.5 kHz. Nothing is random:
- * `chanceOf` is a hash, so a take is the same on every run.
+ * and 1.8 kHz, the hat, the ride and the crash above 5.5 kHz. The ride
+ * is the hat's own stroke with a wash sounding on under it: the two
+ * start alike and differ only in what follows. A take may be given a
+ * room: a steady hiss, as loud as the test says cell by cell. Nothing is
+ * random: `chanceOf` is a hash, so a take is the same on every run.
  */
 #pragma once
 
@@ -19,7 +22,7 @@
 
 namespace celestrian::made_takes {
 
-enum class Drum { KICK, SNARE, HAT, CRASH };
+enum class Drum { KICK, SNARE, HAT, CRASH, RIDE };
 
 /** One stroke of a cell: which drum, where in the cell as a share of Q,
  * how hard. */
@@ -41,6 +44,9 @@ struct Program {
   std::function<double(int cell, int stroke)> late_ms = [](int, int) {
     return 0.0;
   };
+  /** The room: how loud a steady hiss sounds all through cell `cell`
+   * (the most a sample of it reaches). None where unset. */
+  std::function<double(int cell)> hiss;
 };
 
 /** A value in [−1, 1) fixed by (cell, stroke, seed). */
@@ -62,11 +68,17 @@ inline std::vector<float> soundOf(Drum drum, double sample_rate) {
     double low_hz, high_hz;
     int partials;
     double attack_seconds, decay_seconds, length_seconds, level;
+    /** The wash: this share of the stroke, dying away this slowly. */
+    double wash = 0.0;
+    double wash_decay_seconds = 1.0;
   };
   Recipe recipe{6500.0, 12000.0, 24, 0.0005, 0.015, 0.08, 0.2};  // the hat
   if (drum == Drum::KICK) recipe = {55.0, 65.0, 2, 0.004, 0.08, 0.35, 0.5};
   if (drum == Drum::SNARE) recipe = {400.0, 1800.0, 16, 0.002, 0.05, 0.25, 0.35};
   if (drum == Drum::CRASH) recipe = {5500.0, 13000.0, 40, 0.001, 0.7, 3.0, 0.3};
+  if (drum == Drum::RIDE) {
+    recipe = {6500.0, 12000.0, 24, 0.0005, 0.015, 0.9, 0.2, 0.3, 0.25};
+  }
   const double pi = 3.14159265358979323846;
   const int64_t length = (int64_t)(recipe.length_seconds * sample_rate);
   std::vector<float> sound((size_t)length, 0.0f);
@@ -91,9 +103,11 @@ inline std::vector<float> soundOf(Drum drum, double sample_rate) {
             : 1.0;
     // The last tenth runs out to nothing, so a sound ends without a step.
     const double left = (double)(length - index) / (0.1 * (double)length);
-    sound[(size_t)index] *= (float)(scale * attack *
-                                    std::exp(-seconds / recipe.decay_seconds) *
-                                    std::min(1.0, left));
+    const double envelope =
+        std::exp(-seconds / recipe.decay_seconds) +
+        recipe.wash * std::exp(-seconds / recipe.wash_decay_seconds);
+    sound[(size_t)index] *=
+        (float)(scale * attack * envelope * std::min(1.0, left));
   }
   return sound;
 }
@@ -116,6 +130,7 @@ inline std::vector<float> render(const Program& program) {
       soundOf(Drum::SNARE, program.sample_rate),
       soundOf(Drum::HAT, program.sample_rate),
       soundOf(Drum::CRASH, program.sample_rate),
+      soundOf(Drum::RIDE, program.sample_rate),
   };
   for (int cell = 0; cell < program.cells; ++cell) {
     const Bar bar = program.bar(cell);
@@ -131,6 +146,21 @@ inline std::vector<float> render(const Program& program) {
       }
     }
   }
+  if (program.hiss) {
+    constexpr int kHissSeed = 77;
+    constexpr int64_t kFold = 1000003;
+    for (int cell = 0; cell < program.cells; ++cell) {
+      const double level = program.hiss(cell);
+      if (level <= 0.0) continue;
+      const int64_t start = (int64_t)cell * program.quantum;
+      for (int64_t position = start; position < start + program.quantum;
+           ++position) {
+        take[(size_t)position] += (float)(
+            level * chanceOf((int)(position % kFold), (int)(position / kFold),
+                             kHissSeed));
+      }
+    }
+  }
   return take;
 }
 
@@ -142,6 +172,15 @@ inline Bar straightFour() {
   Bar bar = {{Drum::KICK, 0.0}, {Drum::KICK, 0.5},
              {Drum::SNARE, 0.25}, {Drum::SNARE, 0.75}};
   for (int hat = 0; hat < 8; ++hat) bar.push_back({Drum::HAT, hat / 8.0});
+  return bar;
+}
+
+/** `bar` with the right hand moved to the ride: every hat a ride stroke,
+ * at the same place and as hard. */
+inline Bar onRide(Bar bar) {
+  for (Stroke& stroke : bar) {
+    if (stroke.drum == Drum::HAT) stroke.drum = Drum::RIDE;
+  }
   return bar;
 }
 

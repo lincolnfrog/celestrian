@@ -16,7 +16,9 @@
  *     its attack starts — a drum's own ringing makes none;
  *   - the take is cut into whole-Q CELLS (cell k = [kQ, (k+1)Q)); a
  *     cell's fingerprint is its hits — which band, when, how hard — with
- *     each band counting the same over the take;
+ *     each band counting the same over the take, and each band's part
+ *     turned by the band's RING: how long its strokes sound on. The same
+ *     strokes on a ride and on a closed hi-hat are two different cells;
  *   - the PATTERN is the smallest count of cells after which the playing
  *     comes round; cells that are alike form the GROOVES; a cell alike
  *     to none is ODD; a take whose cells are no more alike than chance
@@ -57,7 +59,7 @@
 namespace celestrian::dsp::pocket {
 
 /** Raised with every change to Tuning's defaults or to the method. */
-inline constexpr int kMeasurementVersion = 4;
+inline constexpr int kMeasurementVersion = 5;
 
 inline constexpr int kBandCount = 3;  // low, mid, high
 inline constexpr int kLowBand = 0;
@@ -130,6 +132,35 @@ struct Tuning {
   double blur_ms = 20.0;
   /** The fingerprint is sampled this often. */
   double fingerprint_step_ms = 5.0;
+  /** A stroke's RING — how far the band falls before its next stroke:
+   * the least of the band's levels between the two, read over windows
+   * of ring_window_ms, in dB against the stroke's own level — the
+   * band's over this long from where the stroke starts. A stroke that
+   * sounds on until the next (a ride) reads near 0; one with silence
+   * after it (a closed hi-hat) reads far under it. A stroke the band's
+   * next one follows sooner than both lengths together is not read. A
+   * cell's ring in a band is the mean of the shorter-ringing half of its
+   * strokes, by their weight: what the hand keeps time on, not a crash
+   * that rings over a few of them. */
+  double ring_stroke_ms = 20.0;
+  double ring_window_ms = 20.0;
+  /** A ring is read no lower than this, and no higher than 0: a band
+   * this far under a stroke before the next has fallen silent, and how
+   * silent tells the room, not the drum. */
+  double ring_floor_db = -30.0;
+  /** A take's TWO SOUNDS in a band: its cells' rings parted in the two
+   * lots that lie closest about their own means, each of at least
+   * minimum_place_cells cells. Means nearer than ring_same_db are one
+   * sound, and the ring is left out of the band's likeness: a take
+   * played on one sound is measured by its strokes alone. Means
+   * ring_apart_db apart or more are two sounds: a cell at the one and a
+   * cell at the other share nothing in that band, however alike their
+   * strokes, and a cell between them shares with each by the cosine of
+   * its part of the quarter turn between them. Between the two lengths
+   * the turn is the share of the way. At ring_apart_db 0 the ring is
+   * left out. */
+  double ring_same_db = 5.0;
+  double ring_apart_db = 10.0;
   /** HOW ALIKE CELLS EVER ARE in a take: this percentile of its
    * likenesses — of each cell to the one a pattern on, and of each cell
    * to its place's usual cell. A steady take and a loose one sit on
@@ -164,6 +195,15 @@ struct Tuning {
    * groove, a stretch of other playing with one way in and one way out
    * is another. */
   double succession_share = 0.25;
+  /** Two places stand on DIFFERENT SOUNDS when in some band their cells'
+   * rings lie, in the mean, at least this share of a quarter turn apart
+   * (Tuning::ring_same_db). Such places are one groove only when the
+   * successions between them are a succession_share of each one's, not
+   * of the smaller alone: bars that alternate between two sounds are a
+   * figure, a stretch on the ride after a stretch on the hi-hat is
+   * another groove (Q-P2), whatever few bars lead from one to the
+   * other. */
+  double other_sound_turn = 0.5;
 
   // --- Tight (§3.4).
   /** The lean's reach. Hits within this of the Q line before it count
@@ -293,6 +333,11 @@ struct Cell {
   double scatter_ms = 0.0;
   /** The cell's level against its place's usual level. */
   double level_db = 0.0;
+  /** Each band's ring in the cell (Tuning::ring_stroke_ms): near 0 where
+   * its strokes sound on, far under it where they are over at once. A
+   * cell with no stroke to read in a band is given the point half way
+   * between the take's two sounds in it; 0 where the take holds none. */
+  double ring_db[kBandCount] = {};
   /** Hits laid on usual places, and usual places left without a hit. */
   int matched_hits = 0;
   int missed_places = 0;
@@ -399,6 +444,17 @@ struct Candidate {
   bool holds_unchosen_cell = false;
 };
 
+/** A take's two sounds in one band (Tuning::ring_same_db): the means of
+ * the two lots its cells' rings part in, and how far a cell at the one
+ * is turned from a cell at the other — 0 for one sound, 1 for two that
+ * share nothing. Both means are the same, and the turn 0, where the
+ * rings do not part: fewer cells read than two lots need. */
+struct Sounds {
+  double short_db = 0.0;
+  double long_db = 0.0;
+  double turn = 0.0;
+};
+
 /** What a take holds. */
 struct Measurement {
   int version = kMeasurementVersion;
@@ -416,6 +472,7 @@ struct Measurement {
   int company_cells = 1;
 
   std::vector<Hit> hits;  // by position, then band
+  Sounds sounds[kBandCount];
   std::vector<Cell> cells;
   std::vector<Place> places;
   /** Most played first. */

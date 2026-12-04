@@ -16,6 +16,12 @@
  *       and never chosen; two grooves give candidates in Another's order;
  *       strokes at random hold no groove: the take is left as played,
  *       nothing in it is picked or judged, and the verdict says why;
+ *       the same strokes on a ride and on a hi-hat are two grooves, a
+ *       pick keeps to one and Another steps to the other, bars of the
+ *       one inside a stretch of the other or not; bars that alternate
+ *       between the two are one figure; a take on one sound is read as
+ *       if the ring were not there, and neither a crash over a cell's
+ *       first strokes nor a cell that drops strokes is a second sound;
  *   (d) the choice: a planted best stretch is the pick; a planted flub —
  *       or a one-off fill, or silence — is dropped by a splice that is
  *       not charged for what it skips (the brief's 57–59 + 71 of 168); a
@@ -63,14 +69,31 @@ static_assert(pocket::kMaxPieces == timing::TimeMap::kMaxSegments,
               "a pick has at most as many pieces as the engine's map holds");
 
 pocket::Measurement measureOf(const made::Program& program,
-                          const std::vector<float>& take, int company = 1) {
+                          const std::vector<float>& take, int company = 1,
+                          const pocket::Tuning& tuning = {}) {
   pocket::Take input;
   input.samples = take.data();
   input.sample_count = (int64_t)take.size();
   input.sample_rate = program.sample_rate;
   input.quantum = program.quantum;
   input.company_cells = company;
-  return pocket::measure(input);
+  return pocket::measure(input, tuning);
+}
+
+/** Straight fours, a few ms loose, with the right hand on the ride in
+ * the cells `on_ride` names and on the hi-hat in the rest: every stroke
+ * where it was, as hard as it was. */
+made::Program rideProgram(int cells, std::function<bool(int)> on_ride) {
+  made::Program program;
+  program.cells = cells;
+  program.bar = [on_ride](int cell) {
+    return on_ride(cell) ? made::onRide(made::straightFour())
+                         : made::straightFour();
+  };
+  program.late_ms = [](int cell, int stroke) {
+    return 4.0 * made::chanceOf(cell, stroke, 12);
+  };
+  return program;
 }
 
 /** A program of straight fours in which `tight(cell)` cells are played
@@ -697,6 +720,195 @@ class PocketTests : public juce::UnitTest {
              "a region over an odd cell says it holds one");
     }
 
+    beginTest("(c) the same strokes on a ride and on a hi-hat are two "
+              "grooves; a pick keeps to one and Another steps to the other");
+    {
+      pocket::Tuning ring_left_out;
+      ring_left_out.ring_apart_db = 0.0;
+      const int high = pocket::kHighBand;
+
+      // Cells 14 to 29 are played on the ride.
+      const auto stretch = [](int cell) { return cell >= 14 && cell < 30; };
+      const made::Program program = rideProgram(44, stretch);
+      const std::vector<float> take = made::render(program);
+      const pocket::Measurement measurement = measureOf(program, take);
+      expectEquals(measurement.cells[20].hit_count,
+                   measurement.cells[5].hit_count,
+                   "a bar on the ride holds the hits a bar on the hi-hat does");
+      const pocket::Sounds& top = measurement.sounds[high];
+      expectEquals(top.turn, 1.0, "the top band holds two sounds, fully apart");
+      expect(top.long_db - top.short_db >= 15.0,
+             "the ride sounds on where the hi-hat is over (" +
+                 juce::String(top.short_db, 1) + " and " +
+                 juce::String(top.long_db, 1) + " dB)");
+      expectEquals(measurement.sounds[pocket::kLowBand].turn, 0.0,
+                   "the kick is one sound");
+      expectEquals(measurement.sounds[pocket::kMidBand].turn, 0.0,
+                   "the snare is one sound");
+      expectEquals((int)measurement.grooves.size(), 2, "two grooves");
+      if (measurement.grooves.size() == 2) {
+        expectEquals(measurement.grooves[0].cell_count, 28,
+                     "the hi-hat's, played most, comes first");
+        expectEquals(measurement.grooves[1].cell_count, 16, "then the ride's");
+      }
+      const double half_way = 0.5 * (top.short_db + top.long_db);
+      for (int cell = 0; cell < measurement.cell_count; ++cell) {
+        const pocket::Cell& one = measurement.cells[(size_t)cell];
+        expect(!one.odd, "no cell is odd (cell " + juce::String(cell) + ")");
+        expectEquals(one.groove, stretch(cell) ? 1 : 0,
+                     "cell " + juce::String(cell) + " is of its sound's groove");
+        expect((one.ring_db[high] > half_way) == stretch(cell),
+               "...and rings as its sound does (cell " + juce::String(cell) +
+                   ", " + juce::String(one.ring_db[high], 1) + " dB)");
+      }
+      const std::vector<pocket::Candidate> candidates =
+          pocket::choose(measurement, 4, 4);
+      expectEquals((int)candidates.size(), 4, "four candidates");
+      expectLegal(measurement, candidates, "ride and hi-hat");
+      if (candidates.size() == 4) {
+        expectEquals(candidates[0].groove, 0, "first a loop on the hi-hat");
+        expectEquals(candidates[1].groove, 1, "Another: a loop on the ride");
+      }
+      for (const pocket::Candidate& candidate : candidates) {
+        for (const int cell : candidate.cells) {
+          expect(stretch(cell) == (candidate.groove == 1),
+                 "a pick keeps to one sound (cell " + juce::String(cell) + ")");
+        }
+      }
+      // With the ring left out the strokes are all there is, and they
+      // are the same all through.
+      const pocket::Measurement without =
+          measureOf(program, take, 1, ring_left_out);
+      expectEquals((int)without.grooves.size(), 1,
+                   "with the ring left out the take is one groove");
+      if (!without.grooves.empty()) {
+        expectEquals(without.grooves[0].cell_count, 44, "...of every cell");
+      }
+
+      // A bar back on the hi-hat now and then does not make the ride's
+      // stretch one groove with the hi-hat's: 18, 22 and 26 are played
+      // on the hi-hat, and so is 14.
+      const auto broken = [](int cell) {
+        return cell >= 14 && cell < 30 && cell % 4 != 2;
+      };
+      const made::Program visited = rideProgram(44, broken);
+      const pocket::Measurement parted =
+          measureOf(visited, made::render(visited));
+      expectEquals((int)parted.grooves.size(), 2,
+                   "a stretch on the ride with bars of hi-hat in it is "
+                   "still another groove");
+      if (parted.grooves.size() == 2) {
+        expectEquals(parted.grooves[0].cell_count, 32, "the hi-hat's cells");
+        expectEquals(parted.grooves[1].cell_count, 12, "the ride's");
+      }
+      for (int cell = 0; cell < parted.cell_count; ++cell) {
+        expectEquals(parted.cells[(size_t)cell].groove, broken(cell) ? 1 : 0,
+                     "cell " + juce::String(cell) + " is of its sound's groove");
+      }
+      for (const pocket::Candidate& candidate : pocket::choose(parted, 4, 4)) {
+        for (const int cell : candidate.cells) {
+          expect(broken(cell) == (candidate.groove == 1),
+                 "a pick keeps to one sound (cell " + juce::String(cell) + ")");
+        }
+      }
+
+      // Bars that alternate between the two all through are a figure:
+      // one groove, of two places, and a pick holds it whole.
+      const made::Program alternating =
+          rideProgram(44, [](int cell) { return cell % 2 == 1; });
+      const pocket::Measurement figure =
+          measureOf(alternating, made::render(alternating));
+      expectEquals(figure.sounds[high].turn, 1.0, "two sounds");
+      expectEquals(figure.pattern, 2, "the figure comes round every 2Q");
+      expectEquals((int)figure.grooves.size(), 1,
+                   "bars that alternate between two sounds are one groove");
+      expectEquals((int)figure.places.size(), 2, "...of two places");
+      const std::vector<pocket::Candidate> loops = pocket::choose(figure, 4, 1);
+      expectEquals((int)loops.size(), 1, "a pick");
+      if (loops.size() == 1) {
+        expectEquals(loops[0].cells.front() % 2,
+                     1 - loops[0].cells.back() % 2,
+                     "a 4Q pick holds the figure whole");
+      }
+    }
+
+    beginTest("(c) a take on one sound is read as if the ring were not "
+              "there; a crash over a cell's first strokes is no second sound");
+    {
+      pocket::Tuning ring_left_out;
+      ring_left_out.ring_apart_db = 0.0;
+      const made::Program plain = straightProgram(
+          40, 12.0, 2, [](int cell) { return cell >= 21 && cell <= 24; });
+      const std::vector<float> take = made::render(plain);
+      const pocket::Measurement with = measureOf(plain, take);
+      const pocket::Measurement without =
+          measureOf(plain, take, 1, ring_left_out);
+      for (int band = 0; band < pocket::kBandCount; ++band) {
+        expectEquals(with.sounds[band].turn, 0.0,
+                     "one sound in band " + juce::String(band));
+      }
+      expect(with.likeness == without.likeness,
+             "every cell is as alike to every other as with the ring left out");
+      const std::vector<pocket::Candidate> picks = pocket::choose(with, 4, 3);
+      const std::vector<pocket::Candidate> plain_picks =
+          pocket::choose(without, 4, 3);
+      expectEquals((int)picks.size(), (int)plain_picks.size(), "as many picks");
+      for (size_t index = 0;
+           index < std::min(picks.size(), plain_picks.size()); ++index) {
+        expect(picks[index].cells == plain_picks[index].cells,
+               "the same picks, in the same order");
+        expectEquals(picks[index].cost, plain_picks[index].cost,
+                     "at the same cost");
+      }
+
+      // A room that hisses louder through the first half of the take —
+      // 40 dB under a hat's stroke, then 60 dB under — is still one
+      // sound: under the ring's floor the band has fallen silent.
+      made::Program roomy = straightProgram(40, 3.0, 9, [](int) { return false; });
+      roomy.hiss = [](int cell) { return cell < 20 ? 1.4e-3 : 1.4e-4; };
+      const pocket::Measurement in_room = measureOf(roomy, made::render(roomy));
+      expectEquals(in_room.sounds[pocket::kHighBand].turn, 0.0,
+                   "a louder room is no second sound (the top band's two "
+                   "lots at " +
+                       juce::String(in_room.sounds[pocket::kHighBand].short_db, 1) +
+                       " and " +
+                       juce::String(in_room.sounds[pocket::kHighBand].long_db, 1) +
+                       " dB)");
+      expectEquals((int)in_room.grooves.size(), 1, "the take is one groove");
+      if (!in_room.grooves.empty()) {
+        expectEquals(in_room.grooves[0].cell_count, 40, "...of every cell");
+      }
+
+      // A Q of four seconds, and a crash on the one of every fourth
+      // cell: it rings over half the cell's strokes, and the cell's ring
+      // is what the other half shows.
+      made::Program crashed;
+      crashed.quantum = 4 * 48000;
+      crashed.cells = 24;
+      crashed.bar = [](int cell) {
+        made::Bar bar = made::straightFour();
+        if (cell % 4 == 1) bar.push_back({made::Drum::CRASH, 0.0});
+        return bar;
+      };
+      crashed.late_ms = [](int cell, int stroke) {
+        return 3.0 * made::chanceOf(cell, stroke, 14);
+      };
+      const pocket::Measurement rung =
+          measureOf(crashed, made::render(crashed));
+      const int high = pocket::kHighBand;
+      expectEquals(rung.sounds[high].turn, 0.0,
+                   "a crash now and then is no second sound (the top band's "
+                   "two lots at " + juce::String(rung.sounds[high].short_db, 1) +
+                       " and " + juce::String(rung.sounds[high].long_db, 1) +
+                       " dB)");
+      expectEquals((int)rung.grooves.size(), 1, "the take is one groove");
+      for (int cell = 1; cell + 1 < rung.cell_count; ++cell) {
+        expect(!rung.cells[(size_t)cell].odd,
+               "a bar with a crash on its one is not odd (cell " +
+                   juce::String(cell) + ")");
+      }
+    }
+
     // ------------------------------------------------------------------
     beginTest("(d) a planted best stretch is the pick, as one piece");
     made::Program stretch_program = straightProgram(
@@ -1013,6 +1225,13 @@ class PocketTests : public juce::UnitTest {
              "the bars that drop hats are not called as tight (" +
                  juce::String(thin.spread_ms, 1) + " ms)");
       expect(thin.cost > full.cost + 40.0, "and cost far more");
+      // Fewer strokes of the same drum are no other sound.
+      expectEquals(dropped.sounds[pocket::kHighBand].turn, 0.0,
+                   "bars that drop hats are on the sound the rest are on");
+      expectWithinAbsoluteError(
+          dropped.cells[21].ring_db[pocket::kHighBand],
+          dropped.cells[10].ring_db[pocket::kHighBand], 1.0,
+          "and ring as the whole bars do");
     }
 
     beginTest("(d) a crash ringing across a line is measured, named and "
@@ -1629,7 +1848,22 @@ class PocketTests : public juce::UnitTest {
       wild.best_likeness_percentile = std::numeric_limits<double>::quiet_NaN();
       wild.lead_longest_ms = 1.0e9;
       wild.blur_ms = 0.0;
+      wild.ring_stroke_ms = 0.0;
+      wild.ring_window_ms = -5.0;
+      wild.ring_floor_db = 12.0;
+      wild.ring_same_db = -3.0;
+      wild.ring_apart_db = -1.0;
+      wild.other_sound_turn = 7.0;
       const pocket::Tuning held = pocket::measure(take, wild).tuning;
+      expectEquals(held.ring_stroke_ms, 1.0, "a stroke is read over a "
+                                             "millisecond at least");
+      expectEquals(held.ring_window_ms, 1.0, "and so is what follows it");
+      expectEquals(held.ring_floor_db, 0.0,
+                   "a ring's floor is no higher than the stroke");
+      expectEquals(held.ring_same_db, 0.0, "a distance under nothing is none");
+      expectEquals(held.ring_apart_db, 0.0, "nor the one that parts two sounds");
+      expectEquals(held.other_sound_turn, 1.0,
+                   "a share of a quarter turn is at most the whole of it");
       expectEquals(held.splice_toll, 0.0, "a toll under nothing is none");
       expectEquals(held.company_toll, 0.0, "nor the company's");
       expectEquals(held.lean_weight, 0.0, "a weight under nothing is none");
