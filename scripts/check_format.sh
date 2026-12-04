@@ -16,15 +16,15 @@ FIX=0
 if [ "${1:-}" = "--fix" ]; then FIX=1; shift; fi
 BASE="${1:-origin/main}"
 BASE="$(git merge-base "$BASE" HEAD)"
-GCF="${GIT_CLANG_FORMAT:-git-clang-format}"
+GCF=("${GIT_CLANG_FORMAT:-git-clang-format}" --binary "${CLANG_FORMAT:-clang-format}")
 PATHS=(-- '*.cc' '*.cpp' '*.h' '*.hpp')
 
 if [ "$FIX" = 1 ]; then
-    "$GCF" --force "$BASE" "${PATHS[@]}"
+    "${GCF[@]}" --force "$BASE" "${PATHS[@]}"
     exit 0
 fi
 
-OUT="$("$GCF" --diff "$BASE" HEAD "${PATHS[@]}" || true)"
+OUT="$("${GCF[@]}" --diff "$BASE" HEAD "${PATHS[@]}" || true)"
 if [ -z "$OUT" ] || echo "$OUT" | grep -qE '^(no modified files|clang-format did not modify any files)'; then
     echo "clang-format: changed lines are formatted."
     exit 0
