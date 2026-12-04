@@ -170,7 +170,9 @@ struct Tuning {
    * them. At a fifth, a sound's cells may ring four tenths of the way
    * towards the other and still be wholly on it: 4 dB, where the two
    * are the 10 dB apart that makes them fully two. At 0 every cell is
-   * on the nearer sound; at 1 no ring but the two means is on either. */
+   * on the nearer sound; at 1 no ring but the two means is on either. A
+   * cell with no stroke to read in the band stands half way at any
+   * share. */
   double ring_between_share = 0.2;
   /** HOW ALIKE CELLS EVER ARE in a take: this percentile of its
    * likenesses — of each cell to the one a pattern on, and of each cell
@@ -489,6 +491,10 @@ struct Measurement {
   int company_cells = 1;
 
   std::vector<Hit> hits;  // by position, then band
+  /** Each band's two sounds, read among the cells that stand in a place
+   * by their strokes alone. A take refused for holding no groove holds
+   * none (all 0) when no cell stood in a place, and the two that parted
+   * it when it held a groove until its sounds counted. */
   Sounds sounds[kBandCount];
   std::vector<Cell> cells;
   std::vector<Place> places;

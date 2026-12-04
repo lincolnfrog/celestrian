@@ -2,8 +2,9 @@
 
 > Status: **design, ruled with the owner 2026-11-19. Phase P0 — the
 > offline rig, for a take over an existing Q — is built (2026-11-26):
-> `src/dsp/pocket.h`, `src/headless/pocket_rig.cc`,
-> `tests/pocket_tests.cc`. Nothing is in the app. The owner has
+> `src/dsp/pocket.h`, `src/headless/pocket_rig.cc` (its files of a
+> loop: `pocket_loop_file.h`), `tests/pocket_tests.cc`. Nothing is in
+> the app. The owner has
 > listened to three files of one run (2026-12-03, §9.1); no pick of the
 > present measurement, v6, has been heard.** "Pocket" is a working name
 > (Q-P8). §12
@@ -755,6 +756,57 @@ And docs/README.md said of this document "unbuilt"; it names Phase P0.
 pass**: set on the made take above — a third was too wide for it — and
 heard by nobody.
 
+**After v6 (2026-12-04): a fourth review, of the merged pull request.**
+Three points on Pocket and two on its comments. Each was first made to
+fail as a test on the code as merged. None moves a number at the
+starting values, so the measurement is still v6: the eleven kits read
+as in run `20261203-194331` to the last value on the scoreboard, and
+the mended rig writes that run's thirty files again, byte for byte.
+
+- **A file begun beside a seam had no fades.** The rig held every fade
+  of a file — each seam's, and the file's own two ends — to half the
+  file's shortest stretch, and counted the stretch from the file's
+  first sample to its first seam as one. A region drawn three samples
+  short of a lead before a Q line is heard from three samples before
+  its own wrap: every fade came to one sample, which is none. On a made
+  take that rises evenly, the file began at full level and stepped by
+  0.50 at each wrap, where smoothed no sample of it moves by 0.03. The
+  seams' fade is now the loop's, as the engine's is — 4 ms, or half the
+  loop's shortest run between two seams, wherever the file begins — and
+  the file's two ends are its own: 4 ms each, laid over the finished
+  loop, so one that reaches a seam's fade fades that too
+  (`src/headless/pocket_loop_file.h`, tests (i)). No file of the corpus
+  was touched by it: a region's start must lie from 22 to 38 ms before
+  a Q line to be, and of the eleven regions six start on a line and the
+  nearest of the rest 75 ms before one.
+- **A cell with no stroke to read stood on a sound, not half way, when
+  no part of the way is between the sounds** (`ring_between_share` 0):
+  on the long sound or the short by the last bit of a division. It
+  stands half way at any share. Such a cell is one the band is silent
+  in. A bar of kicks alone is one on the made takes; a bar of kicks and
+  snares is not, the snare's crack being a stroke in the top band; nor
+  is a made roll of 33 strokes 30 ms apart, of which 21 are found and
+  the gaps between them read.
+- **A take refused once its sounds counted said nothing of them.** The
+  refusal left the measurement before the sounds were written to it,
+  and the rig's cell table read "one sound, its two lots at 0.0 and
+  0.0 dB". The sounds are published when they are read. The made take:
+  one figure for the right hand in every bar, on the ride in 24 bars of
+  40 that no rule picks, the kick and the snare thrown afresh in each.
+  Its cells are 2.20 times as alike as chance by their strokes (0.50
+  against 0.23) and 1.96 times once their sounds count (0.35 against
+  0.18); under a groove floor between the two it is a groove by its
+  strokes and is refused at the second forming, saying it holds two
+  sounds at −30.0 and −14.9 dB. A take refused before any cell stood in
+  a place has no sound read, and its table says so — the refused kit's,
+  20260922-04, among them.
+- A take is turned to its sounds once, and the code now refuses to
+  build otherwise; the rig's own description said the owner's file
+  begins at the Q line, where it begins a lead before it.
+
+The same review made three points on the stock effects, which are not
+this document's: session_view.md, the effects bar.
+
 ---
 
 ## 4. Without Q: a first take
@@ -1012,9 +1064,11 @@ line — the longest lead, and what the loop plays there — so it has
 faded in before its first downbeat, as a pick's file has, which is cut
 a lead before its line; until v6's run it began on the line, and the
 fade-in lay over the downbeat. Each seam in them is smoothed as the
-engine's seam fade would smooth it (kernel.md §2), and each file fades
-in and out over the same 4 ms — shortened only where two seams, or a
-seam and an edge of the file, lie closer than two fades. Which of A and B is whose is in
+engine's seam fade would smooth it (kernel.md §2) — over 4 ms,
+shortened only where two seams of the loop lie closer than two fades —
+and each file fades in and out over 4 ms of its own, laid over the
+finished loop, wherever it begins (§3.8, after v6). Which of A and B
+is whose is in
 `blind_key_v<version>_<stamp>.txt`, beside that folder and not in it,
 and is thrown afresh for every run: a key read once gives nothing away
 about the next. Every file carries the version and the stamp, so no run
@@ -1289,15 +1343,20 @@ The first three are pinned for the case with Q by
     refuse a ride beside a loosely held hi-hat, which is the complaint
     v5 was built for. The cut costs a pick little — it keeps to bars
     that ring alike — and each groove has fewer cells to choose from.
-  - **A cell none of whose strokes can be read** — every one followed
-    within 40 ms, a roll that fills the cell — stands half way between
-    the two sounds, and is alike to each in part.
+  - **A cell with no stroke to read in a band** — the band silent in
+    it, or every stroke of it followed within 40 ms — stands half way
+    between the two sounds, whatever share of the way is between them,
+    and what strokes it has there are alike to each in part. No made
+    roll is such a cell: of 33 strokes 30 ms apart 21 are found, and
+    the gaps between them are read (§3.8, after v6).
   - **A groove by its strokes that is none once its sounds count.** The
     places are formed by the strokes alone, and again with each cell
     turned to its sound; a take that clears the groove floor the first
-    time and not the second is left as played. No made take or corpus
-    kit does. Whether such a take should be picked from by its strokes
-    alone has not been put to the owner.
+    time and not the second is left as played, and its measurement says
+    which two sounds parted it. No corpus kit does, nor any made take
+    at the starting values; one made take does under a groove floor set
+    for it (§3.8, after v6). Whether such a take should be picked from
+    by its strokes alone has not been put to the owner.
   - **A fill you play the same way, on another sound,** is a place of
     its groove only when it comes often enough: places on different
     sounds need a quarter of each one's successions between them, which

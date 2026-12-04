@@ -748,7 +748,11 @@ Cells readCells(const Take& take, const Reading& reading,
  * sounds' whole turn on the long one, by a share of it between them. A
  * turn leaves a part's length as it was and shares its hits between the
  * band's two lanes, so cells turned alike are as alike as before. A cell
- * with no stroke to read stands half way. True when any band was turned. */
+ * with no stroke to read stands half way, whatever share of the way is
+ * between the sounds. True when any band was turned.
+ *
+ * A take is turned once: every part must lie wholly in its band's first
+ * lane, as readCells leaves it, and the second lane is written over. */
 bool turnBySound(Cells& cells, const std::vector<int>& place_of,
                  const Tuning& tuning) {
   const double quarter_turn = 1.5707963267948966;
@@ -777,9 +781,12 @@ bool turnBySound(Cells& cells, const std::vector<int>& place_of,
       const double along = (cells.ring_db[band][(size_t)cell] - sounds.short_db) /
                            (sounds.long_db - sounds.short_db);
       const double way =
-          between > 0.0
-              ? std::clamp((along - 0.5 * (1.0 - between)) / between, 0.0, 1.0)
-              : (along >= 0.5 ? 1.0 : 0.0);
+          !cells.ring_read[band][(size_t)cell]
+              ? 0.5
+              : between > 0.0
+                    ? std::clamp((along - 0.5 * (1.0 - between)) / between, 0.0,
+                                 1.0)
+                    : (along >= 0.5 ? 1.0 : 0.0);
       cells.stands[band][(size_t)cell] = way;
       cells.turned[band][(size_t)cell] = way * sounds.turn;
       const double angle = way * sounds.turn * quarter_turn;
@@ -2027,6 +2034,8 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
   // to its sound and the places are formed once more; a take on one
   // sound is done at the first.
   constexpr int kPasses = 2;
+  static_assert(kPasses == 2,
+                "turnBySound turns cells readCells left unturned: once");
   stage.pairs_ms = stage.cells_ms = stage.places_ms = 0.0;
   for (int pass = 0; pass < kPasses; ++pass) {
     StageClock pairs_clock;
@@ -2068,10 +2077,14 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
       measurement.refusal = Refusal::NO_GROOVE;
       return measurement;
     }
-    if (pass + 1 == kPasses || !turnBySound(cells, place_of, tuning)) break;
-  }
-  for (int band = 0; band < kBandCount; ++band) {
-    measurement.sounds[band] = cells.sounds[band];
+    if (pass + 1 == kPasses) break;
+    // The sounds are published as soon as they are read: a take refused
+    // at the second forming says which two parted it.
+    const bool turned = turnBySound(cells, place_of, tuning);
+    for (int band = 0; band < kBandCount; ++band) {
+      measurement.sounds[band] = cells.sounds[band];
+    }
+    if (!turned) break;
   }
   const std::vector<int> groove_of_place =
       formGrooves(measurement, cells, place_of, place_count, tuning);

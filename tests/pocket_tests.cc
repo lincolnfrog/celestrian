@@ -24,7 +24,11 @@
  *       first strokes nor a cell that drops strokes is a second sound;
  *       two cells on one sound are as alike as their strokes, however
  *       their rings differ; cells in no place have no say in what the
- *       two sounds are; a ring is read up to the next stroke;
+ *       two sounds are; a ring is read up to the next stroke; a cell
+ *       with no stroke to read stands half way between the two sounds,
+ *       whatever share of the way is between them; a take refused once
+ *       its sounds count says what they are, and one refused before any
+ *       cell stood in a place holds none;
  *   (d) the choice: a planted best stretch is the pick; a planted flub —
  *       or a one-off fill, or silence — is dropped by a splice that is
  *       not charged for what it skips (the brief's 57–59 + 71 of 168); a
@@ -43,7 +47,12 @@
  *       region bent out of them;
  *   (g) the same take gives the same report, every time;
  *   (h) the length that lands a loop in 15–20 s; the refusals; company;
- *       starting values out of range are brought into it.
+ *       starting values out of range are brought into it;
+ *   (i) a loop as a file to listen to (src/headless/pocket_loop_file.h):
+ *       it starts and ends in silence, steps nowhere and shortens no
+ *       fade, wherever the file begins beside a seam — by each of the
+ *       seam fade's three ways; a short piece shortens every seam's
+ *       fade, as the engine's does.
  */
 
 #include <juce_core/juce_core.h>
@@ -57,6 +66,7 @@
 #include <vector>
 
 #include "../src/dsp/pocket.h"
+#include "../src/headless/pocket_loop_file.h"
 #include "../src/time_map.h"
 #include "pocket_made_takes.h"
 #include "scenario_utils.h"
@@ -67,6 +77,7 @@ namespace {
 
 namespace pocket = dsp::pocket;
 namespace made = made_takes;
+namespace loop_file = pocket_loop_file;
 
 static_assert(pocket::kMaxPieces == timing::TimeMap::kMaxSegments,
               "a pick has at most as many pieces as the engine's map holds");
@@ -1002,6 +1013,131 @@ class PocketTests : public juce::UnitTest {
              "strokes 99 ms and 101 ms apart ring the same (" +
                  juce::String(rings[0], 1) + " and " + juce::String(rings[1], 1) +
                  " dB)");
+    }
+
+    beginTest("(c) a cell with no stroke to read stands half way between the "
+              "two sounds; a take refused once its sounds count says what "
+              "they are");
+    {
+      pocket::Tuning ring_left_out;
+      ring_left_out.ring_apart_db = 0.0;
+      const int high = pocket::kHighBand;
+
+      // Cells 14 to 29 on the ride, and cell 6 its two kicks alone: no
+      // stroke in the top band, where a snare's crack is one.
+      const auto stretch = [](int cell) { return cell >= 14 && cell < 30; };
+      made::Program program = rideProgram(44, stretch);
+      const std::function<made::Bar(int)> played = program.bar;
+      program.bar = [played](int cell) {
+        made::Bar bar = played(cell);
+        if (cell == 6) bar.resize(2);
+        return bar;
+      };
+      const std::vector<float> take = made::render(program);
+      // Whatever share of the way is between the two sounds: a fifth of
+      // it, or none of it — every other cell on the nearer sound.
+      for (const double between : {0.2, 0.0}) {
+        pocket::Tuning shared;
+        shared.ring_between_share = between;
+        const pocket::Measurement measurement =
+            measureOf(program, take, 1, shared);
+        const juce::String tag =
+            "with " + juce::String(between, 1) + " of the way between: ";
+        const pocket::Sounds& top = measurement.sounds[high];
+        expectEquals(top.turn, 1.0, tag + "the top band holds two sounds");
+        if (measurement.cells.size() != 44) continue;
+        const pocket::Cell& unread = measurement.cells[6];
+        expectWithinAbsoluteError(
+            unread.ring_db[high], 0.5 * (top.short_db + top.long_db), 1.0e-9,
+            tag + "a cell with no stroke in the band is given the point half "
+                  "way between its sounds");
+        expectWithinAbsoluteError(unread.sound[high], 0.5, 1.0e-9,
+                                  tag + "...and stands half way");
+        expectEquals(measurement.cells[5].sound[high], 0.0,
+                     tag + "a cell on the hi-hat stands on it");
+        expectEquals(measurement.cells[20].sound[high], 1.0,
+                     tag + "a cell on the ride stands on it");
+      }
+
+      // One figure for the right hand in every bar, on the ride in bars
+      // no rule picks and on the hi-hat in the rest; the kick and the
+      // snare fall where chance puts them, bar by bar. The right hand is
+      // all that makes the bars alike, and once its two sounds count it
+      // does so only for two bars on one sound.
+      made::Program mixed;
+      mixed.cells = 40;
+      mixed.bar = [](int cell) {
+        const made::Drum cymbal = made::chanceOf(cell, 0, 77) > 0.0
+                                      ? made::Drum::RIDE
+                                      : made::Drum::HAT;
+        made::Bar bar;
+        for (const double at : {0.0, 0.11, 0.3, 0.37, 0.61, 0.83}) {
+          bar.push_back({cymbal, at});
+        }
+        for (int stroke = 0; stroke < 4; ++stroke) {
+          bar.push_back({stroke % 2 == 0 ? made::Drum::KICK : made::Drum::SNARE,
+                         0.5 + 0.47 * made::chanceOf(cell, stroke, 41)});
+        }
+        return bar;
+      };
+      const std::vector<float> mixed_take = made::render(mixed);
+      // With no groove floor, how far over chance its cells are alike.
+      pocket::Tuning no_floor;
+      no_floor.groove_over_chance = 0.0;
+      pocket::Tuning no_floor_ring_left_out = no_floor;
+      no_floor_ring_left_out.ring_apart_db = 0.0;
+      const pocket::Measurement by_strokes =
+          measureOf(mixed, mixed_take, 1, no_floor_ring_left_out);
+      const pocket::Measurement by_sounds =
+          measureOf(mixed, mixed_take, 1, no_floor);
+      expect(by_strokes.refusal == pocket::Refusal::NONE &&
+                 by_sounds.refusal == pocket::Refusal::NONE,
+             "with no groove floor the take is measured either way");
+      expectEquals(by_sounds.sounds[high].turn, 1.0, "...and holds two sounds");
+      const double strokes_over_chance =
+          by_strokes.pattern_mean_likeness / by_strokes.chance_likeness;
+      const double sounds_over_chance =
+          by_sounds.pattern_mean_likeness / by_sounds.chance_likeness;
+      expect(sounds_over_chance < strokes_over_chance - 0.1,
+             "its cells are less alike over chance once their sounds count (" +
+                 juce::String(strokes_over_chance, 2) + " by the strokes, " +
+                 juce::String(sounds_over_chance, 2) + " by the sounds)");
+      // A groove floor between the two: the places are formed by the
+      // strokes, the sounds are read among them, and the take is refused
+      // at the second forming.
+      pocket::Tuning strict;
+      strict.groove_over_chance =
+          0.5 * (strokes_over_chance + sounds_over_chance);
+      pocket::Tuning strict_ring_left_out = strict;
+      strict_ring_left_out.ring_apart_db = 0.0;
+      expect(measureOf(mixed, mixed_take, 1, strict_ring_left_out).refusal ==
+                 pocket::Refusal::NONE,
+             "under that floor the strokes alone are a groove");
+      const pocket::Measurement refused =
+          measureOf(mixed, mixed_take, 1, strict);
+      expect(refused.refusal == pocket::Refusal::NO_GROOVE,
+             "...and the take is refused once its sounds count");
+      expectEquals(refused.sounds[high].turn, 1.0,
+                   "the refused take says it holds two sounds in the top band");
+      expectEquals(refused.sounds[high].short_db,
+                   by_sounds.sounds[high].short_db, "...the hi-hat's ring");
+      expectEquals(refused.sounds[high].long_db,
+                   by_sounds.sounds[high].long_db, "...and the ride's");
+      expect(refused.cells.empty() && refused.grooves.empty(),
+             "no cell or groove is published");
+      // A take refused at the first forming has no cell in a place to
+      // read a sound among.
+      const made::Program thrown = randomProgram(40, 6, 31);
+      const pocket::Measurement unformed =
+          measureOf(thrown, made::render(thrown));
+      expect(unformed.refusal == pocket::Refusal::NO_GROOVE,
+             "strokes at random hold no groove");
+      for (int band = 0; band < pocket::kBandCount; ++band) {
+        expect(unformed.sounds[band].turn == 0.0 &&
+                   unformed.sounds[band].short_db == 0.0 &&
+                   unformed.sounds[band].long_db == 0.0,
+               "...and no sound is read in band " + juce::String(band));
+      }
     }
 
     // ------------------------------------------------------------------
@@ -1993,6 +2129,190 @@ class PocketTests : public juce::UnitTest {
              "the pick under a toll of -50 is the pick under none");
       expectWithinAbsoluteError(paid_pick[0].cost, free_pick[0].cost, 1.0e-9,
                                 "at the same cost");
+    }
+
+    // ------------------------------------------------------------------
+    beginTest("(i) a loop as a file: silence at both ends and no step "
+              "between, wherever the file begins beside a seam");
+    {
+      // A take that rises evenly from 0 to 1 steps nowhere itself, so a
+      // step in a file of it is a seam or an edge left unsmoothed.
+      const double rate = 48000.0;
+      const int64_t quantum = 48000;
+      const int64_t size = 4 * quantum;
+      std::vector<float> rising((size_t)size);
+      for (int64_t index = 0; index < size; ++index) {
+        rising[(size_t)index] = (float)((double)index / (double)size);
+      }
+      const auto takeAt = [&rising](int64_t position) {
+        return (double)rising[(size_t)position];
+      };
+      const int64_t fade =
+          (int64_t)std::llround(loop_file::kSeamFadeMs * rate / 1000.0);
+      const int64_t lead = (int64_t)std::llround(30.0 * rate / 1000.0);
+      const auto share = [fade](int64_t index) {
+        const double pi = 3.14159265358979323846;
+        return 0.5 - 0.5 * std::cos(pi * ((double)index + 0.5) / (double)fade);
+      };
+      // A seam crossed over a whole fade moves a sample by a hundredth
+      // at most here, an edge or a dip by two; a seam or an edge left
+      // hard steps by a quarter or more.
+      constexpr double kSmooth = 0.03;
+      const auto steepest = [](const std::vector<float>& file) {
+        double most = 0.0;
+        for (size_t index = 1; index < file.size(); ++index) {
+          most = std::max(most, (double)std::abs(file[index] - file[index - 1]));
+        }
+        return most;
+      };
+      const auto expectSmooth = [&](const std::vector<float>& file,
+                                    const juce::String& tag) {
+        expect(!file.empty(), tag + ": a file is written");
+        if (file.empty()) return;
+        expect(std::abs(file.front()) < 0.01 && std::abs(file.back()) < 0.01,
+               tag + ": the file starts and ends in silence (" +
+                   juce::String(file.front(), 3) + " and " +
+                   juce::String(file.back(), 3) + ")");
+        expect(steepest(file) < kSmooth,
+               tag + ": no sample steps from the one before (the most is " +
+                   juce::String(steepest(file), 4) + ")");
+      };
+      const auto piecesMatch = [](const std::vector<pocket::Piece>& a,
+                                  const std::vector<pocket::Piece>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t index = 0; index < a.size(); ++index) {
+          if (a[index].start != b[index].start || a[index].end != b[index].end) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      // A region of 2Q drawn by hand three samples short of a lead before
+      // a Q line: heard from a lead before the line, the file begins three
+      // samples before the region's own wrap.
+      {
+        const int64_t start = quantum - lead + 3;
+        const int64_t end = start + 2 * quantum;
+        const std::vector<pocket::Piece> cut =
+            loop_file::fromQLine({{start, end}}, quantum, lead);
+        expect(piecesMatch(cut, {{end - 3, end}, {start, end - 3}}),
+               "three samples short of the lead: the file begins three "
+               "samples before the wrap");
+        const std::vector<float> file =
+            loop_file::renderLoop(rising, cut, 0, rate, 1.0f);
+        expectSmooth(file, "three samples short of the lead");
+        // The second time round the wrap is crossed over the whole fade:
+        // the take running on past the region's end, into its start.
+        const int64_t wrap = 3 + 2 * quantum;
+        double furthest = 0.0;
+        for (int64_t index = 0; index < fade; ++index) {
+          const double crossed = share(index) * takeAt(start + index) +
+                                 (1.0 - share(index)) * takeAt(end + index);
+          furthest = std::max(
+              furthest, std::abs((double)file[(size_t)(wrap + index)] - crossed));
+        }
+        expect(furthest < 1.0e-6,
+               "...and its wrap is crossed over the whole 4 ms (the furthest "
+               "sample is " + juce::String(furthest, 6) + " off)");
+      }
+
+      // Three samples over the lead: the file ends three samples after
+      // the wrap, and the wrap's fade runs on into the file's own.
+      {
+        const int64_t start = quantum - lead - 3;
+        const int64_t end = start + 2 * quantum;
+        const std::vector<pocket::Piece> cut =
+            loop_file::fromQLine({{start, end}}, quantum, lead);
+        expect(piecesMatch(cut, {{start + 3, end}, {start, start + 3}}),
+               "three samples over the lead: the file ends three samples "
+               "after the wrap");
+        const std::vector<float> file =
+            loop_file::renderLoop(rising, cut, 0, rate, 1.0f);
+        expectSmooth(file, "three samples over the lead");
+        expectEquals((int)file.size(), (int)(4 * quantum + fade),
+                     "the take runs on, so the file does, by one fade");
+        const int64_t wrap = 2 * quantum - 3;
+        double furthest = 0.0;
+        for (int64_t index = 0; index < fade; ++index) {
+          const double crossed = share(index) * takeAt(start + index) +
+                                 (1.0 - share(index)) * takeAt(end + index);
+          furthest = std::max(
+              furthest, std::abs((double)file[(size_t)(wrap + index)] - crossed));
+        }
+        expect(furthest < 1.0e-6,
+               "...and its first wrap is crossed over the whole 4 ms (the "
+               "furthest sample is " + juce::String(furthest, 6) + " off)");
+      }
+
+      // A region that ends with the take: nothing runs on past it, and
+      // the wrap is crossed into what leads up to the region's start.
+      {
+        const int64_t start = 2 * quantum - lead + 3;
+        const std::vector<pocket::Piece> cut =
+            loop_file::fromQLine({{start, size}}, quantum, lead);
+        expect(piecesMatch(cut, {{size - 3, size}, {start, size - 3}}),
+               "a region to the take's end, three samples short of the lead");
+        const std::vector<float> file =
+            loop_file::renderLoop(rising, cut, 0, rate, 1.0f);
+        expectSmooth(file, "a region to the take's end");
+        const int64_t wrap = 3 + (size - start);
+        double furthest = 0.0;
+        for (int64_t index = 0; index < fade; ++index) {
+          const double crossed =
+              (1.0 - share(index)) * takeAt(size - fade + index) +
+              share(index) * takeAt(start - fade + index);
+          furthest = std::max(
+              furthest,
+              std::abs((double)file[(size_t)(wrap - fade + index)] - crossed));
+        }
+        expect(furthest < 1.0e-6,
+               "...and its wrap is crossed over the whole 4 ms before the "
+               "seam (the furthest sample is " + juce::String(furthest, 6) +
+                   " off)");
+      }
+
+      // The whole take as the loop: nothing lies past either end, and the
+      // wrap dips. Begun three samples before it, and three after.
+      {
+        const std::vector<float> before = loop_file::renderLoop(
+            rising, {{size - 3, size}, {0, size - 3}}, 0, rate, 1.0f);
+        expectSmooth(before, "the whole take, begun three samples before the "
+                             "wrap");
+        expect(before.size() == (size_t)(2 * size) &&
+                   std::abs(before[(size_t)(3 + size - 1)]) < 0.01,
+               "...and the take's last sample, the loudest, dips to silence "
+               "at the wrap");
+        const std::vector<float> after = loop_file::renderLoop(
+            rising, {{3, size}, {0, 3}}, 0, rate, 1.0f);
+        expectSmooth(after, "the whole take, begun three samples after the "
+                            "wrap");
+      }
+
+      // A piece of 100 samples: every seam's fade is half of it, as the
+      // engine's is (kernel.md §2), whichever piece the file begins at.
+      {
+        const std::vector<pocket::Piece> pieces = {
+            {quantum, 2 * quantum}, {3 * quantum, 3 * quantum + 100}};
+        for (const size_t first : {(size_t)0, (size_t)1}) {
+          const std::vector<float> file =
+              loop_file::renderLoop(rising, pieces, first, rate, 1.0f);
+          const juce::String tag =
+              "a piece of 100 samples, begun at piece " + juce::String((int)first);
+          expect(!file.empty() && std::abs(file.front()) < 0.01 &&
+                     std::abs(file.back()) < 0.01,
+                 tag + ": the file starts and ends in silence");
+          // Where the long piece comes in the second time round.
+          const int64_t seam = first == 0 ? quantum + 100 : 100 + quantum + 100;
+          if ((int64_t)file.size() < seam + 60) continue;
+          expect(std::abs((double)file[(size_t)(seam + 49)] -
+                          takeAt(quantum + 49)) > 1.0e-5,
+                 tag + ": 49 samples past a seam its fade is not over");
+          expectWithinAbsoluteError((double)file[(size_t)(seam + 50)],
+                                    takeAt(quantum + 50), 1.0e-6,
+                                    tag + ": 50 samples past it, it is");
+        }
+      }
     }
   }
 };
