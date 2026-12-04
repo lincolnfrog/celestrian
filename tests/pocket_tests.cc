@@ -22,6 +22,9 @@
  *       between the two are one figure; a take on one sound is read as
  *       if the ring were not there, and neither a crash over a cell's
  *       first strokes nor a cell that drops strokes is a second sound;
+ *       two cells on one sound are as alike as their strokes, however
+ *       their rings differ; cells in no place have no say in what the
+ *       two sounds are; a ring is read up to the next stroke;
  *   (d) the choice: a planted best stretch is the pick; a planted flub —
  *       or a one-off fill, or silence — is dropped by a splice that is
  *       not charged for what it skips (the brief's 57–59 + 71 of 168); a
@@ -907,6 +910,98 @@ class PocketTests : public juce::UnitTest {
                "a bar with a crash on its one is not odd (cell " +
                    juce::String(cell) + ")");
       }
+    }
+
+    beginTest("(c) cells on one sound are as alike as their strokes, however "
+              "their rings differ; cells in no place have no say in the sounds");
+    {
+      pocket::Tuning ring_left_out;
+      ring_left_out.ring_apart_db = 0.0;
+      const int high = pocket::kHighBand;
+
+      // A hi-hat held a little more or less closed from bar to bar, and
+      // cells 14 to 29 on the ride.
+      const auto stretch = [](int cell) { return cell >= 14 && cell < 30; };
+      made::Program program = rideProgram(44, stretch);
+      program.hat_decay_seconds = [](int cell) {
+        return made::chanceOf(cell, 0, 31) > 0.0 ? 0.043 : 0.032;
+      };
+      const std::vector<float> take = made::render(program);
+      const pocket::Measurement measurement = measureOf(program, take);
+      const pocket::Measurement without =
+          measureOf(program, take, 1, ring_left_out);
+      const pocket::Sounds& top = measurement.sounds[high];
+      double least_hat = 0.0;
+      double most_hat = -100.0;
+      for (int cell = 0; cell < measurement.cell_count; ++cell) {
+        if (stretch(cell)) continue;
+        least_hat = std::min(least_hat, measurement.cells[(size_t)cell].ring_db[high]);
+        most_hat = std::max(most_hat, measurement.cells[(size_t)cell].ring_db[high]);
+      }
+      expect(most_hat - least_hat >= 4.0,
+             "the hi-hat's bars ring 4 dB or more apart (" +
+                 juce::String(least_hat, 1) + " to " + juce::String(most_hat, 1) +
+                 " dB)");
+      expectEquals(top.turn, 1.0, "the ride is still a second sound");
+      double furthest = 0.0;
+      for (int a = 0; a < measurement.cell_count; ++a) {
+        for (int b = 0; b < measurement.cell_count; ++b) {
+          if (stretch(a) != stretch(b)) continue;
+          furthest = std::max(
+              furthest, (double)std::abs(measurement.likenessOf(a, b) -
+                                         without.likenessOf(a, b)));
+        }
+      }
+      expect(furthest < 1.0e-4,
+             "two cells on one sound are as alike as with the ring left out "
+             "(the furthest pair is " + juce::String(furthest, 4) + " off)");
+      expectEquals((int)measurement.grooves.size(), 2, "two grooves");
+      for (int cell = 0; cell < measurement.cell_count; ++cell) {
+        expectEquals(measurement.cells[(size_t)cell].groove, stretch(cell) ? 1 : 0,
+                     "cell " + juce::String(cell) + " is of its sound's groove");
+        expectEquals(measurement.cells[(size_t)cell].sound[high],
+                     stretch(cell) ? 1.0 : 0.0,
+                     "...and stands on its sound, not between the two");
+      }
+
+      // Three bars of crashes at the end, no two alike: they are in no
+      // place, and a take played on one hi-hat stays one sound.
+      made::Program ended = straightProgram(40, 3.0, 17, [](int) { return false; });
+      ended.bar = [](int cell) {
+        if (cell == 37) return made::Bar{{made::Drum::CRASH, 0.0}};
+        if (cell == 38) {
+          return made::Bar{{made::Drum::CRASH, 0.25}, {made::Drum::CRASH, 0.6}};
+        }
+        if (cell == 39) return made::Bar{{made::Drum::CRASH, 0.4}};
+        return made::straightFour();
+      };
+      const std::vector<float> ended_take = made::render(ended);
+      const pocket::Measurement crashes = measureOf(ended, ended_take);
+      const pocket::Measurement plain =
+          measureOf(ended, ended_take, 1, ring_left_out);
+      for (int band = 0; band < pocket::kBandCount; ++band) {
+        expectEquals(crashes.sounds[band].turn, 0.0,
+                     "cells in no place make no second sound (band " +
+                         juce::String(band) + ")");
+      }
+      expect(crashes.likeness == plain.likeness,
+             "...and every cell is as alike to every other as with the ring "
+             "left out");
+
+      // A ring is read up to the next stroke: the same open hi-hat with
+      // its strokes 99 ms apart and 101 ms apart rings the same.
+      double rings[2] = {0.0, 0.0};
+      for (int which = 0; which < 2; ++which) {
+        made::Program spaced = straightProgram(12, 0.0, 3, [](int) { return true; });
+        spaced.quantum = which == 0 ? 38016 : 38784;
+        spaced.hat_decay_seconds = [](int) { return 0.043; };
+        const pocket::Measurement read = measureOf(spaced, made::render(spaced));
+        rings[which] = read.cells.size() > 5 ? read.cells[5].ring_db[high] : 0.0;
+      }
+      expect(std::abs(rings[0] - rings[1]) < 0.8,
+             "strokes 99 ms and 101 ms apart ring the same (" +
+                 juce::String(rings[0], 1) + " and " + juce::String(rings[1], 1) +
+                 " dB)");
     }
 
     // ------------------------------------------------------------------
@@ -1854,6 +1949,7 @@ class PocketTests : public juce::UnitTest {
       wild.ring_same_db = -3.0;
       wild.ring_apart_db = -1.0;
       wild.other_sound_turn = 7.0;
+      wild.ring_between_share = -2.0;
       const pocket::Tuning held = pocket::measure(take, wild).tuning;
       expectEquals(held.ring_stroke_ms, 1.0, "a stroke is read over a "
                                              "millisecond at least");
@@ -1864,6 +1960,8 @@ class PocketTests : public juce::UnitTest {
       expectEquals(held.ring_apart_db, 0.0, "nor the one that parts two sounds");
       expectEquals(held.other_sound_turn, 1.0,
                    "a share of a quarter turn is at most the whole of it");
+      expectEquals(held.ring_between_share, 0.0,
+                   "a share of the way between two sounds is none at least");
       expectEquals(held.splice_toll, 0.0, "a toll under nothing is none");
       expectEquals(held.company_toll, 0.0, "nor the company's");
       expectEquals(held.lean_weight, 0.0, "a weight under nothing is none");

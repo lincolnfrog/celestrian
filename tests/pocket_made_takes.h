@@ -10,7 +10,8 @@
  * and 1.8 kHz, the hat, the ride and the crash above 5.5 kHz. The ride
  * is the hat's own stroke with a wash sounding on under it: the two
  * start alike and differ only in what follows. A take may be given a
- * room: a steady hiss, as loud as the test says cell by cell. Nothing is
+ * room: a steady hiss, as loud as the test says cell by cell; and its
+ * hi-hat may be opened, cell by cell, to die away more slowly. Nothing is
  * random: `chanceOf` is a hash, so a take is the same on every run.
  */
 #pragma once
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <vector>
 
 namespace celestrian::made_takes {
@@ -47,6 +49,9 @@ struct Program {
   /** The room: how loud a steady hiss sounds all through cell `cell`
    * (the most a sample of it reaches). None where unset. */
   std::function<double(int cell)> hiss;
+  /** How open the hi-hat is in cell `cell`: the seconds its strokes take
+   * to fall to 1/e of their level. The hat's own where unset. */
+  std::function<double(int cell)> hat_decay_seconds;
 };
 
 /** A value in [−1, 1) fixed by (cell, stroke, seed). */
@@ -62,8 +67,10 @@ inline double chanceOf(int cell, int stroke, int seed) {
   return (double)(value >> 11) / 9007199254740992.0 * 2.0 - 1.0;
 }
 
-/** One drum's sound at `sample_rate`. */
-inline std::vector<float> soundOf(Drum drum, double sample_rate) {
+/** One drum's sound at `sample_rate`. A hat given `hat_decay_seconds`
+ * dies away that slowly, and sounds long enough to. */
+inline std::vector<float> soundOf(Drum drum, double sample_rate,
+                                  double hat_decay_seconds = 0.0) {
   struct Recipe {
     double low_hz, high_hz;
     int partials;
@@ -78,6 +85,11 @@ inline std::vector<float> soundOf(Drum drum, double sample_rate) {
   if (drum == Drum::CRASH) recipe = {5500.0, 13000.0, 40, 0.001, 0.7, 3.0, 0.3};
   if (drum == Drum::RIDE) {
     recipe = {6500.0, 12000.0, 24, 0.0005, 0.015, 0.9, 0.2, 0.3, 0.25};
+  }
+  if (drum == Drum::HAT && hat_decay_seconds > 0.0) {
+    recipe.decay_seconds = hat_decay_seconds;
+    recipe.length_seconds =
+        std::max(recipe.length_seconds, 6.0 * hat_decay_seconds);
   }
   const double pi = 3.14159265358979323846;
   const int64_t length = (int64_t)(recipe.length_seconds * sample_rate);
@@ -132,11 +144,27 @@ inline std::vector<float> render(const Program& program) {
       soundOf(Drum::CRASH, program.sample_rate),
       soundOf(Drum::RIDE, program.sample_rate),
   };
+  // A hat as open as each cell asks for, made once per opening.
+  std::map<double, std::vector<float>> opened_hats;
   for (int cell = 0; cell < program.cells; ++cell) {
     const Bar bar = program.bar(cell);
+    const std::vector<float>* hat = &sounds[(size_t)Drum::HAT];
+    if (program.hat_decay_seconds) {
+      const double decay = program.hat_decay_seconds(cell);
+      auto found = opened_hats.find(decay);
+      if (found == opened_hats.end()) {
+        found = opened_hats
+                    .emplace(decay,
+                             soundOf(Drum::HAT, program.sample_rate, decay))
+                    .first;
+      }
+      hat = &found->second;
+    }
     for (int stroke = 0; stroke < (int)bar.size(); ++stroke) {
       const std::vector<float>& sound =
-          sounds[(size_t)bar[(size_t)stroke].drum];
+          bar[(size_t)stroke].drum == Drum::HAT
+              ? *hat
+              : sounds[(size_t)bar[(size_t)stroke].drum];
       const int64_t start = strokeAt(program, cell, stroke);
       for (int64_t index = 0; index < (int64_t)sound.size(); ++index) {
         const int64_t position = start + index;

@@ -59,7 +59,7 @@
 namespace celestrian::dsp::pocket {
 
 /** Raised with every change to Tuning's defaults or to the method. */
-inline constexpr int kMeasurementVersion = 5;
+inline constexpr int kMeasurementVersion = 6;
 
 inline constexpr int kBandCount = 3;  // low, mid, high
 inline constexpr int kLowBand = 0;
@@ -134,8 +134,9 @@ struct Tuning {
   double fingerprint_step_ms = 5.0;
   /** A stroke's RING — how far the band falls before its next stroke:
    * the least of the band's levels between the two, read over windows
-   * of ring_window_ms, in dB against the stroke's own level — the
-   * band's over this long from where the stroke starts. A stroke that
+   * of ring_window_ms, the last of them ending where the next stroke
+   * starts, in dB against the stroke's own level — the band's over this
+   * long from where the stroke starts. A stroke that
    * sounds on until the next (a ride) reads near 0; one with silence
    * after it (a closed hi-hat) reads far under it. A stroke the band's
    * next one follows sooner than both lengths together is not read. A
@@ -148,19 +149,29 @@ struct Tuning {
    * this far under a stroke before the next has fallen silent, and how
    * silent tells the room, not the drum. */
   double ring_floor_db = -30.0;
-  /** A take's TWO SOUNDS in a band: its cells' rings parted in the two
-   * lots that lie closest about their own means, each of at least
-   * minimum_place_cells cells. Means nearer than ring_same_db are one
-   * sound, and the ring is left out of the band's likeness: a take
+  /** A take's TWO SOUNDS in a band: the rings of the cells that stand in
+   * a place by their strokes alone — an odd cell has no say — parted in
+   * the two lots that lie closest about their own means, each of at
+   * least minimum_place_cells cells. Means nearer than ring_same_db are
+   * one sound, and the ring is left out of the band's likeness: a take
    * played on one sound is measured by its strokes alone. Means
-   * ring_apart_db apart or more are two sounds: a cell at the one and a
-   * cell at the other share nothing in that band, however alike their
-   * strokes, and a cell between them shares with each by the cosine of
-   * its part of the quarter turn between them. Between the two lengths
-   * the turn is the share of the way. At ring_apart_db 0 the ring is
-   * left out. */
+   * ring_apart_db apart or more are two sounds: a cell on the one and a
+   * cell on the other share nothing in that band, however alike their
+   * strokes. Between the two lengths the turn is the share of the way.
+   * At ring_apart_db 0 the ring is left out. */
   double ring_same_db = 5.0;
   double ring_apart_db = 10.0;
+  /** Which sound a cell is on. The middle ring_between_share of the way
+   * from the short sound's mean to the long one's is BETWEEN the two: a
+   * cell whose ring lies nearer either mean than that is on that sound,
+   * wholly — so two cells on one sound are exactly as alike as their
+   * strokes, however their rings differ — and a cell in the middle
+   * shares with each by the cosine of its part of the turn between
+   * them. At a fifth, a sound's cells may ring four tenths of the way
+   * towards the other and still be wholly on it: 4 dB, where the two
+   * are the 10 dB apart that makes them fully two. At 0 every cell is
+   * on the nearer sound; at 1 no ring but the two means is on either. */
+  double ring_between_share = 0.2;
   /** HOW ALIKE CELLS EVER ARE in a take: this percentile of its
    * likenesses — of each cell to the one a pattern on, and of each cell
    * to its place's usual cell. A steady take and a loose one sit on
@@ -195,9 +206,9 @@ struct Tuning {
    * groove, a stretch of other playing with one way in and one way out
    * is another. */
   double succession_share = 0.25;
-  /** Two places stand on DIFFERENT SOUNDS when in some band their cells'
-   * rings lie, in the mean, at least this share of a quarter turn apart
-   * (Tuning::ring_same_db). Such places are one groove only when the
+  /** Two places stand on DIFFERENT SOUNDS when in some band their cells
+   * are turned, in the mean, at least this share of a quarter turn apart
+   * (Tuning::ring_same_db, Tuning::ring_between_share). Such places are one groove only when the
    * successions between them are a succession_share of each one's, not
    * of the smaller alone: bars that alternate between two sounds are a
    * figure, a stretch on the ride after a stretch on the hi-hat is
@@ -338,6 +349,11 @@ struct Cell {
    * cell with no stroke to read in a band is given the point half way
    * between the take's two sounds in it; 0 where the take holds none. */
   double ring_db[kBandCount] = {};
+  /** Where the cell stands between the take's two sounds in each band
+   * (Tuning::ring_between_share): 0 on the short sound, 1 on the long,
+   * a share of the way for a cell between them; 0 in a band of one
+   * sound. */
+  double sound[kBandCount] = {};
   /** Hits laid on usual places, and usual places left without a hit. */
   int matched_hits = 0;
   int missed_places = 0;
@@ -445,10 +461,11 @@ struct Candidate {
 };
 
 /** A take's two sounds in one band (Tuning::ring_same_db): the means of
- * the two lots its cells' rings part in, and how far a cell at the one
- * is turned from a cell at the other — 0 for one sound, 1 for two that
- * share nothing. Both means are the same, and the turn 0, where the
- * rings do not part: fewer cells read than two lots need. */
+ * the two lots that the rings of its cells in places part in, and how
+ * far a cell on the one is turned from a cell on the other — 0 for one
+ * sound, 1 for two that share nothing. Both means are the same, and the
+ * turn 0, where the rings do not part: fewer cells read than two lots
+ * need. */
 struct Sounds {
   double short_db = 0.0;
   double long_db = 0.0;

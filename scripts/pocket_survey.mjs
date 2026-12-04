@@ -134,7 +134,6 @@ function holdsCommittedClip(record, quantum) {
  * direct audio clips: an audio take's length is its WAV's. */
 function isOneTakeStack(stack, audioFacts, quantum) {
   const framesOf = new Map(audioFacts.map((facts) => [facts.id, facts.frames]));
-  const inSamples = (inQ) => Math.round((inQ ?? 0) * Math.max(0, quantum));
   let origin = stack.anchored
     ? Math.round(positionSamples(stack, 'origin', quantum) ?? 0) : null;
   let frames = null;
@@ -146,8 +145,9 @@ function isOneTakeStack(stack, audioFacts, quantum) {
     }
     if (!isCommittedClip(child, quantum)) continue;
     if (child.periodSource === 'context') return false;
-    const childOrigin = inSamples(ratio(child.originQ));
-    const childFrames = framesOf.get(child.id) ?? inSamples(ratio(child.periodQ));
+    const childOrigin = Math.round(positionSamples(child, 'origin', quantum) ?? 0);
+    const childFrames = framesOf.get(child.id) ??
+      Math.round(positionSamples(child, 'period', quantum) ?? 0);
     if (direct === 0) {
       if (origin === null) origin = childOrigin;
       frames = childFrames;

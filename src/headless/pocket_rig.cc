@@ -119,6 +119,7 @@ bool setTuning(pocket::Tuning& tuning, const juce::String& name,
       {"ring_floor_db", &tuning.ring_floor_db},
       {"ring_same_db", &tuning.ring_same_db},
       {"ring_apart_db", &tuning.ring_apart_db},
+      {"ring_between_share", &tuning.ring_between_share},
       {"alike", &tuning.alike},
       {"same_place_likeness", &tuning.same_place_likeness},
       {"best_likeness_percentile", &tuning.best_likeness_percentile},
@@ -398,11 +399,7 @@ std::vector<float> renderLoop(const std::vector<float>& take,
     return position >= 0 && position < size ? (double)take[(size_t)position]
                                             : 0.0;
   };
-  // No two seams' fades meet: half the shortest piece bounds the fade.
   int64_t fade = (int64_t)std::llround(kSeamFadeMs * sample_rate / 1000.0);
-  for (const pocket::Piece& piece : pieces) {
-    fade = std::min(fade, (piece.end - piece.start) / 2);
-  }
   const double pi = 3.14159265358979323846;
   /** How much of the incoming side is heard `index` samples into a fade
    * of `length`. */
@@ -431,6 +428,15 @@ std::vector<float> renderLoop(const std::vector<float>& take,
       outgoing_end = piece.end;
     }
   }
+  // No two fades meet: half the shortest run between two seams, or
+  // between a seam and an edge of the file, bounds the fade. Two pieces
+  // that meet in the take are one run, however short either is.
+  int64_t run_start = 0;
+  for (const Join& join : joins) {
+    fade = std::min(fade, (join.at - run_start) / 2);
+    run_start = join.at;
+  }
+  fade = std::min(fade, ((int64_t)played.size() - run_start) / 2);
   if (fade >= 2) {
     for (const Join& join : joins) {
       if (join.outgoing_end + fade <= size) {
@@ -477,35 +483,44 @@ std::vector<float> renderLoop(const std::vector<float>& take,
   return out;
 }
 
-/** `pieces` as a loop heard from a Q line: the same pieces in the same
- * order, begun at the first Q line that falls inside them and wrapped
- * round to it. A region plays in place (timing.h, the render equation):
- * for a take whose origin is on a Q line and that is not re-timed, the
- * take position that sounds on a Q line of the song is a whole number of
- * Qs, wherever the region's edges lie. Pieces that begin on a Q line, or
- * hold none, come back as given. */
+/** `pieces` as a loop heard from `lead` samples before a Q line: the same
+ * pieces in the same order, begun that far before the first Q line that
+ * falls inside them and wrapped round to there. A region plays in place
+ * (timing.h, the render equation): for a take whose origin is on a Q
+ * line and that is not re-timed, the take position that sounds on a Q
+ * line of the song is a whole number of Qs, wherever the region's edges
+ * lie. The lead is what the loop plays before that line — the region's
+ * end, where the line is its start — so a file of it has faded in before
+ * its first downbeat, as a pick's has, which is cut a lead before its
+ * line. Pieces that hold no Q line come back as given. */
 std::vector<pocket::Piece> fromQLine(const std::vector<pocket::Piece>& pieces,
-                                     int64_t quantum) {
+                                     int64_t quantum, int64_t lead) {
   if (pieces.empty() || quantum <= 0 || pieces.front().start < 0) return pieces;
+  int64_t length = 0;
+  for (const pocket::Piece& piece : pieces) length += piece.end - piece.start;
   const int64_t into =
       (quantum - pieces.front().start % quantum) % quantum;
-  if (into == 0) return pieces;
+  if (into >= length) return pieces;
+  // Where the loop is begun, counted along it from its first sample.
+  const int64_t back = std::clamp<int64_t>(lead, 0, length - 1);
+  const int64_t begin = ((into - back) % length + length) % length;
+  if (begin == 0) return pieces;
   int64_t before = 0;
   for (size_t index = 0; index < pieces.size(); ++index) {
-    const int64_t length = pieces[index].end - pieces[index].start;
-    if (into < before + length) {
-      const int64_t line = pieces[index].start + (into - before);
+    const int64_t piece_length = pieces[index].end - pieces[index].start;
+    if (begin < before + piece_length) {
+      const int64_t at = pieces[index].start + (begin - before);
       const auto here = pieces.begin() + (std::ptrdiff_t)index;
       std::vector<pocket::Piece> out;
-      out.push_back({line, pieces[index].end});
+      out.push_back({at, pieces[index].end});
       out.insert(out.end(), here + 1, pieces.end());
       out.insert(out.end(), pieces.begin(), here);
-      if (line > pieces[index].start) {
-        out.push_back({pieces[index].start, line});
+      if (at > pieces[index].start) {
+        out.push_back({pieces[index].start, at});
       }
       return out;
     }
-    before += length;
+    before += piece_length;
   }
   return pieces;
 }
@@ -1053,10 +1068,14 @@ int run(const Options& options) {
     juce::String pocket_file = tag + "_own_length_" + pocket_letter + ".wav";
     juce::String long_file = tag + "_long_" +
                              juce::String(long_length) + "Q.wav";
-    // The owner's region plays in place, as the app plays it: from the Q
-    // line inside it, whether or not its edges are on Q lines.
+    // The owner's region plays in place, as the app plays it: round the
+    // Q line inside it, whether or not its edges are on Q lines, and
+    // heard from the longest lead before that line.
+    const int64_t owner_lead = (int64_t)std::llround(
+        measurement.tuning.lead_longest_ms * example.sample_rate / 1000.0);
     write(owner_file,
-          renderLoop(mono, fromQLine(example.region, example.quantum), 0,
+          renderLoop(mono,
+                     fromQLine(example.region, example.quantum, owner_lead), 0,
                      example.sample_rate, gain),
           example.sample_rate);
     const auto topPiece = [](const pocket::Candidate& candidate) {
