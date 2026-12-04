@@ -90,6 +90,32 @@ async function watchProgress(page) {
 }
 
 test.describe('Plugin registry panel', () => {
+    // Prior bug (2026-08-24, Luke Palmer, PR 1): the panel had no height
+    // limit, so a machine with a long plugin list pushed the popover
+    // past the top of the window and the Scan button out of reach. The
+    // list scrolls inside the panel instead.
+    test('a long plugin list scrolls inside the panel, the Scan button in reach', async ({ page }) => {
+        const known = Array.from({ length: 80 }, (_, i) =>
+            plugin(`Seeded Plugin ${String(i).padStart(3, '0')}`));
+        await serveRegistry(page, { known });
+        await open(page);
+        const panel = panelOf(page);
+
+        await page.click('#plugins-btn');
+        await expect(panel.locator('.plugin-row')).toHaveCount(80);
+
+        // The panel stays inside the window...
+        const box = await panel.boundingBox();
+        const viewport = page.viewportSize();
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        // ...with the Scan control still reachable below the list...
+        await expect(panel.locator('#plugin-scan-btn')).toBeInViewport();
+        // ...because the list itself is the scroll container.
+        expect(await panel.locator('.plugin-list').evaluate(
+            el => el.scrollHeight > el.clientHeight)).toBe(true);
+    });
+
 
     test('an empty registry says so; a scan shows its progress and leaves the list', async ({ page }) => {
         await serveRegistry(page, { scans: [{
