@@ -548,8 +548,11 @@ test.describe('Rails (one stack: Clip A 2Q, Clip B 3Q, Clip C 1Q)', () => {
             await page.click(button);
             const el = page.locator(panel);
             await expect(el, panel).toBeVisible();
+            // The padding along the top edge, mid-width: a corner
+            // point (x+2, y+2) lies outside the 10 px border-radius,
+            // so Chromium hit-tests it to the page behind the panel.
             const box = await el.boundingBox();
-            await page.mouse.click(box.x + 2, box.y + 2);
+            await page.mouse.click(box.x + box.width / 2, box.y + 4);
             await el.locator(heading).first().click();
             await expect(el, panel + ' stays open').toBeVisible();
             await expect(rail, panel + ': still selected').toHaveClass(/selected/);
