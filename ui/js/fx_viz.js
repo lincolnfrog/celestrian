@@ -159,6 +159,12 @@ export function echoDelaySeconds({ time, sync = 0 }, loopS = 0) {
     return d;
 }
 
+/** Whether the echo's delay comes from the loop, not its free `time`:
+ * sync is on and the loop exists. */
+export function echoTimeIsSynced({ sync = 0 }, loopS = 0) {
+    return Math.round(sync) > 0 && loopS > 0;
+}
+
 /** Echo tap timeline: dry pulse then repeats at k·delay, mix·fb^(k−1).
  * With ping-pong the repeats alternate sides (`side` −1 L / +1 R). */
 export function echoTaps(params, loopS = 0, horizonS = 4, maxTaps = 12) {

@@ -116,12 +116,40 @@ void EqSlot::fillParams(juce::DynamicObject& out) const {
 }
 
 bool CompressorSlot::setParam(const juce::String& key, double value) {
-  // A session saved before the one-dial compressor: its threshold
-  // becomes the amount that puts the threshold there, its makeup the
-  // trim. Its ratio, attack and release have no dial any more.
-  if (key == "threshold")
-    return setParam("amount", -value / FxCompressor::kAmountRangeDb);
-  if (key == "makeup") return setParam("gain", value);
+  // A session saved before the one-dial compressor (keys threshold,
+  // ratio, attack, release, makeup):
+  //  - threshold → the amount that puts the threshold there;
+  //  - ratio → the nearest character (2:1 Gentle, 4:1 Punch, 10:1
+  //    Squash, split at the geometric midpoints);
+  //  - makeup → the trim that keeps the saved output level: the old
+  //    makeup was all the gain there was, so the automatic makeup the
+  //    new curve adds is taken back off it. Recomputed whenever any of
+  //    the three lands, so the keys' order does not matter;
+  //  - attack and release have no dial any more (dropped).
+  const bool legacy = key == "threshold" || key == "ratio" || key == "makeup";
+  if (key == "threshold") {
+    setFromTable(kCompressorParams, compressor, "amount",
+                 -value / FxCompressor::kAmountRangeDb);
+  } else if (key == "ratio") {
+    const double r = juce::jmax(1.0, value);
+    setFromTable(kCompressorParams, compressor, "character",
+                 r < std::sqrt(2.0 * 4.0) ? 0.0 : r < std::sqrt(4.0 * 10.0) ? 1.0 : 2.0);
+  } else if (key == "makeup") {
+    legacy_makeup_db_ = value;
+    has_legacy_makeup_ = true;
+  }
+  if (legacy) {
+    if (has_legacy_makeup_) {
+      const float threshold =
+          -FxCompressor::kAmountRangeDb * compressor.amount.load();
+      const float ratio = FxCompressor::ratioOf(
+          (int)std::lround(compressor.character.load()));
+      setFromTable(kCompressorParams, compressor, "gain",
+                   legacy_makeup_db_ -
+                       FxCompressor::autoMakeupDb(threshold, ratio));
+    }
+    return true;
+  }
   return setFromTable(kCompressorParams, compressor, key, value);
 }
 
@@ -218,7 +246,7 @@ FxChain::FxChain(std::vector<std::shared_ptr<FxSlot>> slots)
   // the block ceiling; a larger block skips the slots that need it
   // (run, fail-silent).
   if (std::any_of(slots_.begin(), slots_.end(),
-                  [](const auto& s) { return s->wantsStereo(); })) {
+                  [](const auto& s) { return s->mayWantStereo(); })) {
     promotion_scratch_.assign((size_t)kMaxBlockSamples, 0.0f);
   }
 }

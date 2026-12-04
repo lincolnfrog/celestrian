@@ -123,9 +123,14 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
    * slots forward the plugin's report. */
   virtual int latencySamples() const { return 0; }
 
-  /** True for slots that only process stereo (VST3, Q-V1): the chain
-   * PROMOTES a mono signal to stereo at the first enabled such slot. */
+  /** True for slots that want a stereo pass (VST3, Q-V1; the reverb,
+   * whose tail is wide; the echo while ping-pong is on): the chain
+   * PROMOTES a mono signal to stereo at the first enabled such slot.
+   * Audio-thread safe; it may follow a parameter. */
   virtual bool wantsStereo() const { return false; }
+  /** True for a slot that can EVER want stereo — what sizes the chain's
+   * promotion scratch when the chain is built. */
+  virtual bool mayWantStereo() const { return wantsStereo(); }
 
   /** True for instrument slots (VST3 synths): they GENERATE the signal
    * (processBlock overwrites the buffer) and consume live MIDI, so the
@@ -173,6 +178,10 @@ class CompressorSlot : public FxSlot {
   void doPrepare(double sample_rate) override {
     compressor.prepare(sample_rate);
   }
+  // A legacy session's makeup (setParam), kept so the trim can be
+  // recomputed as its threshold and ratio land in any order.
+  double legacy_makeup_db_ = 0.0;
+  bool has_legacy_makeup_ = false;
 };
 
 class EchoSlot : public FxSlot {
@@ -180,6 +189,9 @@ class EchoSlot : public FxSlot {
   FxEcho echo;
   const char* typeId() const override { return "echo"; }
   void setQuantum(int64_t samples) override { echo.setQuantum(samples); }
+  /** Ping-pong needs two sides: a mono pass promotes here while on. */
+  bool wantsStereo() const override { return echo.ping_pong.load() >= 0.5f; }
+  bool mayWantStereo() const override { return true; }
   void process(float* x, int n) override { echo.process(x, n); }
   void processStereo(float* l, float* r, int n) override {
     echo.processStereo(l, r, n);
@@ -195,6 +207,8 @@ class ReverbSlot : public FxSlot {
  public:
   FxReverb reverb;
   const char* typeId() const override { return "reverb"; }
+  /** The tail is wide: a mono pass promotes here. */
+  bool wantsStereo() const override { return true; }
   void process(float* x, int n) override { reverb.process(x, n); }
   void processStereo(float* l, float* r, int n) override {
     reverb.processStereo(l, r, n);

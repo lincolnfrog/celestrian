@@ -19,7 +19,7 @@ import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
 import {
     drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
-    echoTaps, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
+    echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
 } from '../fx_viz.js';
 
 /* Scrolling compressor envelope: samples kept (one per ~50ms poll —
@@ -219,6 +219,16 @@ export function patchFxRow(row, lane, vm) {
             if (parseFloat(input.value) !== v) input.value = String(v);
             setText(input.parentElement.querySelector('.fx-param-value'), p.fmt(v));
         });
+        if (fx.type === 'echo') {
+            // Synced to a loop that exists: the free time is not what
+            // plays, so its row dims (it stays draggable, for when sync
+            // is switched off).
+            const time = card.querySelector('input[data-key="time"]');
+            if (time) {
+                time.parentElement.classList.toggle('inactive',
+                    echoTimeIsSynced(entry, loopSeconds));
+            }
+        }
         drawCardViz(card, fx.type, entry, scope, sampleRate, loopSeconds);
     });
 }

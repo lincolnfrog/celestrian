@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    eqResponseDb, logFreqs, echoTaps, echoDelaySeconds, reverbTailSeconds, holdSpectrum,
+    eqResponseDb, logFreqs, echoTaps, echoDelaySeconds, echoTimeIsSynced, reverbTailSeconds, holdSpectrum,
 } from '../fx_viz.js';
 
 test('eqResponseDb: flat gains → flat 0 dB curve', () => {
@@ -52,6 +52,12 @@ test('echoDelaySeconds: sync takes a fraction of the loop, halving to fit', () =
     assert.equal(echoDelaySeconds({ ...p, sync: 0 }, 2), 0.3, 'free');
     assert.equal(echoDelaySeconds({ ...p, sync: 1 }, 8), 2, '1/2 of 8 s halves to 2 s');
     assert.equal(echoTaps(p, 2)[1].t, 0.5, 'the taps follow the synced time');
+});
+
+test('echoTimeIsSynced: only with sync on AND a loop', () => {
+    assert.equal(echoTimeIsSynced({ sync: 3 }, 2), true);
+    assert.equal(echoTimeIsSynced({ sync: 3 }, 0), false, 'no loop yet');
+    assert.equal(echoTimeIsSynced({ sync: 0 }, 2), false, 'free');
 });
 
 test('echoTaps: ping-pong alternates sides, L first', () => {

@@ -187,9 +187,13 @@ for simple and great-sounding over feature lists:
 | Reverb | size · tone · mix | an 8-line modulated feedback delay network after four diffusers; size sets the decay (≈0.4–8 s) and a 5–40 ms pre-delay; tone sets the tail's brightness; the wet signal is cut below 150 Hz |
 
 **No dial clicks.** Every parameter glides (~30 ms) into the DSP, so a
-drag, an undo or a jump never steps the signal. Old sessions load: a
-compressor's `threshold` becomes the amount that puts it there and its
-`makeup` the trim; a reverb's `damp` becomes `1 − tone`.
+drag, an undo or a jump never steps the signal. On a mono track the
+reverb, and the echo while ping-pong is on, promote the pass to stereo
+(vst3.md §3.3). Old sessions load at their saved level: a compressor's
+`threshold` becomes the amount that puts it there, its `ratio` the
+nearest feel (split at 2.8:1 and 6.3:1), and its `makeup` the trim minus
+the automatic makeup the new curve adds; attack and release are
+dropped. A reverb's `damp` becomes `1 − tone`.
 
 **Visualizations.** Every card carries a live canvas fed by the chain's
 SCOPE. The audio thread only copies the pre-chain signal into a

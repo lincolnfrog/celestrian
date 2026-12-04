@@ -213,10 +213,12 @@ constexpr std::array<Character, FxCompressor::kCharacters> kCharacterTable = {{
 }};
 // The RMS detector's averaging time, ms.
 constexpr double kRmsWindowMs = 15.0;
-// Auto makeup gives back this share of the reduction the curve applies
-// to a full-scale signal.
-constexpr float kAutoMakeupShare = 0.5f;
 }  // namespace
+
+float FxCompressor::ratioOf(int character) {
+  return kCharacterTable[(size_t)juce::jlimit(0, kCharacters - 1, character)]
+      .ratio;
+}
 
 float FxCompressor::staticReductionDb(float level_db, float threshold_db,
                                       float ratio, float knee_db) {
@@ -234,9 +236,9 @@ void FxCompressor::prepare(double sampleRate) {
   sr_ = sampleRate;
   rms_ms_ = 0.0f;
   gr_state_ = 0.0f;
-  for (Smoothed* s :
-       {&thr_s_, &ratio_s_, &knee_s_, &rms_s_, &att_s_, &rel_s_, &out_s_})
+  for (Smoothed* s : {&thr_s_, &ratio_s_, &knee_s_, &rms_s_, &att_s_, &rel_s_})
     s->prepare(sr_ / kChunk, kGlideMs);
+  out_s_.prepare(sr_, kGlideMs);  // per sample: a gain step would zipper
 }
 
 void FxCompressor::run(float* l, float* r, int n) {
@@ -256,11 +258,11 @@ void FxCompressor::run(float* l, float* r, int n) {
         (float)std::exp(-1.0 / (att_s_.next(c.attack_ms) * 0.001 * sr_));
     const float rel =
         (float)std::exp(-1.0 / (rel_s_.next(c.release_ms) * 0.001 * sr_));
-    // Auto makeup + the trim, gliding in dB.
-    // (The hard-knee figure, so amount 0 has no makeup at all.)
-    const float out_db = out_s_.next(
-        kAutoMakeupShare * -thr * (1.0f - 1.0f / ratio) + gain_db.load());
+    // Auto makeup + the trim: the target moves per chunk, the gain
+    // itself glides per sample.
+    const float out_target = autoMakeupDb(thr, ratio) + gain_db.load();
     for (int i = start; i < end; ++i) {
+      const float out_db = (float)out_s_.next(out_target);
       // Stereo-linked: one detector from the louder channel (peak) or
       // the pair's power (RMS), one gain to both — per-channel gains
       // would pull the image toward the quieter side on every hit.
@@ -306,8 +308,14 @@ void FxEcho::prepare(double sampleRate) {
 }
 
 double FxEcho::targetDelaySamples(int64_t quantum) const {
+  // The longest delay the line plays: kLineSeconds (the UI halves at
+  // the same bound), or less if the line is shorter — and never under
+  // the shortest, so the halving below always ends (also unprepared).
+  const double max_line = line_.empty()
+                              ? kLineSeconds * sr_
+                              : (double)line_.size() - kEchoLineSlackSamples;
   const double longest =
-      (double)line_.size() - kEchoLineSlackSamples + kEchoMinDelay;
+      juce::jmax(kEchoMinDelay, std::min(kLineSeconds * sr_, max_line));
   const int s = juce::jlimit(0, (int)kSyncFractions.size() - 1,
                              (int)std::lround(sync.load()));
   double d = (double)time_s.load() * sr_;
@@ -315,7 +323,7 @@ double FxEcho::targetDelaySamples(int64_t quantum) const {
     d = (double)quantum * kSyncFractions[(size_t)s];
     while (d > longest) d *= 0.5;  // still on the grid
   }
-  return juce::jlimit(kEchoMinDelay, juce::jmax(kEchoMinDelay, longest), d);
+  return juce::jlimit(kEchoMinDelay, longest, d);
 }
 
 float FxEcho::readAt(const std::vector<float>& line, double delay) const {
@@ -345,7 +353,7 @@ void FxEcho::run(float* l, float* r, int n) {
   const int line_length = (int)line_.size();
   if (line_length == 0) return;  // enabled before prepare: fail silent
   if (r != nullptr && (int)line_r_.size() != line_length) return;
-  const float target_delay = (float)targetDelaySamples(quantum_);
+  const double target_delay = targetDelaySamples(quantum_);
   const float fb_target = feedback.load();
   const float mix_target = mix.load();
   const float hp = onePole(kEchoHighPassHz, sr_);
@@ -356,9 +364,11 @@ void FxEcho::run(float* l, float* r, int n) {
     const float t = tone_s_.next(tone.load());
     const float lp =
         onePole(1200.0 * std::pow(16.0, t), sr_) * (1.0f - std::pow(t, 8.0f));
-    const float pp = r != nullptr
-                         ? pp_s_.next(ping_pong.load() >= 0.5f ? 1.0f : 0.0f)
-                         : 0.0f;
+    // Mono (ping-pong is off: the chain promotes when it is on) still
+    // glides the blend, toward 0, so switching it on glides in.
+    const double pp_glide =
+        pp_s_.next(r != nullptr && ping_pong.load() >= 0.5f ? 1.0 : 0.0);
+    const float pp = r != nullptr ? (float)pp_glide : 0.0f;
     for (int i = start; i < end; ++i) {
       const double d = delay_s_.next(target_delay);
       const float fb = fb_s_.next(fb_target);
@@ -419,10 +429,11 @@ constexpr double kWetLowCutHz = 150.0;
 // The wet level: a steady noise comes back about 3 dB under the dry at
 // the default size, so mix 0.5 sits near the dry level.
 constexpr float kWetGain = 0.85f;
-// The sign patterns the lines are fed with and read out to L / R:
-// orthogonal, so the two sides decorrelate.
-constexpr std::array<float, FxReverb::kLines> kInSign = {1, -1, 1, -1,
-                                                         1, -1, 1, -1};
+// The sign patterns the lines are fed with and read out to L / R: rows
+// of a Walsh-Hadamard matrix, orthogonal to each other and to all-ones,
+// so the two sides decorrelate and neither starts with a polarity bias.
+constexpr std::array<float, FxReverb::kLines> kInSign = {1,  1,  1,  1,
+                                                         -1, -1, -1, -1};
 constexpr std::array<float, FxReverb::kLines> kOutL = {1, -1, 1, -1,
                                                        1, -1, 1, -1};
 constexpr std::array<float, FxReverb::kLines> kOutR = {1, 1, -1, -1,
@@ -486,6 +497,7 @@ void FxReverb::updateChunk() {
 }
 
 void FxReverb::updateSize(float size_now) {
+  size_now = juce::jlimit(0.0f, 1.0f, size_now);  // pre_ is sized for 1
   const double rt60 = decaySeconds(size_now);
   for (int i = 0; i < kLines; ++i) {
     // −60 dB after rt60: each pass through a line of `len` samples
@@ -521,7 +533,8 @@ void FxReverb::run(float* l, float* r, int n) {
     // wet). Ramped across the chunk from the last chunk's gains.
     const bool first = !mix_s_.seeded();
     const float theta =
-        mix_s_.next(mix.load()) * juce::MathConstants<float>::halfPi;
+        (float)mix_s_.next(juce::jlimit(0.0f, 1.0f, mix.load())) *
+        juce::MathConstants<float>::halfPi;
     const float dry1 = std::cos(theta), wet1 = std::sin(theta);
     if (first) {
       dry_prev_ = dry1;
@@ -573,7 +586,10 @@ void FxReverb::run(float* l, float* r, int n) {
         l[i] = dry * in_l + wetg * out_l;
         r[i] = dry * in_r + wetg * out_r;
       } else {
-        l[i] = dry * in_l + wetg * 0.5f * (out_l + out_r);
+        // Mono: the left read-out alone — all eight lines (a fold of L
+        // and R would cancel half of them). The chain promotes a mono
+        // pass to stereo at the reverb, so this is the bare-DSP path.
+        l[i] = dry * in_l + wetg * out_l;
       }
     }
     dry_prev_ = dry1;

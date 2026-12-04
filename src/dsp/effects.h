@@ -31,16 +31,18 @@ namespace celestrian::dsp {
 
 /** A one-pole parameter glide (see NO DIAL CLICKS). Stepped once per
  * sample, or once per chunk of samples when it was prepared at the
- * chunk rate. Audio thread after prepare. */
+ * chunk rate. In double: a float glide toward a large target (a delay
+ * of 96 000 samples) stalls short of it once a step rounds away, so it
+ * would never land. Audio thread after prepare. */
 class Smoothed {
  public:
   /** `rate` steps per second; `ms` is the time constant. Unseeds. */
   void prepare(double rate, double ms) {
-    coeff_ = (float)std::exp(-1.0 / (ms * 0.001 * rate));
+    coeff_ = std::exp(-1.0 / (ms * 0.001 * rate));
     seeded_ = false;
   }
   /** The next value on the way to `target`. */
-  inline float next(float target) {
+  inline double next(double target) {
     if (!seeded_) {
       value_ = target;
       seeded_ = true;
@@ -48,16 +50,16 @@ class Smoothed {
     }
     value_ = target + coeff_ * (value_ - target);
     // Land exactly, so a settled glide is the parameter bit for bit.
-    if (std::abs(value_ - target) <= 1.0e-6f * (1.0f + std::abs(target)))
+    if (std::abs(value_ - target) <= 1.0e-9 * (1.0 + std::abs(target)))
       value_ = target;
     return value_;
   }
-  float value() const { return value_; }
+  double value() const { return value_; }
   bool seeded() const { return seeded_; }
 
  private:
-  float value_ = 0.0f;
-  float coeff_ = 0.0f;
+  double value_ = 0.0;
+  double coeff_ = 0.0;
   bool seeded_ = false;
 };
 
@@ -153,6 +155,15 @@ class FxCompressor {
 
   /** Live gain reduction in dB (≥ 0), for the UI's GR meter. */
   float currentGainReductionDb() const { return gr_db_.load(); }
+
+  /** The ratio a character sets. */
+  static float ratioOf(int character);
+  /** The automatic makeup, dB, for a threshold and ratio: half the
+   * reduction the hard-kneed curve applies to a full-scale signal (so
+   * amount 0 has none). */
+  static float autoMakeupDb(float threshold_db, float ratio) {
+    return 0.5f * -threshold_db * (1.0f - 1.0f / ratio);
+  }
 
   /** The static curve's reduction for a level, dB ≥ 0 (tests, UI). */
   static float staticReductionDb(float level_db, float threshold_db,

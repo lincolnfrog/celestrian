@@ -130,7 +130,7 @@ class EffectsTests : public juce::UnitTest {
         comp.amount.store(0.0f);
         comp.prepare(sr);
         expectLessThan(worstStep(comp, [&] { comp.gain_db.store(12.0f); }),
-                       slope * 4.5f, "compressor trim jump glides");
+                       slope * 2.0f, "compressor trim jump glides");
       }
       {
         dsp::FxEcho echo;
@@ -265,6 +265,68 @@ class EffectsTests : public juce::UnitTest {
       }
     }
 
+    beginTest("Echo: a glide to a long delay lands exactly; an unprepared "
+              "echo still answers its delay");
+    {
+      for (const double rate : {44100.0, 96000.0}) {
+        dsp::FxEcho echo;
+        echo.time_s.store(0.1f);
+        echo.prepare(rate);
+        std::vector<float> x(4096, 0.0f);
+        echo.process(x.data(), 64);  // seeds the glide at 0.1 s
+        echo.time_s.store(2.0f);
+        // An impulse long after the glide has settled: its repeat must
+        // land on the exact sample (a float glide stalled 20–90 short).
+        for (int k = 0; k < (int)(rate * 3.0 / 4096); ++k)
+          echo.process(x.data(), 4096);
+        std::vector<float> y((size_t)(rate * 2.0) + 64, 0.0f);
+        y[0] = 1.0f;
+        echo.mix.store(1.0f);
+        echo.feedback.store(0.0f);
+        echo.tone.store(1.0f);
+        for (int k = 0; k < 64; ++k) echo.process(x.data(), 4096);  // settle
+        y[0] = 1.0f;
+        echo.process(y.data(), (int)y.size());
+        const size_t at = (size_t)(rate * 2.0);
+        expectGreaterThan(y[at], 0.99f,
+                          "the repeat lands on the 2 s sample at " +
+                              juce::String(rate));
+      }
+      dsp::FxEcho unprepared;
+      unprepared.sync.store(1.0f);
+      expectEquals(unprepared.targetDelaySamples(352800), 88200.0,
+                   "unprepared: halves down to the 2 s bound and stops");
+    }
+
+    beginTest("A mono pass promotes to stereo at the reverb, and at the "
+              "echo only while ping-pong is on");
+    {
+      auto chain = dsp::FxChain::makeDefault();
+      chain->prepare(sr);
+      auto* echo = chain->slots()[2].get();
+      echo->enabled.store(true);
+      echo->setParam("time", 0.05);
+      echo->setParam("feedback", 0.5);
+      std::vector<float> l(4096, 0.0f), r(4096, 0.0f);
+      l[0] = 1.0f;
+      expect(!chain->run(l.data(), r.data(), 4096, false),
+             "echo without ping-pong stays mono");
+      echo->setParam("pingpong", 1.0);
+      expect(chain->run(l.data(), r.data(), 4096, false),
+             "ping-pong promotes the mono pass");
+      echo->setParam("pingpong", 0.0);
+      echo->enabled.store(false);
+      chain->slots()[3]->enabled.store(true);
+      expect(chain->run(l.data(), r.data(), 4096, false),
+             "the reverb promotes the mono pass");
+      // A mono caller with no right buffer: promoted through the chain's
+      // scratch and folded back — the reverb still sounds.
+      std::vector<float> m(8192, 0.0f);
+      m[0] = 1.0f;
+      expect(!chain->run(m.data(), nullptr, 8192, false), "folded back to mono");
+      expectGreaterThan(peakOf(m, 2000, 8192), 1e-3f, "the tail is there");
+    }
+
     beginTest("Echo: sync locks the delay to a fraction of the loop");
     {
       dsp::FxEcho echo;
@@ -369,12 +431,9 @@ class EffectsTests : public juce::UnitTest {
 
     beginTest("Reverb: mix law is unity-preserving (no +6 dB dry boost)");
     {
-      // juce::Reverb scales the dry level x2 internally, so the slot
-      // divides that back out: mix 0 is bit-exact dry, and a steady sine
-      // at any mix never comes out hotter than ~+1 dB of unity
-      // (equal-power sums of a dry tone and its own diffuse tail sit
-      // near unity).
-      const float dry_rms = sineRms(440.0, sr, 44100, [](float*, int) {});
+      // An equal-power crossfade: mix 0 is bit-exact dry, and a steady
+      // signal at any mix never comes out much hotter than unity (the
+      // wet level sits a few dB under the dry).
       {
         dsp::FxReverb rv;
         rv.mix.store(0.0f);
@@ -392,12 +451,20 @@ class EffectsTests : public juce::UnitTest {
         dsp::FxReverb rv;
         rv.mix.store(mix);
         rv.prepare(sr);
-        const float out = sineRms(440.0, sr, 88200, [&](float* x, int n) {
-          rv.process(x, n);
-        });
-        expectLessThan(out, dry_rms * 1.15f,
+        // Broadband noise: a reverb's level for one pure tone depends on
+        // where it falls between the network's modes; noise reads them
+        // all (the wet level is calibrated on noise, kWetGain).
+        juce::Random rng(7);
+        std::vector<float> x(88200);
+        for (auto& v : x) v = (rng.nextFloat() * 2.0f - 1.0f) * 0.5f;
+        double dry = 0.0, wet = 0.0;
+        for (size_t i = x.size() / 2; i < x.size(); ++i) dry += x[i] * x[i];
+        rv.process(x.data(), (int)x.size());
+        for (size_t i = x.size() / 2; i < x.size(); ++i) wet += x[i] * x[i];
+        const float ratio = (float)std::sqrt(wet / dry);
+        expectLessThan(ratio, 1.15f,
                        "mix " + juce::String(mix) + " does not boost");
-        expectGreaterThan(out, dry_rms * 0.3f,
+        expectGreaterThan(ratio, 0.4f,
                           "mix " + juce::String(mix) + " still sounds");
       }
     }
@@ -445,15 +512,35 @@ class EffectsTests : public juce::UnitTest {
       expect(comp_slot->setParam("character", 999.0), "valid param accepted");
       expectWithinAbsoluteError(comp->compressor.character.load(), 2.0f,
                                 0.001f, "character clamps to 2");
-      // A session saved before the one-dial compressor still loads:
-      // threshold → amount, makeup → trim; the rest is dropped.
-      expect(comp_slot->setParam("threshold", -18.0));
-      expectWithinAbsoluteError(comp->compressor.amount.load(), 0.5f, 0.001f,
-                                "old threshold −18 dB → amount 0.5");
-      expect(comp_slot->setParam("makeup", 3.0));
-      expectWithinAbsoluteError(comp->compressor.gain_db.load(), 3.0f, 0.001f,
-                                "old makeup → trim");
-      expect(!comp_slot->setParam("ratio", 4.0), "old ratio has no dial");
+      // A session saved before the one-dial compressor still loads at
+      // its saved level: threshold → amount, ratio → the nearest
+      // character, makeup → the trim minus the new automatic makeup.
+      // The keys may land in any order.
+      for (const bool makeup_first : {false, true}) {
+        dsp::CompressorSlot old;
+        if (makeup_first) expect(old.setParam("makeup", 6.0));
+        expect(old.setParam("threshold", -18.0));
+        expect(old.setParam("ratio", 8.0));
+        if (!makeup_first) expect(old.setParam("makeup", 6.0));
+        expect(!old.setParam("attack", 10.0), "old attack has no dial");
+        expectWithinAbsoluteError(old.compressor.amount.load(), 0.5f, 0.001f,
+                                  "old threshold −18 dB → amount 0.5");
+        expectWithinAbsoluteError(old.compressor.character.load(), 2.0f,
+                                  0.001f, "old 8:1 → Squash");
+        // Squash at −18 dB: auto makeup 0.5 · 18 · (1 − 1/10) = 8.1 dB,
+        // so the trim is 6 − 8.1 and the total stays the saved +6.
+        expectWithinAbsoluteError(old.compressor.gain_db.load(), 6.0f - 8.1f,
+                                  0.001f, "old makeup keeps the level");
+      }
+      {
+        dsp::CompressorSlot old;
+        old.setParam("ratio", 2.5);
+        expectWithinAbsoluteError(old.compressor.character.load(), 0.0f,
+                                  0.001f, "old 2.5:1 → Gentle");
+        old.setParam("ratio", 4.0);
+        expectWithinAbsoluteError(old.compressor.character.load(), 1.0f,
+                                  0.001f, "old 4:1 → Punch");
+      }
       auto* verb = dynamic_cast<dsp::ReverbSlot*>(chain->slots()[3].get());
       expect(verb->setParam("damp", 0.8));
       expectWithinAbsoluteError(verb->reverb.tone.load(), 0.2f, 0.001f,
@@ -507,8 +594,8 @@ class EffectsTests : public juce::UnitTest {
       chain->prepare(sr);
       scope_obj.prepare(sr);
       auto* comp_slot = chain->slots()[1].get();
-      comp_slot->setParam("threshold", -20.0);
-      comp_slot->setParam("attack", 1.0);
+      comp_slot->setParam("amount", 20.0 / 36.0);  // threshold −20 dB
+      comp_slot->setParam("character", 2.0);       // Squash: 1 ms attack
       comp_slot->enabled.store(true);
 
       // Feed a loud LOW sine (100 Hz) through capture + chain (the node
