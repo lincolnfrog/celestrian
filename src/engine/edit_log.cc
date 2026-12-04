@@ -126,6 +126,13 @@ AudioEngine::KindTraits AudioEngine::traitsOf(Edit::Kind kind) {
       return {"Timing", &E::applyTiming, T::FACTS, U::WAITS, G::TIMING};
     case K::Definer:
       return {"Definer", &E::applyDefiner, T::FACTS, U::WAITS, G::NONE};
+    case K::Hoist:
+      return {"Hoist", &E::applyHoist, T::FACTS, U::WAITS, G::NONE};
+    case K::Align:
+      return {"Align", &E::applyAlign, T::FACTS, U::WAITS, G::ALIGN};
+    case K::AlignBypass:
+      return {"AlignBypass", &E::applyAlignBypass, T::FACTS, U::WAITS,
+              G::NONE};
   }
   return {"?", nullptr, T::FACTS, U::WAITS, G::NONE};
 }
@@ -366,8 +373,9 @@ AudioEngine::ArmEdits AudioEngine::applyArmEdits(
     const celestrian::AudioNode* exclude,
     const std::vector<celestrian::ClipNode*>* retakes) {
   ArmEdits edits;
-  // The definer's trim locks at the arm (collapseNode); the applier
-  // answers Nop when there is nothing to collapse.
+  // The definer's trim locks at the arm of a second thing (collapseNode;
+  // a graft has no arm edits); the applier answers Nop when there is
+  // nothing to collapse.
   if (auto* definer_node = celestrian::engine_internal::definer(*root_node);
       definer_node != nullptr && definer_node != exclude) {
     Edit collapse(Edit::Kind::Collapse);

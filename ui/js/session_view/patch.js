@@ -68,6 +68,16 @@ function patchRootChips(vm) {
         patchFxChip(fxBtn, vm.rootFxCount || 0);
         fxBtn.classList.toggle('open', rootRowOpen(vm, 'fx'));
     }
+    // THE CAR CHECK (docs/mastering.md §2a): lit while the speakers
+    // play the car's version, and the monitor's label says so — the
+    // needles still read the master itself.
+    const carBtn = document.getElementById('car-btn');
+    if (carBtn) carBtn.classList.toggle('on', !!vm.carCheck);
+    const label = document.querySelector('#master-monitor .monitor-label');
+    if (label) {
+        setText(label, vm.carCheck ? 'CAR CHECK · LISTENING ONLY' : 'MASTER MONITOR');
+        label.classList.toggle('car', !!vm.carCheck);
+    }
 }
 
 /**

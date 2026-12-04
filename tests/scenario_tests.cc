@@ -1008,8 +1008,8 @@ class ScenarioTests : public juce::UnitTest {
       is.engine.undo();
       expect(is.nodePtr(root)->isAnchored(), "undo of the clear re-anchors");
       expectEquals(is.nodePtr(root)->origin_samples.load(), Z2, "where it was");
-      // THE ISLAND REVERT (the last content deleted clears every song):
-      // the root's anchor goes with its song and comes back with it.
+      // THE ISLAND REVERT (the last content deleted keeps every song and
+      // lets the root's anchor go): undo brings the anchor back.
       is.engine.deleteNode(c2);
       is.engine.deleteNode(c1);
       expectEquals(is.Q(), (int64_t)0, "the island reverted");

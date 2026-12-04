@@ -115,6 +115,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/edit_structure.cc
     src/engine/edit_geometry.cc
     src/engine/edit_takes.cc
+    src/engine/edit_graft.cc
     src/engine/edit_facts.cc
     src/engine/take_service.cc
     src/engine/transport.cc
@@ -124,6 +125,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/device_service.cc
     src/engine/bounce.cc
     src/engine/import.cc
+    src/engine/align.cc
     src/clip_node.cc
     src/clip_node_capture.cc
     src/clip_node_takes.cc
@@ -131,12 +133,16 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/take_storage.cc
     src/stack_node.cc
     src/session_io.cc
+    src/master_report.cc
     src/project_manager.cc
     src/plugin_host_service.cc
     src/plugin_scan_worker.cc
     src/dsp/effects.cc
+    src/dsp/finish.cc
+    src/dsp/loudness.cc
     src/dsp/fx_chain.cc
     src/dsp/vst3_slot.cc
+    src/dsp/mic_align.cc
 )
 
 # Add source files
@@ -245,6 +251,39 @@ target_compile_definitions(CelestrianHeadless PRIVATE
 celestrian_enable_asio(CelestrianHeadless)
 celestrian_enable_au_hosting(CelestrianHeadless)
 
+# --- Pocket rig (docs/pocket.md §9, Phase P0) ----------------------------
+# The Pocket measurement run offline over real kit takes: the pure module
+# (CELESTRIAN_POCKET_SOURCES), a WAV reader and the survey's JSON — no
+# engine. The module joins CELESTRIAN_ENGINE_SOURCES when Phase P1 gives
+# it a verb; until then only this rig and the unit tests compile it.
+#   ./build/CelestrianPocketRig_artefacts/Debug/CelestrianPocketRig \
+#       --survey mastering/corpus/pocket_survey.json --out mastering/corpus/pocket_rig
+# The time-to-measure budget (pocket.md §3.8) is judged on a Release build.
+set(CELESTRIAN_POCKET_SOURCES
+    src/dsp/pocket.cc
+    src/dsp/pocket_choice.cc
+)
+
+juce_add_console_app(CelestrianPocketRig
+    PRODUCT_NAME "CelestrianPocketRig"
+)
+
+target_sources(CelestrianPocketRig PRIVATE
+    src/headless/pocket_rig.cc
+    ${CELESTRIAN_POCKET_SOURCES}
+)
+
+target_link_libraries(CelestrianPocketRig PRIVATE
+    juce::juce_audio_formats
+    juce::juce_audio_basics
+    juce::juce_core
+)
+
+target_compile_definitions(CelestrianPocketRig PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+
 # --- Unit Tests ---
 juce_add_console_app(CelestrianTests
     PRODUCT_NAME "CelestrianTests"
@@ -284,11 +323,14 @@ target_sources(CelestrianTests PRIVATE
     tests/ui_contract_tests.cc
     tests/effects_stereo_tests.cc
     tests/effects_tests.cc
+    tests/finish_tests.cc
+    tests/loudness_tests.cc
     tests/stereo_pan_tests.cc
     tests/output_stage_tests.cc
     tests/one_shot_tests.cc
     tests/callback_edge_tests.cc
     tests/group_arm_tests.cc
+    tests/graft_tests.cc
     tests/take_undo_tests.cc
     tests/take_lifecycle_tests.cc
     tests/rack_rate_tests.cc
@@ -309,6 +351,9 @@ target_sources(CelestrianTests PRIVATE
     tests/bounce_tests.cc
     tests/monitor_tests.cc
     tests/import_tests.cc
+    tests/mic_align_tests.cc
+    tests/pocket_tests.cc
+    ${CELESTRIAN_POCKET_SOURCES}
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 

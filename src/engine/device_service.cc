@@ -398,6 +398,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
     // a slot never prepared or one already at the rate
     // (dsp::FxSlot::prepare).
     if (const double rate = device->getCurrentSampleRate(); rate > 0.0) {
+      car_check_.prepare(rate);
       forEachNode(*root_node, [rate](celestrian::AudioNode& node) {
         node.fxChain()->followRate(rate);
         node.fxScope().followRate(rate);

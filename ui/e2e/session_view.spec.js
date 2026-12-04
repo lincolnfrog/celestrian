@@ -623,7 +623,7 @@ test.describe('Effects rack', () => {
                 await expect(chip).toHaveText('fx');
                 await chip.click();
                 await expect(row).toBeVisible();
-                await expect(row.locator('.fx-card')).toHaveCount(4);  // the fixed rack
+                await expect(row.locator('.fx-card')).toHaveCount(5);  // the fixed rack
                 await slot.locator('.fx-power').click();
                 await expect.poll(async () => (await chainOf(page, id))[card].enabled).toBe(true);
                 await expect(slot).not.toHaveClass(/\boff\b/);
@@ -650,7 +650,7 @@ test.describe('Effects rack', () => {
         const clip = laneOf(page, 'clip-1');
         await clip.locator('.fx-btn').click();
         const row = page.locator('.lane-fx');
-        await expect(row.locator('.fx-card')).toHaveCount(4);
+        await expect(row.locator('.fx-card')).toHaveCount(5);
 
         // "+" lists the mock registry; a pick adds a chip (it arrives
         // enabled) and the chain gains a vst3 slot.
@@ -715,7 +715,7 @@ test.describe('Effects rack', () => {
     test('visualizations: every card draws; the compressor shows its gain reduction while crushing', async ({ page }) => {
         await laneOf(page, 'clip-1').locator('.fx-btn').click();
         const row = page.locator('.lane-fx');
-        await expect(row.locator('canvas.fx-viz')).toHaveCount(4);
+        await expect(row.locator('canvas.fx-viz')).toHaveCount(5);
         const comp = row.locator('.fx-card[data-fx="compressor"]');
 
         // The compressor on, the transport somewhere loud (the mock's
@@ -735,6 +735,45 @@ test.describe('Effects rack', () => {
             for (let i = 3; i < px.length; i += 4) if (px[i] > 0) return true;
             return false;
         })).toBe(true);
+    });
+
+    // FINISH (docs/master_bus.md): the group's card reads the output's
+    // loudness and says what it is doing; the track its source trim
+    // blames grows a tick on its rail, and the track beside it does not.
+    test('Finish on a group: the card reads the loudness, and only the trimmed track’s rail shows the tick', async ({ page }) => {
+        await laneOf(page, 'stack-1').locator('.fx-btn').click();
+        const row = page.locator('.lane.lane-fx[data-id="fx:stack-1"]');
+        const card = row.locator('.fx-card[data-fx="finish"]');
+        await expect(card.locator('.fx-title')).toHaveText('FINISH');
+        await expect(card.locator('.fx-lufs')).toHaveText('');
+        const tick = laneOf(page, 'clip-1').locator('.rail-trim');
+        await expect(tick).not.toHaveClass(/\bon\b/);
+
+        await card.locator('.fx-power').click();
+        await expect.poll(async () => (await chainOf(page, 'stack-1')).finish.enabled).toBe(true);
+        await page.evaluate(() => {
+            window.__celestrianTest.setIsPlaying(true);
+            window.__celestrianTest.setMasterPos(24568);
+        });
+        await expect(card.locator('.fx-lufs')).toHaveText(/^−1\d\.\d LUFS$/);
+        await expect(card.locator('.fx-viz'))
+            .toHaveAttribute('title', /^Level .* · Glue .* · Limiter .* · \d\.\d ms delay$/);
+
+        // The blamed track, and only it.
+        await expect(tick).toHaveClass(/\bon\b/);
+        await expect(tick).toHaveAttribute('title', /Finish is trimming this track’s peaks: −\d\.\d dB/);
+        expect(await tick.evaluate(e => e.getBoundingClientRect().height)).toBeGreaterThan(4);
+        await expect(laneOf(page, 'clip-2').locator('.rail-trim')).not.toHaveClass(/\bon\b/);
+
+        // The tick is out of the flow: the rail is as wide as its neighbour's.
+        const width = id => laneOf(page, id).locator('.lane-rail')
+            .evaluate(e => e.getBoundingClientRect().width);
+        expect(await width('clip-1')).toBe(await width('clip-2'));
+
+        // Amount to 0: nothing is trimmed any more.
+        await card.locator('input[data-key="amount"]').fill('0');
+        await expect(tick).not.toHaveClass(/\bon\b/);
+        await expect(card.locator('.fx-param-value').first()).toHaveText('0%');
     });
 
     test('a slider held by the mouse keeps its value AND its label until the release, wherever that lands', async ({ page }) => {
@@ -868,6 +907,12 @@ test.describe('A loop window on a lane (1Q + 3Q under one stack)', () => {
         test(`a ${kind} lane: dragging a latent bracket in creates its window; active it rests heard, bypassed its chip is the toggle`, async ({ page }) => {
             const Q = await quantum(page);
             const lane = laneOf(page, id);
+            // The scenario's stack stores a [0, 3Q) window, no map while the
+            // group plays 3Q. Once the 3Q clip plays 2Q the group plays 2Q,
+            // and a stored window longer than that folds it on 3Q, drawn
+            // (composition.md §1): the clip's own window is made under no
+            // group map.
+            if (kind === 'clip') await setLoop(page, STACK, 0, 0);
             // Whole: no window, latent brackets only — and none on the
             // 1Q lane, which has no sub-window to make.
             await expect(lane.locator('.win-bracket.latent')).toHaveCount(2);

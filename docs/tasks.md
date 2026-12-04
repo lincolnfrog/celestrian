@@ -207,17 +207,49 @@ Nothing in Tier D is required for 1.0.
 
 - [ ] **Warp** — a rate term on `TimeMap` (well-defined now that every
   node has an origin); WSOLA time-stretch; nested tempi as per-subtree
-  exchange rates.
-- [ ] **Islands** as first-class objects; inherit-vs-new-song; one
-  active island for now (Q10).
+  exchange rates. Pulling a library loop into a song's tempo and key
+  is NOT this: station.md §6 fits the loop once and saves it as a take.
+- [ ] **Islands** as first-class objects — now the Station's S3,
+  below: ruled as "a song is an island" (station.md §4). "Inherit" is
+  ruled out: New song always means a new bar (Q-S23). Still one active
+  island in the code (Q10); the kernel design pass is the open work
+  (station.md §4.7).
 - [ ] **ZUI navigation** — dive/exit, transitions, multi-select →
   combine.
-- [ ] **Corpus & radio** — library metadata (BPM, key), procedural
-  combination, the infinite station (C1 is its engine).
+- [ ] **The Station** — was "Corpus & radio" (docs/station.md; ruled
+  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; nothing
+  built):
+  - [ ] **S1 — Sequencer Record** (§3): the live column; a pad lands
+    on the next bar line and writes a step; a take under Record opens
+    a step; a play-once part. Done: a performed song plays back from
+    its top as it was performed. Two walls come first (§10):
+    `Sequence::kMaxSteps` = 64, and the live-take gate refusing a
+    sequence write.
+  - [ ] **S2 — The radio's frame** (§8): the section that is playing;
+    Record over a radio writes plain steps.
+  - [ ] **S3 — Islands** (§4): New song, the bed and its fade, the set
+    strip, chips, songs inside a project, each song its own Finish.
+    **A kernel design pass comes first** (§4.7; composition.md).
+  - [ ] **S4 — The crate, and Fill for drums** (§5, §6, §7.1): the
+    worker and its index; the tape-speed fit; ✕ and Never.
+  - [ ] **S5 — Notes and the stretcher** (§5.5, §6): Fill for pitched
+    roles; the rare wide reach. Judge the stretch library by ear
+    before committing to it (§6.5).
+  - [ ] **S6 — The station takes the air** (§7.3–§7.6): shapes,
+    refilled songs, thumbs, scores, the thumbs log.
+  - [ ] **S7 — The server and celestrian.com** (§9): **its own design
+    pass comes first**, and the Linux build below.
 - [ ] **Automation** — hierarchical envelopes as a VCA on the output
   stage.
 - [ ] **PhaseAligner** — crossfade synthesis at seams; zero-crossing
   micro-snap; seam audition.
+- [ ] **Pocket** — the best loop out of a long drum take, set as an
+  ordinary loop region (pocket.md; ruled 2026-11-19, unbuilt). Phases
+  P0–P5 in its §9: the rig comes first, to tune the scoring by ear on
+  real takes. P1 needs **seam fades at a stack's map seams** — kernel.md
+  §2 smooths a clip's own seams only, so a region on a kit cuts hard
+  today. P4 (a first take with no Q) needs Tier F's Q as a subdivision.
+  Its pulse measurement is the one the crate needs (station.md §5.2).
 - [ ] **Meter-aware sub-Q snap — MAYBE, not decided.** Loop-region
   slides snap to whole Q with ⌥ free (owner ruling 2026-09-23), because
   a sub-Q grid is arbitrary relative to the music (a 3/4 phrase does not
@@ -226,7 +258,8 @@ Nothing in Tier D is required for 1.0.
   then halve per zoom level (8ths, 16ths). It would bring back the time
   signatures that Q21 ("no meter") deliberately leaves out, so do this
   only if the need turns out to be real.
-- [ ] **Linux** build; **mono→stereo** recording upgrade path;
+- [ ] **Linux** build (the Station's server runs the headless engine
+  on it, station.md §9.3); **mono→stereo** recording upgrade path;
   **disable auto-quantize** toggle (revives Q3); **sharing** of
   projects and templates.
 
@@ -234,6 +267,21 @@ Nothing in Tier D is required for 1.0.
 
 Small, concrete, each a half-day or less unless marked. None blocks
 1.0; all are captured so nothing is lost between sessions.
+
+- [ ] **Mic alignment follow-ups (docs/mic_align.md §10, built
+  2026-11-04).** (1) Roll the mic's lane tile by its `align` so a zoomed
+  snare hit lines up across the mics (I2; the peaks via `getWaveform`,
+  the mock's `waveform.js` twinning the roll). (2) A live nudge drag in
+  the align panel (`setAlign` with `live`, the `G::ALIGN` family already
+  coalesces) beside the ms input. (3) Sub-sample alignment: an
+  interpolating FIR on the aligned read, if ears ask (the fraction is
+  already in the report). (4) A reference "lock" per kit remembered in
+  the session, so "Align again" after moving a mic keeps the chosen
+  reference without the panel open. (5) The scenario harness
+  (`scenario_utils.h`) gains a per-channel delayed input so S45 can
+  state the aligned render analytically (today `KitRig` in
+  `tests/mic_align_tests.cc` does it for the engine, and the headless
+  server's `noise` + `delays` for the e2e).
 
 - [ ] **Import: a native file-drop path.** Sandboxed WebViews hand a
   dropped file its name only, so a drop currently opens the chooser at
@@ -249,8 +297,83 @@ Small, concrete, each a half-day or less unless marked. None blocks
   monitoring gesture, not a selection edit).
 - [ ] **Monitoring: a "monitor while armed" preference** (the Q20
   alternative), for interfaces without direct monitoring.
-- [ ] **Master limiter / clip protection** on the root rack (the clip
-  lamp latches today; nothing prevents the clip).
+- [x] **Master limiter / clip protection: ✅ 2026-11-09 — Finish**
+  (docs/master_bus.md): the fifth built-in rack slot, on any node —
+  HPF → Level → Tone → Glue → Makeup → lookahead limiter (−1 dBFS)
+  behind `amount` and `target`; on a stack, the SOURCE TRIM catches a
+  peak on the child that causes it before the sum
+  (`StackNode::sumTrimmed`, a `trimDb` tick on that track's rail); the
+  root's Finish delay joins the recording compensation; a bounce
+  measures the span first and renders with Level and Tone held.
+  Off by default — nothing sounds different until it is switched on.
+  Follow-ups:
+  - [ ] **Field listening.** Every number in master_bus.md §2 is a
+    first tuning (thresholds, time constants, the trim's depth and
+    release; Tone corrects only outside the reference's range since
+    2026-11-20, unheard): verified by tests for their
+    promises, not yet by ear on real sessions.
+  - [ ] **True-peak ceiling.** The limiter reads sample peaks; an
+    oversampled detector would hold inter-sample overs too.
+  - [ ] **The trim's prediction** ignores Tone and any slot between the
+    sum and Finish; the limiter catches the difference. Measure how
+    much it catches on real mixes before refining.
+  - [ ] **"Learn, then hold"** as an option beside the follower (the
+    ruling was: follow), and a default-on master Finish for new
+    projects — both the owner's call after listening.
+  - [ ] **Per-track mud:** the same per-child view could find which
+    track clouds the lows instead of EQing the mix (§7).
+- [ ] **Master & Release** (docs/mastering.md; Part A ruled
+  2026-11-18, order M1 → M2 → M3):
+  - [x] **M1 — the report and the Car check: ✅ 2026-11-18**
+    (mastering.md §2b): the offline BS.1770 meter (`LoudnessMeter`,
+    pinned by the EBU signals and against ffmpeg), the three-tier
+    verdict (`master_report.cc`), a card per bounce and per file from
+    Project ▾ → Loudness report…, `CelestrianHeadless --report`, the
+    Car listening mode on the monitor path. `ToneBands` and the
+    K-weighting are now shared with Finish (steeper crossovers).
+  - [x] **Re-centred on the reference: ✅ 2026-11-19** (mastering.md
+    §2a, Q-M22 — *Random Access Memories is the gold standard for all
+    Celestrian music*). Read over the owner's second album and over the
+    reference (`mastering/corpus/`, git-ignored), the first tunings
+    marked 12 of the reference's 13 songs red. Now: the house balance
+    is the reference's median song (shared with Finish's Tone); a band
+    warns only outside the range the reference's own songs span
+    (`ToneBands::kReferenceRange`), a
+    range only past its widest song; a true peak over full scale is
+    amber; the car's line speaks only when a finding does.
+  - [x] **No band the yardstick: ✅ 2026-11-19** (mastering.md §2a,
+    Q-M23). The report read every band against the MIDS, so a song with
+    scooped mids read as too much of everything else (the reference's
+    opener set four upper limits that way). Now each band is set
+    against the reference and the song's overall offset is the average
+    of the five less the highest and the lowest
+    (`ToneBands::kReferenceShapeDb`); the mids are judged; a piece
+    with fewer than three bands there has no balance read; `lowEnd` is
+    gone from the report.
+  - [x] **One reading for Tone and the report: ✅ 2026-11-20**
+    (mastering.md Q-M24, master_bus.md §2). Finish's Tone reads the mix
+    through the report's own functions (`ToneBands::balanceOf`,
+    `outsideDb`) and corrects what the report would warn about: a band
+    outside the range the reference's songs span, by how far it is
+    outside, up to ±3 dB × Amount. Inside the range nothing is touched,
+    so no song of the reference is re-equalized (the old Tone moved all
+    13); a band that is not there is not lifted; fewer than three bands
+    gets no Tone. `kReferenceDb`, the slope and `targetShare` are gone.
+    Unheard.
+  - [ ] **Calibrate what is left of M1 by ear** — the owner's: squashed,
+    mono and the silent head are still first tunings; the Car curve and
+    how much SOONER the car's line should warn wait on his car; Finish's
+    Tone on the new balance has not been heard. More references would
+    widen a one-album profile (M3 makes that a folder, not constants).
+  - [ ] **Confirm Apple Music's and YouTube's normalization** before
+    anything is tuned to their lines (from memory today; Spotify's is
+    from its own page).
+  - [ ] **M2** — true-peak ceiling in Finish; the Master verb (hold,
+    verify, correct); 24-bit; the song-once span; hold + A/B; the
+    Brightness and Bass sliders.
+  - [ ] **M3** — profiles; warnings that name the track; the fix
+    button. **M4** stem-aware moves. **M5** the release folder and the
+    outside checker.
 - [ ] **A Q-top pulse** — the one meter-free click (Q21 leaves it as a
   possible later option; only if field use asks).
 - [ ] **Theme toggle** in Preferences (theme.js has none; the panel has
@@ -302,7 +425,9 @@ left open:
   a bar count), Q := loop / k, the grid and every arm/stop land on
   bars, and the definer's trims keep k. Needs a ruling on the control
   (a count on the definer's chip? on the Q lamp?) and on how k rides
-  the trim.
+  the trim. pocket.md Q-P6 recommends one — the count on the Q chip
+  with ÷2 / ×2 beside it, set by Pocket when it picks from a first
+  take — and its Phase P4 is the first feature that needs this.
 - [ ] **Group composites with drifting members** draw a static mix; a
   drifting group lane (all members drift) should draw its pass the way
   a drifting clip lane does.
@@ -333,8 +458,10 @@ What the cleanup (archive, 2026-10-12) left OPEN. Each line says what
 disagree.** Done for each: a ruling in the named doc, and a test that
 pins it.
 
-- [ ] **Which extent does a group's authored map select over — a
-  MEMBER's song.** State: clip A (1Q); group OUTER ⊃ group BAND ⊃ a 2Q
+- [x] **Which extent does a group's authored map select over — a
+  MEMBER's song.** RULED + BUILT (2026-10-22): what the group plays
+  with no map of its own (`period_law::mapDomainOf`; composition.md
+  §1). State: clip A (1Q); group OUTER ⊃ group BAND ⊃ a 2Q
   take; BAND's song is 2Q | 4Q | 2Q. OUTER plays 8Q (period law), its
   raw inner cycle is 2Q. `setLoopPoints(OUTER, 0, 4Q)` is refused
   ("past the stack's inner cycle" — composition.md §1, §3; pinned by
@@ -342,15 +469,18 @@ pins it.
   Either the bound becomes what the group plays unmapped (the kernel
   already renders such a map), or the lane stops offering past the raw
   cycle.
-- [ ] **…and the group's OWN song ("loop the chorus").** Same state:
+- [x] **…and the group's OWN song ("loop the chorus").** RULED + BUILT
+  (2026-10-22): with an active song the domain is the song. Same state:
   `setLoopPoints(BAND, 2Q, 6Q)` is refused for the same reason.
   sequencer.md S9 and composition.md §2 say a map selects song
   positions; composition.md §1 says `[0, D)`. Only an EMPTY sequenced
   group takes such a window today (no bound when D = 0). Rule which —
   with an active song, is the bound the song's length? — and make the
   three texts agree.
-- [ ] **A sole definer's re-trim that REMOVES the sounding sample:
-  which fold?** State: a 40000 take, the island's only content.
+- [x] **A sole definer's re-trim that REMOVES the sounding sample:
+  which fold?** RULED + BUILT (2026-10-22): the content fold for both
+  verbs, map in force or not — playback moves by whole loop-lengths
+  only (golden `origin_for_heard_cases`). State: a 40000 take, the island's only content.
   Window = `setLoopPoints(c, 12000, 20000)`; cells =
   `setSegments(c, [12000,16000)+[20000,24000))`. A WINDOW folds the
   content position into the new window, map in force or not (playing
@@ -360,125 +490,145 @@ pins it.
   (playing 27648 → 12000). One law for both verbs: the content fold
   generalised to cells, the heard-phase fold for both, or the origin
   stays (composition.md §5 and §7 G-1 state only the window's).
-- [ ] **`setSegments` refuses what `setLoopPoints` clamps.** On an
+- [x] **`setSegments` refuses what `setLoopPoints` clamps.** On an
   80000 take, `setSegments(clip, [0, 100000))` is refused (malformed:
   past the take); `setLoopPoints(clip, 0, 100000)` is accepted and
-  stored as [0, 80000). Keep — a list is taken literally, a drag is
-  clamped (time_maps.md §7) — or clamp a one-segment list too.
-- [ ] **A delete that empties the island leaves the root's map
+  stored as [0, 80000). KEPT (2026-10-22): a list is taken literally, a
+  drag is clamped (time_maps.md §7); the UI's cut drags clamp before
+  they send.
+- [x] **A delete that empties the island leaves the root's map
   stored** over nothing (it can be cleared, not edited or bypassed,
-  until content returns). Should it go with the songs the same delete
-  clears?
-- [ ] **The two reverts to "no Q" differ.** Undoing the first take
-  keeps every song; deleting the last content clears every song, one
-  authored before any take included (composition.md §5, frame.md §4).
-  Confirm, or make the delete keep them too.
-- [ ] **The origin drift log runs on every poll** (it no longer
-  allocates when nothing moved). Keep it there, name the seek as a
-  step and drop the poll call, or put it behind a debug switch.
-- [ ] **An import brackets itself with the take counter** (`takeArmed`
+  until content returns). KEPT (2026-10-22), with the songs the same
+  delete now keeps — and it plays nothing while the island has no Q
+  (`StackNode::hasNoLoopRegion`); the first take brings it back if its
+  Q fits, else that take's settle clears it.
+- [x] **The two reverts to "no Q" differ.** RULED + BUILT (owner,
+  2026-10-22): they agree — undoing the first take and deleting the
+  last content both keep every song (composition.md §5, frame.md §4).
+- [x] **The origin drift log runs on every poll** (it no longer
+  allocates when nothing moved). KEPT (2026-10-22): it costs nothing
+  when nothing moved, and a drift the poll catches is one no named
+  step explains.
+- [x] **An import brackets itself with the take counter** (`takeArmed`
   / `takeCommitted`), which freezes the cursor's view for one block if
-  a callback falls between the two. Keep, or drop the pair.
-- [ ] **Keep or delete the reference Q algebra**: `qcmp` / `qadd` /
+  a callback falls between the two. KEPT (2026-10-22): the bracket is
+  what keeps "a node is armed or recording ⇒ the island counts a live
+  take" true while the content lands; one block of a still cursor is
+  not visible.
+- [x] **Keep or delete the reference Q algebra**: `qcmp` / `qadd` /
   `qsub` / `qlcm` (`src/qtime.h`), their JS twins and the two golden
-  groups `qtime_lcm_cases` / `qtime_arith_cases` are called only by
-  tests.
+  groups `qtime_lcm_cases` / `qtime_arith_cases` were called only by
+  tests. DELETED (2026-10-22); `QTime` and what production calls stay.
 
 **Behaviour that changed — the owner to confirm, or say otherwise.**
-Done for each: confirmed (tick it) or reverted.
+Done for each: confirmed (tick it) or reverted. All six confirmed by the
+owner, 2026-10-22.
 
-- [ ] **A comp at a SPLICE is flattened**: a lock-collapse of a cut map
+- [x] **A comp at a SPLICE is flattened**: a lock-collapse of a cut map
   cannot keep one comp grid, so what the comp sounded is copied into
   the active take and the comp is cleared (undo restores takes, map and
   comp). takes.md §3.
-- [ ] **Monitoring an unassigned or out-of-range input plays the
+- [x] **Monitoring an unassigned or out-of-range input plays the
   fallback channel** — the capture path's rule ("a take is never
   silently empty"), now the monitor's too. It used to play nothing.
-- [ ] **Comp editing on a stale grid** (the comp was authored at
+- [x] **Comp editing on a stale grid** (the comp was authored at
   another Q, or slid by a lock-collapse): a click re-reads the comp
   onto today's Q grid and cycles the clicked cell. The alternative is
   an inert editor until the comp is cleared. takes.md §6.
-- [ ] **A song step's successor that names a step past its block's
+- [x] **A song step's successor that names a step past its block's
   list is dropped at load** (it was stored, ignored by the walk, and
   published back). One argument of `Sequence::fromVar` flips it.
-- [ ] **Session-view small changes**: a dial or grip holds on the
+- [x] **Session-view small changes**: a dial or grip holds on the
   PRIMARY button only; with the creation menu open, a press on another
   + moves it there; the fx picker shows its heading before its list
   arrives; the Q readout is written on every patch.
-- [ ] **The frame follows the engine's period law everywhere**: a
+- [x] **The frame follows the engine's period law everywhere**: a
   window that divides Q shortens its part at any depth; a plain group
   whose composite fits no whole number of Qs reads drifting.
 
 **What the verbs answer — seven calls made with the answer law (ui.md);
 the owner may overrule each.** Done for each: confirmed, or changed in
-the engine, `protocol.js`, the mock and the shell together.
+the engine, `protocol.js`, the mock and the shell together. Confirmed by
+the owner, 2026-10-22, except the `setTiming` identity (ruled: it
+records nothing).
 
-- [ ] **An identity answers `false`** ("nothing was applied")
+- [x] **An identity answers `false`** ("nothing was applied")
   everywhere — `selectTake` of the active take and `setComp` with the
   comp it has included. Alternative: `true`, as an accepted no-op (a
   zero seek answers that way). The shell does not send an identity, so
   no line depends on it.
-- [ ] **`toggleSequence` on a stack with no song is refused.** The
+- [x] **`toggleSequence` on a stack with no song is refused.** The
   flag is published and saved only inside the song, so flipping it
   there was an undo step that changed nothing visible and made the
   next song authored arrive bypassed. Alternative: keep it as a stored
   fact of the stack.
-- [ ] **`setTiming(id, 0, top)` naming the top the lane already shows,
-  on a take whose top was never stored, still records a step.** The
-  stored top is a saved fact and pins the top against a later map
-  edit, though nothing published moves — so its undo appears to do
-  nothing. Alternative: refuse it as an identity.
-- [ ] **`cancelGesture` answers `true` when the node is as the drag
+- [x] **`setTiming(id, 0, top)` naming the top the lane already shows,
+  on a take whose top was never stored.** RULED + BUILT (2026-10-22):
+  an identity — no step, the redo branch kept, answers `false`, the
+  top stays unstored.
+- [x] **`cancelGesture` answers `true` when the node is as the drag
   found it** — its step taken back, or none was logged — and `false`
   when what the drag did stands (no gesture open on the node, a live
   take). "Cancelled — nothing changed" is then true exactly when said.
   Alternative: `true` only when a step was taken back.
-- [ ] **`stopRecordingInNode` answers `false` when nothing beneath was
+- [x] **`stopRecordingInNode` answers `false` when nothing beneath was
   armed or capturing.** Alternative: `true` — a stop of nothing is an
   accepted no-op.
-- [ ] **`createNode` answers the new node's uuid** (`""` refused), as
+- [x] **`createNode` answers the new node's uuid** (`""` refused), as
   `combineNodes` does, not a bool. Alternative: a bool, and the caller
   finds the node in the next state.
 **Engine — open.**
 
-- [ ] **The cancel of an ARMED take can race the block that starts
-  it** (performance.md §1 "Known residual"): both threads check `Armed`
-  and then store, so a cancel in the one block where the arm's target
-  is reached can leave an uncounted live take. Done: a compare-exchange
-  on both sides (the cancel `Armed → Idle`, on failure a stop request;
-  the capture `Armed → Capturing`, on failure nothing). No
-  deterministic test can show the race — owner's go, since every other
-  change here was test-first.
-- [ ] **A bypassed map, Q moved under it, switched on again.** A 4000
+- [ ] **A first take under a map still in use while the island has no
+  Q** — a group's window drawn before any take, or a step audition (the
+  root's included, and one the cued-step auto-target engages): the
+  engine arms the take on the FOLDED clock, the mock on the real one, so
+  the take's origin and the island zero differ by whole map passes.
+  Proposed: with no Q, no map is in use (the root's rule, extended to
+  every map), or arm an island's first take on the unfolded clock.
+  Done: one rule, pinned, the mock in step, a differential journey.
+- [ ] **A designated definer's re-trim that changes Q re-lands the
+  songs, but a window drawn over a song stays in samples.** Done: the
+  window re-lands with its song, as it does at a first take.
+- [ ] **A group's ↺ set at a song position with no window** does not
+  move when its song re-lands. Done: it rides the song like a window
+  drawn over it.
+
+- [x] **The cancel of an ARMED take can race the block that starts
+  it**: both threads checked `Armed` and then stored. BUILT
+  (2026-10-22): a compare-exchange on both sides, before any other
+  store — the cancel `Armed → Idle` (losing, it becomes a stop
+  request), the capture `Armed → Capturing` (losing, it begins
+  nothing). The single-threaded contract is pinned; no deterministic
+  test can show the interleaving (performance.md §1).
+- [x] **A bypassed map, Q moved under it, switched on again.** A 4000
   take in a group; the group's window [0, 2000), bypassed; the sole
   clip trimmed to 1500, so Q = 1500. `toggleLoopWindow(group)` answers
   true and the window is active with a 2000 period on a 1500 grid: it
   drifts, the clip stops being the definer, and an EDIT of that window
-  is judged. Ruling: (a) the toggle is an edit — refuse the switch-on
-  (or clear the map) when its period no longer fits Q; or (b) the drift
-  clause is the answer — it plays as stored, badged, and the next
-  region edit lands it on the grid.
-- [ ] **What makes clips one take.** `isOneTakeStack` reads two or more
-  direct clips with one length and one origin — and, since 2026-10-12,
-  the group's OWN origin. An overdub that lands at the group's origin
-  with the group's length still reads as one take with the first mic.
-  If "performed together" should be the rule it needs a persisted
-  performance id stamped at the group arm (session format; what clears
-  it — a re-time of one member? a new take of one member?). Confirm the
-  narrowed predicate, or rule the id.
+  is judged. RULED (owner, 2026-10-22): the drift clause is the answer —
+  a toggle gives back exactly what was stored, so it plays as stored,
+  badged ↯, and the next region edit lands it on the grid.
+- [x] **What makes clips one take.** `isOneTakeStack` reads two or more
+  direct clips with one length and one origin — the group's own. RULED
+  (owner, 2026-10-22): keep the inference, never a hidden "recorded
+  together" fact — "if you record a perfect new take over the top it
+  should be indistinguishable to the engine as having been played in
+  concert". A take grafted into the group (Open Design Question 12)
+  counts because it lines up.
 - [ ] **A device that stops under a first take.** Its stop is asked of
   an audio thread that is not running, so the take ends at the first
   block after the device returns (every later take already waits so).
   Should `audioDeviceStopped` end live takes itself?
-- [ ] **`commitRecording`'s unsnapped-stop branch** (`Q > 0` with no
+- [x] **`commitRecording`'s unsnapped-stop branch** (`Q > 0` with no
   final duration: the hysteresis snap and the provisional `[0, L)`
-  window) is reachable only from one row of
-  `tests/quantum_propagation_tests.cc`; with it `liftGroupWindow` can
-  lift nothing for a recorded take. Delete both, or keep for a host
-  that commits unsnapped.
-- [ ] **The comp's offset is not saved.** A comp on a lock-collapsed
-  clip reloads at offset 0 (`session_io` writes `compCellQ` only).
-  Done: the offset round-trips.
+  window) and `liftGroupWindow` were reachable only from one test row.
+  DELETED (2026-10-22): every commit with Q names its boundary or is a
+  capped through-map / graft / new-take commit; the import keeps its
+  own snap.
+- [x] **The comp's offset is not saved.** A comp on a lock-collapsed
+  clip reloaded at offset 0. BUILT (2026-10-22): `compOffsetQ`
+  round-trips.
 - [ ] **MIDI play-through cuts at once under a mute** where monitored
   audio fades (`tests/midi_tests.cc` pins the cut). Done: an
   output-side ramp in the live tail, and that test changed with it.
@@ -630,7 +780,7 @@ the engine, `protocol.js`, the mock and the shell together.
 | # | Question | Source |
 |---|---|---|
 | 1 | Max practical nesting depth before the UI gets unwieldy? Plus the rest of the retired stacks.md's open list: a depth indicator beyond the indent, keyboard navigation into/out of stacks, whether copying a stack deep-copies its contents, and drawing the composite waveform in the collapsed view. | composition.md §10 |
-| 2 | Quantum mismatches between connected islands? | Tier D islands |
+| 2 | ~~Quantum mismatches between connected islands?~~ **RULED 2026-11-18** — islands are never connected in time: a song is an island, two islands share nothing but the output they sum into, and a hand-over is the old song's bed fading under the new one (station.md §4, Q-S5–Q-S7). | station.md §4 |
 | 3 | "Breaking out" a stack from an island — UX + implementation? | Tier D islands |
 | 4 | Connecting stacks after Q is established — polyrhythmic interaction? | recording.md |
 | 5 | ~~Stop/play policy~~ **RULED 2026-09-10** — the law now lives in session_view.md display law 15 (play starts from the play start; stop returns to it). | session_view.md law 15 |
@@ -640,7 +790,10 @@ the engine, `protocol.js`, the mock and the shell together.
 | 9 | Should an anchored stack's origin be editable directly (drag the group's take mark), i.e. is "move a group in time" a first-class edit? | composition.md §5 |
 | 10 | A new take on a group (Q7-fractal) re-records every committed direct clip as one performance — should it also offer per-member retakes (one mic only), and does a per-member retake keep the group's "one take" definer status? | docs/takes.md |
 | 11 | Import onto a committed slot cuts/pads the file to the period. Should a longer file instead offer "new clip at the drop" vs "new take of this slot"? | docs/import.md |
-| 12 | **Grafting into the definer.** Recording a second thing locks Q, and a new track recorded INSIDE the Q-defining group counts as a second thing: the group's loop window can no longer be re-drawn. Should it instead count as part of the first thing — the group stays the definer, its window stays free, and the new track is silent where the window grows past its content — so a part can be grafted into the definer after the fact? The lock exists to keep a song coherent, not to block the player; the ruling should be made in that spirit. Needs: what "inside" means once the group has siblings, and whether a graft survives a hand-off (Q22). | design_language Q22, recording.md |
+| 12 | ~~Grafting into the definer~~ **RULED + BUILT 2026-10-22** — a new track recorded directly inside the Q-defining group, while that group holds all the island's content, is not a second thing: no lock, it records one pass of the group's loop lined up with the group, silent where the window later widens; a sole defining track's window moves up to its group when the graft lands. The law lives in composition.md §5 and recording.md. | composition.md §5 |
+| 13 | Playing a long take again over a Pocket pick: ● on the kit is refused under its region today. Should ● record a fresh long take of any length while the old loop sounds, its pick replacing the old one? (Bends takes.md's one-period law.) | pocket.md Q-P5 |
+| 14 | When a Pocket pick or Another lands: at once, keeping the beat (P1), or on the next Q line — which needs an edit that can be asked for at a Q line, as Record's pads do. | pocket.md Q-P7; station.md §10 |
+| 15 | What a trimmed first take keeps on disk: today the lock-collapse rewrites its file as the loop alone (the cut material is undo state — projects.md Rule 3), so a reopened project cannot re-open its first loop past what was kept. Keep the whole recording? Costs disk and changes the session format. | pocket.md Q-P9; projects.md Rule 3 |
 
 Closed since the 2026-08-20 tracker: rational time (Q12), record on a
 composite (Q7), large-LCM warning (frame-health badge), windowed-lane

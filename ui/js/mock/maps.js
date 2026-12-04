@@ -8,38 +8,35 @@
  */
 
 import {
-    mapPeriod, mapOffset, mapActive, heardOffsetOf, keepsTop, reconcileTop,
+    mapPeriod, mapOffset, mapActive, keepsTop, reconcileTop,
     effectiveTop, singleSegment, MAX_SEGMENTS,
 } from '../time_map.js';
 import { periodDrifts } from '../period_law.js';
 import {
-    state, findNode, nodeOrRoot, storedMap, setStoredMap, intrinsicOfNode, isAnchored,
+    state, findNode, nodeOrRoot, storedMap, setStoredMap, intrinsicOfNode, isAnchored, activeMapOf,
     shiftOrigins, liftAncestors, islandDefiner, holdsAllContent, isCommittedClip,
-    storesGeometry, takeLength,
+    storesGeometry, takeLength, hasNoLoopRegion,
 } from './state.js';
 import { coalescedThisCall } from './undo.js';
 import { activeSeqLen } from './seq_query.js';
 import { setIslandQuantum } from './sequence.js';
-import {
-    receivedAt, ownInnerAt, foldIntoWindow, originForHeard, continuityOrigin,
-} from './heard.js';
+import { mapDomainOfNode } from './cycles.js';
+import { receivedAt, ownInnerAt, originForHeard, continuityOrigin } from './heard.js';
 
 export { continuityOriginFor, nearestRepresentative } from './heard.js';
 
-/** Does the node's STORED map play (its bypass applied)? */
-const storedMapPlays = node => !node.loopBypassed && mapActive(storedMap(node));
-
-/** The top the node shows now (engine AudioNode::effectiveTop). */
+/** The top the node shows now (engine AudioNode::effectiveTop): kept
+ * by its map, or with none by its domain. */
 function topOf(node) {
-    return effectiveTop(storedMap(node), storedMapPlays(node), intrinsicOfNode(node),
+    return effectiveTop(storedMap(node), !!activeMapOf(node), mapDomainOfNode(node),
         node.storedTop ?? null);
 }
 
 /** Store the top a map edit leaves (engine reconcileTopRider): `base`
  * while the new map plays it, else the new region start. */
 function reconcileStoredTop(node, base) {
-    node.storedTop = reconcileTop(storedMap(node), storedMapPlays(node),
-        intrinsicOfNode(node), base);
+    node.storedTop = reconcileTop(storedMap(node), !!activeMapOf(node),
+        mapDomainOfNode(node), base);
 }
 
 /** The top a commit reconciles from: the one the node showed before
@@ -57,15 +54,11 @@ const sameMap = (a, b) => a.segs.length === b.segs.length &&
     a.segs.every(([s, e], i) => s === b.segs[i][0] && e === b.segs[i][1]);
 
 /** Engine soleDefinerOrigin: the origin at which the sole definer goes
- * on sounding through a re-trim to `map`. Read before the map is stored. */
+ * on sounding through a re-trim to `map` — the sounding position, or its
+ * content fold where `map` removes it. Read before the map is stored. */
 function soleDefinerOrigin(node, map) {
     const r = receivedAt(node, state.masterPos);
-    const sounding = ownInnerAt(node, r.clock, r.scope).inner;
-    if (map.segs.length === 1) {
-        return r.clock - foldIntoWindow(sounding, map.segs[0][0], mapPeriod(map));
-    }
-    const oldHeard = storedMapPlays(node) ? heardOffsetOf(storedMap(node), sounding) : 0;
-    return originForHeard(map, r.clock, sounding, oldHeard);
+    return originForHeard(map, r.clock, ownInnerAt(node, r.clock, r.scope).inner);
 }
 
 /** Engine attachMapEditRiders: the continuity re-anchor, or null when
@@ -88,13 +81,11 @@ function makeMembersWhole(stack) {
     }
 }
 
-/** The root of an island with no Q has no region to set or bypass. */
-const rootOfEmptyIsland = node => node === state.root && !(state.islandQ > 0);
-
 /** Engine commitMap + its applier: store `map` on `target` with every
- * rider. Identity and coherence are judged on the map as stored. */
+ * rider. Identity and coherence are judged on the map as stored. The
+ * root of an island with no Q has no region to set (hasNoLoopRegion). */
 function commitMap(target, map) {
-    if (mapActive(map) && rootOfEmptyIsland(target)) return;
+    if (mapActive(map) && hasNoLoopRegion(target)) return;
     if (sameMap(storedMap(target), map)) return;
     const duration = intrinsicOfNode(target);
     const definer = duration > 0 && islandDefiner() === target;
@@ -139,20 +130,25 @@ function commitMap(target, map) {
 /** A sample argument as the bridge reads it: a whole number, truncated. */
 const samples = v => Math.trunc(Number(v) || 0);
 
-/** Set the single window [loopStart, loopEnd): clamped to the material
- * on a clip and on the definer stack; refused past the inner cycle on
- * any other stack. */
+/** Engine editDomain: what `node`'s map selects over — what it plays with
+ * no map of its own; the definer stack's judged with its members whole
+ * (its song, else its take), as its edit leaves them. */
+function editDomain(node) {
+    if (node.type !== 'stack' || islandDefiner() !== node) return mapDomainOfNode(node);
+    const song = activeSeqLen(node);
+    return song > 0 ? song : intrinsicOfNode(node);
+}
+
+/** Set the single window [loopStart, loopEnd), clamped to its domain; a
+ * stack with nothing that loops has no bound. */
 export function setLoopPoints(id, loopStart, loopEnd) {
     const target = nodeOrRoot(id);
     if (!target) return;
-    const isClip = target.type === 'clip';
-    const duration = intrinsicOfNode(target);
-    const definerStack = !isClip && islandDefiner() === target;
+    const domain = editDomain(target);
+    const clamps = target.type === 'clip' || domain > 0;
     const start = Math.max(0, samples(loopStart));
     const end = samples(loopEnd);
-    if (!isClip && !definerStack && duration > 0 && end > duration) return;
-    const clamps = isClip || definerStack;
-    commitMap(target, singleSegment(start, clamps ? Math.min(end, duration) : end));
+    commitMap(target, singleSegment(start, clamps ? Math.min(end, domain) : end));
 }
 
 /** Install a cell map from the protocol's flat [s0, e0, s1, e1, …]; the
@@ -164,11 +160,11 @@ export function setSegments(id, flat) {
     for (let i = 0; i + 1 < (flat || []).length && segs.length < MAX_SEGMENTS; i += 2) {
         segs.push([samples(flat[i]), samples(flat[i + 1])]);
     }
-    const duration = intrinsicOfNode(target);
-    if (segs.length >= 2 && duration <= 0 && target.type === 'clip') return;
+    const domain = editDomain(target);
+    if (segs.length >= 2 && domain <= 0 && target.type === 'clip') return;
     let previousEnd = 0;
     for (const [s, e] of segs) {
-        if (e <= s || s < previousEnd || (duration > 0 && e > duration)) return;
+        if (e <= s || s < previousEnd || (domain > 0 && e > domain)) return;
         previousEnd = e;
     }
     if (segs.length === 0) return setLoopPoints(id, 0, 0);
@@ -188,15 +184,19 @@ export function setTiming(id, shiftSamples, topSamples = null) {
     const s = Math.round(shift);
     const top = typeof topSamples === 'number' && Number.isFinite(topSamples) &&
         topSamples >= 0 ? Math.round(topSamples) : null;
-    if (top !== null && !keepsTop(storedMap(node), intrinsicOfNode(node), top)) return;
-    if (s === 0 && (top === null || top === (node.storedTop ?? null))) return;
+    if (top !== null && !keepsTop(storedMap(node), mapDomainOfNode(node), top)) return;
+    // Identity: no shift, and no top or the top the node already shows.
+    const shown = effectiveTop(storedMap(node), !!activeMapOf(node),
+        mapDomainOfNode(node), node.storedTop ?? null);
+    if (s === 0 && (top === null || top === shown)) return;
     shiftOrigins(node, s);
     node.retime = (node.retime || 0) + s;
     if (top !== null) node.storedTop = top;
 }
 
-/** Bypass toggles whether the stored map applies, not what it keeps. */
+/** Bypass toggles whether the stored map applies, not what it keeps; the
+ * root of an island with no Q has none to bypass. */
 export function toggleLoopWindow(id) {
     const node = nodeOrRoot(id);
-    if (node && !rootOfEmptyIsland(node)) node.loopBypassed = !node.loopBypassed;
+    if (node && !hasNoLoopRegion(node)) node.loopBypassed = !node.loopBypassed;
 }

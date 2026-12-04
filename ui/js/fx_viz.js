@@ -263,6 +263,101 @@ export function drawCompViz(canvas, hist, thresholdDb, grDb) {
         Math.max(0, Math.min(1, (grDb || 0) / GR_FULL_SCALE_DB)) * h);
 }
 
+/* ---------- Finish (docs/master_bus.md) ---------- */
+
+// The card's display windows.
+const FINISH_LUFS_FLOOR = -36;     // the loudness bar maps [this, top] LUFS
+const FINISH_LUFS_TOP = -6;
+const FINISH_TONE_RANGE_DB = 3;    // Tone's bars span ± this about the midline
+const FINISH_GR_FULL_SCALE_DB = 6; // reduction that fills a strip
+/* A reading under this is silence: nothing is shown for it. */
+const FINISH_SILENCE_LUFS = -70;
+
+/** Where a loudness sits on the card's bar, 0 (floor) … 1 (top). */
+export function finishLoudness01(lufs) {
+    return Math.min(1, Math.max(0,
+        (lufs - FINISH_LUFS_FLOOR) / (FINISH_LUFS_TOP - FINISH_LUFS_FLOOR)));
+}
+
+/** The card's head readout: the output's loudness, or nothing in
+ * silence (the published `meter`; a slot that is off publishes rest). */
+export function finishReadout(meter) {
+    if (!meter || !(meter.lufs > FINISH_SILENCE_LUFS)) return '';
+    return '−' + Math.abs(meter.lufs).toFixed(1) + ' LUFS';
+}
+
+/** What Finish is doing, in words, for the card's tooltip: the gains it
+ * is applying now and the delay it adds. */
+export function finishSummary(meter, sampleRate) {
+    if (!meter) return '';
+    const signed = db => (db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db).toFixed(1) + ' dB';
+    const cut = db => (db > 0.05 ? '−' + db.toFixed(1) + ' dB' : 'none');
+    const ms = sampleRate > 0 ? (meter.latency || 0) / sampleRate * 1000 : 0;
+    return 'Level ' + signed(meter.level || 0) +
+        ' · Glue ' + cut(meter.gr || 0) +
+        ' · Limiter ' + cut(meter.limit || 0) +
+        ' · ' + ms.toFixed(1) + ' ms delay';
+}
+
+/**
+ * Finish: the output's loudness against the TARGET (left bar, the
+ * target a cream line across it), Tone's five gains about a midline
+ * (sub … air), and the two reductions hanging from the top at the right
+ * (glue, then the limiter in red).
+ */
+export function drawFinishViz(canvas, meter, targetLufs) {
+    const { ctx, w, h } = fitCard(canvas);
+    const m = meter || {};
+    const barW = Math.max(8, w * 0.06);
+    const stripW = Math.max(5, w * 0.03);
+    const toneX = barW + 8;
+    const toneW = w - toneX - 2 * stripW - 8;
+
+    // Loudness bar and its target.
+    ctx.fillStyle = GRID;
+    ctx.fillRect(0, 0, barW, h);
+    if (m.lufs > FINISH_SILENCE_LUFS) {
+        ctx.fillStyle = AMBER;
+        const bh = Math.max(1, finishLoudness01(m.lufs) * h);
+        ctx.fillRect(0, h - bh, barW, bh);
+    }
+    const ty = h - finishLoudness01(targetLufs) * h;
+    ctx.strokeStyle = CREAM;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, ty);
+    ctx.lineTo(barW + 3, ty);
+    ctx.stroke();
+
+    // Tone: one bar per band about the 0 dB midline.
+    ctx.strokeStyle = GRID;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(toneX, h / 2);
+    ctx.lineTo(toneX + toneW, h / 2);
+    ctx.stroke();
+    const tone = Array.isArray(m.tone) ? m.tone : [];
+    const bw = toneW / Math.max(1, tone.length);
+    ctx.fillStyle = rgbaOf(AMBER, 0.7);
+    tone.forEach((db, i) => {
+        const frac = Math.max(-1, Math.min(1, (db || 0) / FINISH_TONE_RANGE_DB));
+        const bh = Math.abs(frac) * (h / 2 - 2);
+        ctx.fillRect(toneX + i * bw + 2, frac >= 0 ? h / 2 - bh : h / 2,
+            Math.max(1, bw - 4), Math.max(1, bh));
+    });
+
+    // Reductions: glue, then the limiter.
+    const strip = (x, db, color) => {
+        ctx.fillStyle = GRID;
+        ctx.fillRect(x, 0, stripW, h);
+        ctx.fillStyle = color;
+        ctx.fillRect(x, 0, stripW,
+            Math.max(0, Math.min(1, (db || 0) / FINISH_GR_FULL_SCALE_DB)) * h);
+    };
+    strip(w - 2 * stripW - 2, m.gr, AMBER);
+    strip(w - stripW, m.limit, REC);
+}
+
 /** Echo: the tap timeline, breathing with the live signal. */
 export function drawEchoViz(canvas, taps, peak, horizonS = 4) {
     const { ctx, w, h } = fitCard(canvas);

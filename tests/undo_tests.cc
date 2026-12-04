@@ -677,6 +677,32 @@ class UndoTests : public juce::UnitTest {
       expectGraph(engine, before, "the refused edits changed nothing");
     }
 
+    beginTest("an identity re-time records nothing: the top a take shows, "
+              "named on a take whose top was never stored, clip or group");
+    for (const bool group : {false, true}) {
+      const juce::String tag = group ? " (a group)" : " (a clip)";
+      Island is;
+      AudioEngine& engine = is.engine;
+      is.record(20000);
+      const int64_t Q = is.Q();
+      const juce::String id =
+          group ? is.recordGroup(2, 4 * Q) : is.record(4 * Q);
+      AudioNode* node = is.nodePtr(id);
+      expect(node->storedTop() == timing::kNoTop, "no top stored yet" + tag);
+      const int64_t shown = is.iprop(id, "loopTop");
+      engine.renameNode(id, "Probe");
+      engine.undo();  // a redo branch an identity must leave standing
+      const juce::var before = test_utils::graphFacts(engine);
+
+      expect(!engine.setTiming(id, 0, shown), "nothing applied" + tag);
+      expect(engine.canRedo(), "the redo branch stands" + tag);
+      expect(node->storedTop() == timing::kNoTop, "the top stays unstored" + tag);
+      expectGraph(engine, before, "nothing moved" + tag);
+      // A top it does not show is a re-time.
+      expect(engine.setTiming(id, 0, shown + Q), "another top applies" + tag);
+      expectEquals(node->storedTop(), shown + Q, "...and is stored" + tag);
+    }
+
     beginTest("a definer's window that clamps to the one it has is an "
               "identity, clip or group: no step, no origin moved");
     for (const bool group : {false, true}) {
@@ -703,8 +729,10 @@ class UndoTests : public juce::UnitTest {
                    "the newest step is still the trim" + tag);
     }
 
-    beginTest("a group's map selects INNER positions - within the LCM of its "
-              "members' takes, whatever the members play (composition.md 1)");
+    beginTest("a group's map selects from what the group PLAYS with no map of "
+              "its own - its song, else the LCM of what its members play - "
+              "refused (cells) or clamped (a window) past it, as a clip's "
+              "(composition.md 1)");
     {
       Island is;
       AudioEngine& engine = is.engine;
@@ -719,21 +747,20 @@ class UndoTests : public juce::UnitTest {
       };
 
       // A member that plays 1Q of its 4Q take: the group plays 1Q, and
-      // its map still selects over the 4Q take.
+      // that 1Q is what its map selects over.
       const juce::String kit = is.createStack();
       const juce::String mic = is.record(4 * Q, kit);
       expect(engine.setLoopPoints(mic, 0, Q), "the member plays a 1Q window");
       expectEquals(is.nodePtr(kit)->getEffectivePeriod(), Q, "the group plays 1Q");
-      expectEquals(is.nodePtr(kit)->getIntrinsicDuration(), 4 * Q,
-                   "its inner cycle is the 4Q take");
-      expect(engine.setLoopPoints(kit, 2 * Q, 4 * Q),
-             "a window up to the take's end");
-      expect(!engine.setLoopPoints(kit, 2 * Q, 6 * Q), "...and none past it");
-      expect(engine.setSegments(kit, cellsAt(3 * Q, Q)), "cells inside it");
-      expect(!engine.setSegments(kit, cellsAt(4 * Q, Q)), "...and none past it");
+      expectEquals(period_law::mapDomainOf(*is.nodePtr(kit)), Q,
+                   "its domain is the 1Q it plays");
+      expect(engine.setSegments(kit, cellsAt(Q / 2, Q / 4)), "cells inside it");
+      expect(!engine.setSegments(kit, cellsAt(2 * Q, Q)), "...and none past it");
+      expect(engine.setLoopPoints(kit, Q / 2, 4 * Q), "a drag past it...");
+      expectEquals(is.iprop(kit, "loopEnd"), Q, "...lands on its end");
 
       // A member group whose 8Q song runs over a 2Q take: the outer group
-      // plays 8Q, and its map still selects over the 2Q take.
+      // plays 8Q, and its map selects over those 8Q.
       const juce::String outer = is.createStack();
       const juce::String band = is.createStack(outer);
       is.record(2 * Q, band);
@@ -742,14 +769,22 @@ class UndoTests : public juce::UnitTest {
              "a song on the member group");
       expectEquals(is.nodePtr(outer)->getEffectivePeriod(), 8 * Q,
                    "the outer group plays the 8Q song");
-      expectEquals(is.nodePtr(outer)->getIntrinsicDuration(), 2 * Q,
-                   "its inner cycle is the 2Q take");
+      expectEquals(period_law::mapDomainOf(*is.nodePtr(outer)), 8 * Q,
+                   "its domain is the 8Q it plays");
+      expect(engine.setLoopPoints(outer, 0, 4 * Q),
+             "a window over the first half of the arrangement");
+      expect(engine.setSegments(outer, cellsAt(4 * Q, Q)), "...cells past the take");
       const juce::var before = test_utils::graphFacts(engine);
-      expect(!engine.setLoopPoints(outer, 0, 4 * Q),
-             "no window past the take, though the song runs on");
-      expect(!engine.setSegments(outer, cellsAt(4 * Q, Q)), "...and no cells");
-      expectGraph(engine, before, "the refusals changed nothing");
-      expect(engine.setLoopPoints(outer, Q, 2 * Q), "a window inside the take");
+      expect(!engine.setSegments(outer, cellsAt(8 * Q, Q)),
+             "...but none past what it plays");
+      expectGraph(engine, before, "the refusal changed nothing");
+      // The group's OWN song: "loop the verse".
+      expect(engine.setLoopPoints(outer, 0, 0), "the outer window cleared");
+      expectEquals(period_law::mapDomainOf(*is.nodePtr(band)), 8 * Q,
+                   "the song's group: its domain is the song");
+      expect(engine.setLoopPoints(band, 2 * Q, 6 * Q), "a window over the verse");
+      expect(engine.setLoopPoints(band, 6 * Q, 12 * Q), "a drag past the song...");
+      expectEquals(is.iprop(band, "loopEnd"), 8 * Q, "...lands on its end");
     }
 
     beginTest("the top rides a map edit as the edit leaves the node: a group "

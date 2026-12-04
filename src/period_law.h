@@ -176,6 +176,18 @@ struct TreeProvider {
   }
 };
 
+/** THE DOMAIN a node's map selects over (composition.md §1): what the
+ * node plays with NO map of its own — a clip's take; a stack's active
+ * song, else the repeat of what its children play: the LCM of their own
+ * periods, one-shots excluded, judged on no grid (a drifting child
+ * repeats too). 0 when nothing in it loops. JS twin: ui/js/period_law.js
+ * mapDomain; golden: `period_law_cases` (`domain`). */
+inline int64_t mapDomainOf(const AudioNode& node) {
+  if (node.getNodeType() == NodeType::Clip) return node.getIntrinsicDuration();
+  return ownPeriodWith(TreeProvider{0}, &node, timing::TimeMap::none(),
+                       node.activeSequenceLen());
+}
+
 /** Message-thread convenience over the tree provider: the node's own
  * period, judged against its island Q (AudioNode::getEffectiveQuantum). */
 inline int64_t ownPeriodOf(const AudioNode& node,

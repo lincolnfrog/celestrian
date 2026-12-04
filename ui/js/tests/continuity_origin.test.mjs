@@ -24,7 +24,8 @@ import assert from 'node:assert/strict';
 import { advanceBy, callNative, getState } from '../mock_backend.js';
 import { state, findNode } from '../mock/state.js';
 import { continuityOriginFor, nearestRepresentative } from '../mock/maps.js';
-import { innerAt, heardOffsetOf } from '../time_map.js';
+import { originForHeard } from '../mock/heard.js';
+import { innerAt, heardOffsetOf, mapOffset, mapPeriod } from '../time_map.js';
 import { posMod } from '../math_utils.js';
 import { deriveViewModel } from '../view_model.js';
 import { loadSharedJson } from './helpers.mjs';
@@ -51,6 +52,20 @@ test('golden: continuityOriginFor (engine heard::continuityOriginFor)', () => {
             assert.equal(after.inner, before.inner,
                 `${c.name}: the sounding sample keeps sounding`);
         }
+    }
+});
+
+test('golden: originForHeard — a map that plays p keeps it, one that removes ' +
+     'it folds the content (engine heard::originForHeard)', () => {
+    for (const c of golden.origin_for_heard_cases) {
+        const m = { segs: c.segments };
+        const got = originForHeard(m, c.t0, c.p);
+        assert.equal(got, c.expected, c.name);
+        const a0 = c.segments[0][0];
+        const want = heardOffsetOf(m, c.p) >= 0 ? c.p
+            : mapOffset(m, posMod(c.p - a0, mapPeriod(m)));
+        assert.equal(innerAt(c.t0, got, m, mapPeriod(m)).inner, want,
+            `${c.name}: what sounds at t0`);
     }
 });
 

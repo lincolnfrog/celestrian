@@ -118,16 +118,28 @@ Edit AudioEngine::applyTake(Edit e) {
     inv.takes.push_back(std::move(out));
   }
   // What rides a performance, both ways: the island's (Q, zero) — a
-  // first take's establishment undoes with it — the member windows a
-  // group take's settle moved, and the step-record auto-gate (`uuid` +
-  // `seq` under `b1`: the stack's sequence swaps with the take).
-  //
-  // A PERFORMANCE MOVES NO SONG. The facts are set bare, never through
-  // setIslandQuantum: an Untake is applied only to the graph its take
-  // left, so every song it meets was authored before the take, over the
-  // island with no Q it goes back to — and stays as the take found it.
+  // first take's establishment undoes with it — the geometry its settle
+  // re-landed or scrubbed, the songs it re-landed on its Q (`seq_riders`,
+  // AudioEngine::relandSongs), and the step-record auto-gate (`uuid` +
+  // `seq` under `b1`: the stack's sequence swaps with the take). The
+  // facts are set bare, never through setIslandQuantum: the riders say
+  // exactly what each song was.
+  const auto carrySongs = [&] {
+    for (const auto& r : e.seq_riders) {
+      auto* stack = dynamic_cast<StackNode*>(findNodeByUuid(r.uuid));
+      if (stack == nullptr || stack->sequencePtr() == nullptr) continue;
+      Edit::SeqRider back;
+      back.uuid = r.uuid;
+      back.seq = std::make_unique<celestrian::Sequence>(*stack->sequencePtr());
+      inv.seq_riders.push_back(std::move(back));
+    }
+    reinstallSequenceRiders(e);
+  };
   if (e.setsIsland) root_node->setQuantum(e.iq, e.izero);
   applyWindowRiders(e, inv);
+  // The settle re-landed the songs before the auto-gate edited one: the
+  // Take replays them in that order, the Untake in reverse.
+  if (!strip) carrySongs();
   if (e.b1 && e.uuid.isNotEmpty()) {
     if (auto* stack = dynamic_cast<StackNode*>(findNodeByUuid(e.uuid))) {
       inv.b1 = true;
@@ -135,6 +147,7 @@ Edit AudioEngine::applyTake(Edit e) {
       inv.seq = swapSequence(*stack, e.seq.get());
     }
   }
+  if (strip) carrySongs();
   return inv;
 }
 

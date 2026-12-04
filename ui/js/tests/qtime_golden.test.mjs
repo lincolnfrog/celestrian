@@ -10,9 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-    qtime, qEq, qCmp, qAdd, qSub, qLcm, toSamples, fromSamples
-} from '../qtime.js';
+import { qtime, qEq, toSamples, fromSamples } from '../qtime.js';
 import { loadSharedJson, MOCK_Q } from './helpers.mjs';
 
 const golden = loadSharedJson('timing_golden.json');
@@ -36,24 +34,6 @@ test('golden: fromSamples', () => {
         const t = fromSamples(c.samples, c.qSamples);
         assert.equal(t.num, c.expectedNum, `${c.name} (num)`);
         assert.equal(t.den, c.expectedDen, `${c.name} (den)`);
-    }
-});
-
-test('golden: qLcm', () => {
-    for (const c of golden.qtime_lcm_cases) {
-        const r = qLcm(qtime(c.aNum, c.aDen), qtime(c.bNum, c.bDen));
-        assert.equal(r.num, c.expectedNum, `${c.name} (num)`);
-        assert.equal(r.den, c.expectedDen, `${c.name} (den)`);
-    }
-});
-
-test('golden: arithmetic', () => {
-    for (const c of golden.qtime_arith_cases) {
-        const a = qtime(c.aNum, c.aDen);
-        const b = qtime(c.bNum, c.bDen);
-        const r = c.op === 'add' ? qAdd(a, b) : qSub(a, b);
-        assert.equal(r.num, c.expectedNum, `${c.name} (num)`);
-        assert.equal(r.den, c.expectedDen, `${c.name} (den)`);
     }
 });
 
@@ -88,10 +68,4 @@ test('tie rule — exact halves round toward +inf', () => {
         assert.equal(toSamples(qtime(2 * k + 1, 2 * q), q), k + 1,
             `tie at k=${k} rounds up`);
     }
-});
-
-test('qCmp is exact', () => {
-    assert.ok(qCmp(qtime(1, 3), qtime(1, 2)) < 0, '1/3 < 1/2');
-    assert.equal(qCmp(qtime(2, 4), qtime(1, 2)), 0, '2/4 == 1/2');
-    assert.ok(qCmp(qtime(-1, 2), qtime(-2, 3)) > 0, '-1/2 > -2/3');
 });

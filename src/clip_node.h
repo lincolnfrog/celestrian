@@ -64,7 +64,10 @@ class ClipNode : public AudioNode {
    * re-evaluated every block, so the latency-compensated clock can land
    * back on a boundary the raw clock has passed. A state's parameters
    * (awaiting_start_at, awaiting_stop_at) are written before the state
-   * flips.
+   * flips. The two ways out of Armed race — the message thread's cancel
+   * and the audio thread's capture start — so each is ONE
+   * compare-exchange from Armed, made before any other store: exactly
+   * one wins, and a cancel that loses is a stop request.
    *
    * THE END-OF-TAKE ORDER: the audio thread publishes a take's end (a
    * commit, a new take's cancel) as its facts — the duration, a new
@@ -163,20 +166,34 @@ class ClipNode : public AudioNode {
   /** A first take may arm here: the clip is Idle. (Which clips an arm
    * targets — the empty ones — is the engine's to say.) */
   bool mayRecord() const { return recState() == RecState::Idle; }
+  /** A GRAFT's frame (engine_internal::graftOf): the map whose ONE pass
+   * the take records — its group's active map, else the group's whole
+   * loop — and the group's origin. The take is stored in that frame: its
+   * origin is the group's and content index = the group's inner position
+   * (any other through-map take's content starts where its capture
+   * began). */
+  struct GraftFrame {
+    timing::TimeMap map;
+    int64_t origin = 0;
+  };
   /** The first half, on a clip that may record: the take's storage is
    * reserved and the capture facts start over. `through_map_commit_cycle`
-   * > 0 arms the take THROUGH an enclosing active map (time_maps.md §3):
-   * it is C, the mapping node's full inner cycle, the dense span the
-   * take commits at. Returns what the arm DISPLACED — the content its
-   * storage replaced — for the caller to retire (the class comment). */
-  TakeState prepareRecording(int64_t through_map_commit_cycle = 0);
+   * > 0 arms the take THROUGH an enclosing active map (time_maps.md §3) —
+   * or, with `graft`, through the graft's frame: it is C, the mapping
+   * node's full inner cycle, the dense span the take commits at. Returns
+   * what the arm DISPLACED — the content its storage replaced — for the
+   * caller to retire (the class comment). */
+  TakeState prepareRecording(int64_t through_map_commit_cycle = 0,
+                             const GraftFrame* graft = nullptr);
   /** The second half: Idle → Armed. */
   void publishArm();
   /** Both halves, for one clip; nothing when it may not record. */
   TakeState startRecording(int64_t through_map_commit_cycle = 0);
-  /** ASK a live take to stop. Armed: a cancel, here. Capturing: a
-   * request the audio thread takes up at a block top (RecState) — the
-   * take is still live when this returns. `group_generation` != 0 parks
+  /** ASK a live take to stop. Armed: a cancel, here — unless the capture
+   * starts under the call, and then it is asked like a capturing take.
+   * Capturing: a request the audio thread takes up at a block top
+   * (RecState) — the take is still live when this returns.
+   * `group_generation` != 0 parks
    * the request until the island root publishes that generation, so
    * every member of a group takes it up at one block top. */
   void stopRecording(uint32_t group_generation = 0);
@@ -297,6 +314,28 @@ class ClipNode : public AudioNode {
    * start. Content coordinates — the map, the playback phase, peaks, the
    * saved file — stay 0-based; every take of the slot shares the base. */
   int64_t getContentBase() const { return content_base_.load(); }
+  /** The active take's buffer, for a message-thread READ of committed
+   * content (immutable once committed, takes.md §1): the alignment
+   * estimator measures it. Never under a live take. */
+  const juce::AudioBuffer<float>& activeContent() const {
+    return *content_.load();
+  }
+
+  // --- MIC ALIGNMENT (docs/mic_align.md §2): two message-thread facts
+  // of the SLOT, read once per render. `align` is the content ADVANCE
+  // in samples: at heard inner position p the clip plays content[p +
+  // align] (a loop wraps on its duration, a one-shot reads silence past
+  // its edges), so a mic that heard the kit `align` samples late is
+  // pulled onto the reference. `polarity` flips the content's sign (Ø).
+  // Neither moves the origin, the period, the top or the re-time.
+  // Changed only through Edit::Kind::Align and a session load.
+  int64_t align() const { return align_.load(); }
+  void setAlign(int64_t a) { align_.store(a); }
+  bool polarity() const { return polarity_.load(); }
+  void setPolarity(bool p) { polarity_.store(p); }
+  /** The most an alignment may move a mic, in seconds: 100 ms is 34 m
+   * of mic placement, past any room. The verbs refuse more. */
+  static constexpr double kMaxAlignSeconds = 0.1;
   /** The LEAF half of a lock-collapse: the window [shift, shift + len)
    * BECOMES the take — the content view moves by `shift`, the duration
    * is `len`, the window is consumed, and the top and the comp ride the
@@ -578,6 +617,11 @@ class ClipNode : public AudioNode {
   // cleared at commit / cancel.
   std::atomic<int64_t> map_commit_cycle_{0};
 
+  // Mic alignment (align / polarity above): message-thread facts the
+  // render loads once per block.
+  std::atomic<int64_t> align_{0};
+  std::atomic<bool> polarity_{false};
+
   // AUDIO-THREAD-ONLY capture facts (plain fields), fixed at beginCapture
   // and ended by the commit. The take's channel count is fixed earlier,
   // at arm: the Armed store publishes it.
@@ -596,6 +640,11 @@ class ClipNode : public AudioNode {
   bool through_map_capture_ = false;
   timing::TimeMap take_map_{};
   int64_t map_anchor_off_ = 0;
+  // A GRAFT's frame (GraftFrame), written at arm like the channel count:
+  // the Armed store publishes it. Read only while map_commit_cycle_ > 0.
+  bool graft_ = false;
+  timing::TimeMap graft_map_{};
+  int64_t graft_origin_ = 0;
   // A MIDI take: the arrival index of the write head, the next history
   // sequence number to read, the notes held now (the meter and the end
   // seam) and before the window opened (the prelude), and the log
@@ -629,6 +678,11 @@ class ClipNode : public AudioNode {
    * through the take's map. */
   void captureWrite(juce::AudioBuffer<float>& buffer, int dest_ch,
                     int64_t heard_pos, const float* src, int n);
+  /** Where heard sample `heard_pos` of a through-map take lands in its
+   * dense buffer: a graft's at the inner position itself, any other
+   * take's rotated to start where its capture did
+   * (timing::throughMapDest). */
+  int64_t mapDest(int64_t heard_pos) const;
   /** Append one event at heard position `pos`, placed as captureWrite
    * places samples. */
   void captureMidiEvent(int64_t pos, const juce::uint8* bytes, int size,
@@ -657,7 +711,15 @@ class ClipNode : public AudioNode {
   /** Armed, once per block: choose the target; begin capture once it is
    * reached. */
   void armEvaluate(const ProcessContext& context);
-  /** Armed → Capturing: fixes the capture window for `target`. */
+  /** THE CAPTURE START, one exchange Armed → Capturing (the cancel's twin
+   * in stopRecording): false when a cancel won — the take begins nothing,
+   * and the caller stores nothing. Made before any other store of the
+   * start. Audio thread. */
+  bool claimCapture() {
+    int armed = (int)RecState::Armed;
+    return rec_state_.compare_exchange_strong(armed, (int)RecState::Capturing);
+  }
+  /** After claimCapture: fixes the capture window for `target`. */
   void beginCapture(const ProcessContext& context, int64_t target,
                     int64_t compensated_pos);
   /** An arm target is REACHED by the run — `n` samples — that takes the
@@ -815,11 +877,14 @@ class ClipNode : public AudioNode {
    * changing takes, a one-shot's edges — so a jump in the source never
    * reaches the speaker as a step. Stateless in t, like the render
    * equation: a bounce hears what playback does. */
+  /** `align` / `one_shot`: the aligned read's facts for this block (0 /
+   * false = the plain law), so the fade finds the seams the read makes
+   * (docs/mic_align.md §2.2). */
   void applySeamFades(float* scratch, int c,
                       const juce::AudioBuffer<float>& active,
                       const CompView& comp, int64_t t, int n, int64_t origin,
                       const timing::TimeMap& map, int64_t fold,
-                      int64_t fade) const;
+                      int64_t fade, int64_t align, bool one_shot) const;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ClipNode)
 };

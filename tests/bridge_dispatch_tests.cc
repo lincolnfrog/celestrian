@@ -455,6 +455,18 @@ class BridgeDispatchTests : public juce::UnitTest {
       expectRefused(host, "setTiming", {second, juce::var("soon")},
                     "a shift that is not a number");
 
+      // Mic alignment (docs/mic_align.md §4).
+      expectApplied(host, "setAlign", {second, 64, false});
+      expectRefused(host, "setAlign", {second, 64, false}, "the values it has");
+      expectRefused(host, "setAlign", {second, 1000000, false}, "past the cap");
+      expectRefused(host, "setAlign", {root, 64, false}, "the root");
+      expectRefused(host, "setAlign", {second, juce::var("soon"), false},
+                    "an alignment that is not a number");
+      expectRefused(host, "toggleAlign", {second}, "a clip");
+      expectRefused(host, "toggleAlign", {root}, "the root");
+      expectRefused(host, "alignMics", {root}, "the root");
+      expectRefused(host, "alignMics", {second}, "a clip");
+
       expectRefused(host, "setPeriodSource", {second, "own"},
                     "a loop already");
       expectApplied(host, "setPeriodSource", {second, "context"});

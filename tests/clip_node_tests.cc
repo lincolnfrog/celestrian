@@ -182,6 +182,67 @@ class ClipNodeTests : public juce::UnitTest {
       expect(!c->isRecording(), "cancelled clip never starts capturing");
     }
 
+    beginTest("The cancel and the capture start are one exchange each: a "
+              "cancel before the target is Idle, counted once, and leaves "
+              "nothing to begin; a stop once capture began is a request the "
+              "next block top takes up");
+    {
+      StackNode parent("Parent");
+      parent.setQuantum(1000, 0);
+      auto owned_a = std::make_unique<ClipNode>("A", 1000.0);
+      auto owned_b = std::make_unique<ClipNode>("B", 1000.0);
+      ClipNode* a = owned_a.get();
+      ClipNode* b = owned_b.get();
+      parent.addChild(std::move(owned_a));
+      parent.addChild(std::move(owned_b));
+      NodeContext nc = contextFor(parent);
+      std::vector<float> input(512, 0.4f);
+      float* const ins[1] = {input.data()};
+      const auto run = [&](ClipNode& clip, int64_t at, int n) {
+        nc.driveFrom(clip);
+        nc.ctx.master_pos = at;
+        nc.ctx.island_pos = at;
+        nc.ctx.num_samples = n;
+        clip.process(ins, nullptr, 1, 0, nc.ctx);
+      };
+      a->startRecording();
+      b->startRecording();
+      run(*a, 100, 50);  // the target, 1000, is blocks away
+      run(*b, 100, 50);
+      a->stopRecording();
+      expect(a->recState() == ClipNode::RecState::Idle, "the cancel won: Idle");
+      a->stopRecording();  // Idle: nothing to cancel, nothing counted
+      expect(parent.hasActiveTake(),
+             "the cancel counted once: the island still counts B's take");
+      run(*a, 1000, 50);  // a block that reaches the target
+      expect(a->recState() == ClipNode::RecState::Idle &&
+                 a->recordedLength() == 0 && a->getIntrinsicDuration() == 0,
+             "the cancelled arm begins nothing at its target");
+      run(*b, 1000, 50);
+      expect(b->isRecording(), "B's arm began at its target");
+      b->stopRecording();
+      expect(b->isRecording() && b->isAwaitingStop(),
+             "a stop once capture began is a REQUEST: still capturing");
+      run(*b, 1050, 50);
+      expect(b->recState() == ClipNode::RecState::PendingStop,
+             "the next block top takes it up: on to its boundary");
+      b->stopRecording();
+      expect(parent.hasActiveTake(), "B's take is live until it commits");
+
+      // The island's FIRST take: the request commits at that very top.
+      ClipNode first("first", 1000.0);
+      first.startRecording();
+      NodeContext first_nc = contextFor(first, 64);
+      first.process(ins, nullptr, 1, 0, first_nc.ctx);
+      expect(first.isRecording(), "a first take begins at once");
+      first.stopRecording();
+      expect(first.isRecording(), "the stop is a request");
+      first.control(ins, 1, first_nc.ctx);
+      expect(first.recState() == ClipNode::RecState::Idle &&
+                 first.getIntrinsicDuration() == 64,
+             "committed at the next block top, at its write head");
+    }
+
     beginTest("State machine: stop boundary is picked by the AUDIO thread");
     {
       // The boundary comes from the audio thread's own write position;

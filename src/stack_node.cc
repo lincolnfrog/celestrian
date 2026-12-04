@@ -29,7 +29,8 @@ constexpr int kMaxLiveMidiBytes =
     MidiInputQueue::kCapacity * kMidiBufferEventBytes;
 }  // namespace
 
-StackNode::StackNode(juce::String node_name) : AudioNode(std::move(node_name)) {
+StackNode::StackNode(juce::String node_name, bool island_root)
+    : AudioNode(std::move(node_name)), island_root_(island_root) {
   mix_buffer.setSize(kMaxExpectedChannels, kMaxBlockSamples);
   fx_accum_.setSize(kMaxExpectedChannels, kMaxBlockSamples);
   midi_slice_.ensureSize(kMaxLiveMidiBytes);
@@ -37,8 +38,17 @@ StackNode::StackNode(juce::String node_name) : AudioNode(std::move(node_name)) {
 
 StackNode::~StackNode() {
   // As for chain_ (~AudioNode): no in-flight audio can still be reading
-  // the sequence here.
+  // the sequence or the trim slots here.
   delete sequence_.load();
+  for (auto& slot : trim_slots_) delete slot.load();
+}
+
+void StackNode::ensureTrimSlots() {
+  const size_t want = std::min(children.size(), trim_slots_.size());
+  for (size_t k = 0; k < want; ++k) {
+    if (trim_slots_[k].load() == nullptr)
+      trim_slots_[k].store(new dsp::TrimSlot(kMaxBlockSamples));
+  }
 }
 
 juce::var StackNode::getMetadata() const {
@@ -68,6 +78,9 @@ juce::var StackNode::getMetadata() const {
                    windowDomain() == WindowDomain::Sequence ? "sequence"
                                                              : "intrinsic");
   obj->setProperty("windowSuspended", windowSuspended());
+  // Mic alignment bypass (docs/mic_align.md §7): the members' stored
+  // aligns are not in force while true.
+  obj->setProperty("alignBypass", (bool)align_bypassed_.load());
   // The sequence, published RAW like segments: bypassed geometry
   // survives in the UI (I9). Step lengths in samples; gates as uuid →
   // one 0/1 per step (absent uuid = on everywhere); `next` per step
@@ -90,6 +103,9 @@ juce::var StackNode::getMetadata() const {
     }
     so->setProperty("steps", steps);
     so->setProperty("seed", (double)s->seed);
+    // While the island has no Q: the samples per Q the lengths are
+    // written in (Sequence::grid).
+    if (s->grid > 0) so->setProperty("grid", (double)s->grid);
     juce::Array<juce::var> program;
     for (int k = 0; k < s->visit_count; ++k) program.add(s->visit_step[k]);
     so->setProperty("program", program);
@@ -131,6 +147,8 @@ int64_t StackNode::getIntrinsicDuration() const {
 int64_t AudioNode::getEffectivePeriod() const {
   return period_law::ownPeriodOf(*this);
 }
+
+int64_t AudioNode::mapDomain() const { return period_law::mapDomainOf(*this); }
 
 StackNode::ScopeFacts StackNode::scopeFacts(
     const ProcessContext& context) const {
@@ -186,6 +204,7 @@ void StackNode::addChild(std::unique_ptr<AudioNode> child) {
   // log holds) is its own rootNode(), so an establishment here would
   // stamp a private grid onto a nested stack.
   children.push_back(std::move(child));
+  ensureTrimSlots();
 }
 
 void StackNode::insertChildAt(std::unique_ptr<AudioNode> child, int index) {
@@ -197,6 +216,7 @@ void StackNode::insertChildAt(std::unique_ptr<AudioNode> child, int index) {
   } else {
     children.insert(children.begin() + index, std::move(child));
   }
+  ensureTrimSlots();
 }
 
 std::vector<std::unique_ptr<AudioNode>> StackNode::clearChildren() {
@@ -340,6 +360,9 @@ ProcessContext StackNode::childContext(const ProcessContext& context,
     child_context.content_silent = true;
     child_context.resting = true;
   }
+  // Mic alignment bypassed here or above: the members read unaligned
+  // (docs/mic_align.md §2.2).
+  if (align_bypassed_.load()) child_context.align_bypassed = true;
   if (map.active()) {
     const int64_t a0 = map.mapOffset(0);
     // The map facts through-map arm math runs against
@@ -479,6 +502,32 @@ void StackNode::renderChildren(float* const* output_channels,
     fx_accum_.clear(0, context.num_samples);
   }
 
+  // THE SOURCE TRIM (docs/master_bus.md §3): with an enabled Finish on
+  // this rack, each child renders into its own trim slot and joins the
+  // sum delayed and under its own gain (sumTrimmed). A stack the trim
+  // cannot serve whole — past the slot bound, a wider device, a block
+  // past the ceiling — sums as ever: untrimmed AND undelayed, so the
+  // children never part in time.
+  dsp::FinishSlot* const finish = use_fx ? fxChain()->liveFinish() : nullptr;
+  bool trim = finish != nullptr && child_count > 0 &&
+              child_count <= dsp::kMaxTrimChildren &&
+              num_output_channels >= 1 && num_output_channels <= 2 &&
+              context.num_samples <= kMaxBlockSamples;
+  for (int k = 0; trim && k < child_count; ++k)
+    trim = trim_slots_[(size_t)k].load() != nullptr;
+  if (finish != nullptr) finish->source_trim_live.store(trim);
+  if (trim != trim_live_) {
+    trim_live_ = trim;
+    for (int k = 0; k < child_count; ++k) {
+      if (trim) {
+        // Coming on: every line starts silent (the occupant check).
+        if (auto* slot = trim_slots_[(size_t)k].load()) slot->occupant = nullptr;
+      } else {
+        kids.nodeAt(k)->source_trim_db.store(0.0f);
+      }
+    }
+  }
+
   // THE SEQUENCE GATES (sequencer.md §1): per child, the dry-gain
   // endpoints for this run — exact, because forEachSeamRun cut the
   // block at envelope corners. The lookup runs at the SONG position
@@ -492,7 +541,7 @@ void StackNode::renderChildren(float* const* output_channels,
 
   for (int k = 0; k < child_count; ++k) {
     const AudioNode* child = kids.nodeAt(k);
-    mix_buffer.clear(0, context.num_samples);
+    if (!trim) mix_buffer.clear(0, context.num_samples);
 
     if (seq != nullptr) {
       const uint64_t m = seq->maskFor(child->getUuid());
@@ -505,6 +554,14 @@ void StackNode::renderChildren(float* const* output_channels,
     }
 
     child_context.self = kids.entryAt(k);
+    if (trim) {
+      dsp::TrimSlot* slot = trim_slots_[(size_t)k].load();
+      float* slab[2] = {slot->channel(0), slot->channel(1)};
+      for (int ch = 0; ch < num_output_channels; ++ch)
+        juce::FloatVectorOperations::clear(slab[ch], context.num_samples);
+      child->render(slab, num_output_channels, child_context);
+      continue;
+    }
     child->render(mix_buffer.getArrayOfWritePointers(), num_output_channels,
                   child_context);
 
@@ -524,6 +581,8 @@ void StackNode::renderChildren(float* const* output_channels,
       }
     }
   }
+
+  if (trim) sumTrimmed(kids, child_count, num_output_channels, context, *finish);
 
   if (use_accum) {
     if (!gate_unity) {
@@ -549,6 +608,72 @@ void StackNode::renderChildren(float* const* output_channels,
                    fx_accum_.getReadPointer(0),
                    accum_ch >= 2 ? fx_accum_.getReadPointer(1) : nullptr,
                    context.num_samples, group_pan, group_gain);
+  }
+}
+
+void StackNode::sumTrimmed(const ChildView& kids, int child_count,
+                           int channels, const ProcessContext& context,
+                           const dsp::FinishSlot& finish) const {
+  const int n = context.num_samples;
+  const int window = dsp::FxFinish::lookaheadWindow(context.sample_rate);
+  const float ceiling = finish.finish.trimCeiling();
+  // The trim's depth follows the amount; at 0 the children are only
+  // delayed (the latency does not move with the dial).
+  const float floor_gain = std::pow(
+      10.0f, -dsp::FxFinish::kTrimDepthDb * finish.finish.amount.load() / 20.0f);
+  const bool solving = floor_gain < 1.0f;
+
+  std::array<dsp::TrimSlot*, dsp::kMaxTrimChildren> slots;
+  std::array<float, dsp::kMaxTrimChildren> least;
+  for (int k = 0; k < child_count; ++k) {
+    dsp::TrimSlot* slot = trim_slots_[(size_t)k].load();
+    const AudioNode* child = kids.nodeAt(k);
+    // A new child at this index, the trim coming on, or the rate
+    // moving: the slot starts over.
+    if (slot->occupant != child || slot->gain.delay() != window - 1)
+      slot->reset(child, window, context.sample_rate);
+    slots[(size_t)k] = slot;
+    least[(size_t)k] = 1.0f;
+  }
+
+  const bool pair = channels >= 2;
+  float* const out_l = fx_accum_.getWritePointer(0);
+  float* const out_r = pair ? fx_accum_.getWritePointer(1) : nullptr;
+  std::array<float, dsp::kMaxTrimChildren> x, target;
+  for (int i = 0; i < n; ++i) {
+    for (int k = 0; k < child_count; ++k) target[(size_t)k] = 1.0f;
+    if (solving) {
+      for (int ch = 0; ch < channels; ++ch) {
+        float sum = 0.0f;
+        for (int k = 0; k < child_count; ++k) {
+          x[(size_t)k] = slots[(size_t)k]->channel(ch)[i];
+          sum += x[(size_t)k];
+        }
+        if (std::abs(sum) > ceiling) {
+          dsp::solveSourceTrim(x.data(), child_count, sum, ceiling, floor_gain,
+                               target.data());
+        }
+      }
+    }
+    // One gain per child, both channels: its image does not move.
+    for (int k = 0; k < child_count; ++k) {
+      dsp::TrimSlot& slot = *slots[(size_t)k];
+      const float g = slot.gain.step(target[(size_t)k]);
+      if (g < least[(size_t)k]) least[(size_t)k] = g;
+      out_l[i] += slot.delayed(0) * g;
+      if (pair) out_r[i] += slot.delayed(1) * g;
+      slot.push(slot.channel(0)[i], pair ? slot.channel(1)[i] : 0.0f);
+    }
+  }
+
+  // Each child's reduction, falling slowly so a poll sees a transient.
+  const float fall = 12.0f * (float)n / (float)context.sample_rate;
+  for (int k = 0; k < child_count; ++k) {
+    dsp::TrimSlot& slot = *slots[(size_t)k];
+    const float db =
+        least[(size_t)k] < 1.0f ? -20.0f * std::log10(least[(size_t)k]) : 0.0f;
+    slot.shown_db = std::max(db, slot.shown_db - fall);
+    kids.nodeAt(k)->source_trim_db.store(slot.shown_db);
   }
 }
 

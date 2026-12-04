@@ -54,6 +54,7 @@
            8  cut-ghost, lr-badge, lr-snap, region-badge
      20    in-rail menus (.input-menu, .take-menu)
      30    the sequencer grid's popovers (.seq-fade-pop, .seq-next-pop)
+     45    #report-panel — it stays up, so every popover opens OVER it
      50    popovers (#project-menu, .audio-panel, .creation-menu)
      60    #selection-bar, .fx-picker
      9999  #loading-overlay (boot only)
@@ -985,6 +986,22 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 /* Groups: slightly lighter rail, amber name (design rule 4) */
 .lane[data-kind="group"] .lane-rail { background: var(--chassis-panel-group); }
 .lane[data-kind="group"] .rail-name { color: var(--amber-bright); }
+/* THE TRIM TICK (docs/master_bus.md §3): a bar down the rail's right
+   edge, as tall as the parent's Finish is trimming this track's peaks.
+   Absolutely placed — the rail's two rows keep every pixel. */
+.rail-trim {
+    position: absolute;
+    top: 6px;
+    right: 2px;
+    width: 3px;
+    height: 0;
+    border-radius: 2px;
+    background: var(--rec);
+    opacity: 0;
+    pointer-events: none;
+    transition: height 80ms linear, opacity 160ms linear;
+}
+.rail-trim.on { opacity: 0.9; pointer-events: auto; }
 .rail-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rail-foot { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .rail-foot .rail-sub {
@@ -1267,6 +1284,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .rail-btn.mon-btn { padding: 0 5px; letter-spacing: 0.02em; }
 .rail-btn.input-btn { min-width: 34px; }
 #master-fx-btn,
+#car-btn,
 #root-seq-btn {
     width: auto;
     height: 24px;
@@ -1276,6 +1294,24 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 #master-fx-btn { min-width: 30px; padding: 0 7px; }
+/* THE CAR CHECK (docs/mastering.md §2a): a listening mode, so it lights
+   in the monitoring colour, and the monitor's label says the speakers
+   are not playing the master as it is. */
+#car-btn { min-width: 34px; padding: 0 7px; }
+/* The master's chips, one over the other beside the needles: a second
+   chip costs the transport bar no width. */
+#master-monitor .master-chips {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+}
+#master-monitor .master-chips #master-fx-btn,
+#master-monitor .master-chips #car-btn { height: 19px; }
+#car-btn.on {
+    color: var(--cyan); border-color: var(--cyan); background: var(--panel-2);
+}
+#master-monitor .monitor-label.car { color: var(--cyan); }
 #root-seq-btn { min-width: 34px; padding: 0 8px; }
 /* The period-source toggle (↺ / 1×): compact — it shares the head row
    with the name, and every pixel there is the name's. */
@@ -1933,6 +1969,15 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     min-width: 6ch;
     text-align: right;
 }
+/* Finish's head readout: the output's loudness (docs/master_bus.md). */
+.fx-lufs {
+    margin-left: auto;
+    font-size: 0.62rem;
+    color: var(--tape);
+    min-width: 10ch;
+    text-align: right;
+    white-space: nowrap;
+}
 .fx-param {
     display: grid;
     grid-template-columns: 4ch 1fr 6ch;
@@ -2372,6 +2417,151 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 #project-menu .pm-head { padding: 8px 10px 3px; }
 .audio-panel .ap-head { padding: 4px 8px 8px; }
 
+/* THE REPORT (docs/mastering.md §2, report_panel.js): a column of cards
+   dropped from the transport bar, one per piece of audio read. It
+   stays up until closed. A card's tier is its left edge and its lamp:
+   red = a fault (do not upload), amber = not great, green = good. */
+#report-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 16px;
+    /* Under the popovers: it stays up, and the Project menu drops from
+       the same corner — the menu must open over it. */
+    z-index: 45;
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 150px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    font-size: 0.8rem;
+    color: var(--text);
+}
+#report-panel.open { display: block; }
+.rp-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px 8px;
+}
+.rp-title {
+    font-size: 0.65rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+}
+.rp-count { font-size: 0.65rem; color: var(--text-dim); }
+.rp-close {
+    margin-left: auto;
+    width: 24px; height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+}
+.rp-list { display: flex; flex-direction: column; gap: 8px; }
+.rp-card {
+    --rp-tier: var(--text-dim);
+    background: var(--lane);
+    border: 1px solid var(--lane-line);
+    border-left: 4px solid var(--rp-tier);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.rp-card.tier-fault { --rp-tier: var(--record-hi); }
+.rp-card.tier-warn { --rp-tier: var(--amber); }
+.rp-card.tier-good { --rp-tier: #7fbf7f; }
+.rp-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rp-lamp {
+    flex: none;
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--rp-tier);
+}
+.rp-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rp-tier {
+    flex: none;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--rp-tier);
+}
+.rp-nums {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 6px;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+}
+.rp-num[data-key="integrated"] { color: var(--text); font-size: 0.9rem; font-weight: 600; }
+.rp-format { margin-top: 2px; font-size: 0.62rem; color: var(--text-dim); }
+/* The balance: five wells, a bar up or down from each one's middle. */
+.rp-balance {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+}
+.rp-band {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    font-size: 0.58rem;
+    color: var(--text-dim);
+}
+.rp-well {
+    position: relative;
+    width: 100%;
+    height: 26px;
+    background: var(--ground);
+    border-radius: 4px;
+}
+.rp-well::after {            /* the 0 dB line */
+    content: '';
+    position: absolute;
+    left: 0; right: 0; top: 50%;
+    border-top: 1px solid var(--line);
+}
+.rp-bar {
+    position: absolute;
+    left: 22%; right: 22%;
+    bottom: 50%;
+    background: var(--amber);
+    border-radius: 2px 2px 0 0;
+}
+.rp-bar.down { bottom: auto; top: 50%; border-radius: 0 0 2px 2px; }
+.rp-band-db { color: var(--text); }
+.rp-findings { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.rp-finding { line-height: 1.35; color: var(--text-dim); }
+.rp-finding.fault { color: var(--record-hi); }
+.rp-finding.warn { color: var(--amber-bright); }
+.rp-finding.warn.car { color: var(--cyan); }
+.rp-services {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+    font-size: 0.66rem;
+    line-height: 1.5;
+    color: var(--text-dim);
+}
+.rp-note {
+    padding: 8px 4px 2px;
+    font-size: 0.66rem;
+    line-height: 1.4;
+    color: var(--text-dim);
+}
+
 /* Project menu (docs/projects.md): the compact "file menu" — save,
    rename, templates, recents, duplicate. */
 /* (project-menu-btn shares .bar-btn; label carries the project name.) */
@@ -2382,6 +2572,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     right: 16px;
     z-index: 50;
     min-width: 240px;
+    /* Never taller than the window below it: the recents sit last, so a
+       clipped menu would hide them (project_menu.js fits it on open). */
+    max-height: var(--pm-max-height, calc(100vh - 80px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -2977,4 +3172,128 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     .win-dim,
     .teleport-flash,
     .seq-dim { animation: none; }
+}
+
+/* ---------------------------------------------------------------------
+   MIC ALIGNMENT (docs/mic_align.md §7): the align chips and the panel.
+   A group's chip sits in the rail foot beside the sequencer's; a mic's
+   in the head beside its take chip, quiet until something is stored.
+   Lit cyan (the monitoring / status family): alignment is about what
+   the mics heard, not the material. Struck while bypassed.
+   ------------------------------------------------------------------- */
+.rail-btn.align-btn {
+    width: auto;
+    min-width: 30px;
+    padding: 0 6px;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--text-dim);
+}
+.rail-head .rail-btn.align-btn {
+    height: 20px;
+    min-width: 26px;
+    padding: 0 5px;
+    font-size: 0.62rem;
+    line-height: 1;
+    font-weight: 600;
+    transition: opacity 120ms ease;
+}
+.rail-head .rail-btn.align-btn.quiet { opacity: 0; }
+.lane-rail:hover .rail-head .rail-btn.align-btn.quiet { opacity: 0.6; }
+.rail-btn.align-btn.on {
+    color: var(--cyan); border-color: var(--cyan); background: var(--panel-2);
+}
+.rail-btn.align-btn.bypassed {
+    color: var(--text-dim); text-decoration: line-through; opacity: 0.8;
+}
+.rail-btn.align-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* The panel: an in-rail menu like the take list. */
+.align-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 8px;
+    width: 380px;  /* wider than the rail: six names, their figures, the actions */
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--panel-2);
+    border: 1px solid var(--btn-border);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.align-menu-note { padding: 6px 10px; font-size: 0.72rem; color: var(--text-dim); }
+.align-item {
+    display: flex; align-items: center; gap: 6px;
+    padding: 2px 6px; border-radius: 6px;
+    font-size: 0.72rem;
+}
+.align-item:hover { background: var(--lane); }
+.align-item.ref .align-name { color: var(--cyan); }
+.align-ref {
+    flex: none; width: 20px; height: 20px; padding: 0;
+    background: none; border: none; color: var(--text-dim);
+    font-size: 0.8rem; cursor: pointer;
+}
+.align-item.ref .align-ref { color: var(--cyan); }
+.align-name {
+    flex: 1 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text);
+}
+.align-ms {
+    flex: none; width: 58px; height: 20px;
+    padding: 0 4px; font-size: 0.7rem; text-align: right;
+    color: var(--text); background: var(--lane);
+    border: 1px solid var(--btn-border); border-radius: 4px;
+}
+.align-unit { flex: none; color: var(--text-dim); font-size: 0.65rem; }
+.align-pol {
+    flex: none; width: 22px; height: 20px; padding: 0;
+    font-size: 0.75rem; line-height: 1;
+    color: var(--text-dim); background: none;
+    border: 1px solid var(--btn-border); border-radius: 5px; cursor: pointer;
+}
+.align-pol.on { color: var(--cyan); border-color: var(--cyan); }
+.align-val { flex: none; min-width: 96px; text-align: right; color: var(--text-dim); font-size: 0.66rem; }
+.align-val.skipped { color: var(--amber-bright); }
+.align-actions { display: flex; gap: 4px; padding: 4px 6px 2px; }
+.align-action {
+    flex: 1 1 auto; height: 24px; padding: 0 8px;
+    font-size: 0.68rem; font-weight: 600;
+    color: var(--text); background: var(--lane);
+    border: 1px solid var(--btn-border); border-radius: 6px; cursor: pointer;
+}
+.align-action:hover:not(:disabled) { border-color: var(--cyan); }
+.align-action.on { color: var(--cyan); border-color: var(--cyan); }
+.align-action:disabled { opacity: 0.35; cursor: default; }
+
+/* A mic's alignment badge on its take tile (lane_body.js
+   patchAlignBadge): quiet mono, cyan like the group chip, struck while
+   bypassed. Below the ↺ tab in the stack so a selected lane's handles
+   stay on top. */
+.overlay-layer .align-badge {
+    position: absolute;
+    top: 3px;
+    /* `left` is the take tile's END: the badge hangs inside it. */
+    transform: translateX(calc(-100% - 4px));
+    height: 16px;
+    padding: 0 6px;
+    font-size: 0.6rem;
+    line-height: 16px;
+    color: var(--cyan);
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(95, 201, 216, 0.5);
+    border-radius: 8px;
+    z-index: 5;
+    pointer-events: auto;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.overlay-layer .align-badge.bypassed {
+    color: var(--text-dim);
+    border-color: var(--btn-border);
+    text-decoration: line-through;
 }

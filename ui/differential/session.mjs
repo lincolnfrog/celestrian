@@ -170,6 +170,7 @@ export class Session {
         this.prev = new Set();
         this.open = new Map();                                    // key → its live record
         this.hotBefore = new Set();                               // labels under a take at the last compare
+        this.settledHere = false;                                 // a take settled since the last compare
         this.last = { engine: null, mock: null };
         this.engineClock = 0;
         // No take verb since the last block, and no take up there: the
@@ -231,6 +232,9 @@ export class Session {
             labelOf: id => this.labels[side].get(id),
             // A take was up on this node at the previous compare point.
             settling: id => this.hotBefore.has(this.labels[side].get(id)),
+            // A take was up at the previous compare point and none is now:
+            // its settle ran after the block rendered.
+            settled: this.settledHere,
             viewSettled: this.viewSettled,
             clockAligned: this.clockAligned,
             rate: this.rate,
@@ -344,6 +348,7 @@ export class Session {
         this.#bindNew(est, mst);
         this.engineClock = est.islandPos + est.islandZero;
         this.last = { engine: est, mock: mst };
+        this.settledHere = this.hotBefore.size > 0 && !hotIds(est).length && !hotIds(mst).length;
         const found = this.#compare(point, est, mst, answers);
         this.hotBefore = new Set([
             ...hotIds(est).map(id => this.labels.engine.get(id)),

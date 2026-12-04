@@ -13,7 +13,7 @@ import { advanceBy, callNative, getState, loadScenario } from '../mock_backend.j
 import { deriveViewModel } from '../view_model.js';
 import { periodContribution } from '../period_law.js';
 import { publishedLaw } from '../vm/published.js';
-import { MOCK_Q, PERF as perf, near } from './helpers.mjs';
+import { MOCK_Q, PERF as perf, near, recordTake } from './helpers.mjs';
 import { published as find, recordGroupTake } from './mock_scene.mjs';
 
 test('view model: exposes the sole Q-definer while provisional', () => {
@@ -316,13 +316,17 @@ test('GROUPS: two takes in one stack are NOT a definer (different origins)', asy
     loadScenario('empty');
     const { stackId } = await recordGroupTake(2, 2);
     const D = getState().quantum;
-    // A third mic recorded later inside the same stack: a second take.
+    // A third mic recorded later inside the same stack while another
+    // track plays beside it: a second take (into the island's one thing it
+    // would be a graft, graft.test.mjs); then the other track goes.
+    const other = await recordTake('', D);
     const c3 = await callNative('createNode', 'clip', stackId);
     await callNative('startRecordingInNode', c3);
     advanceBy(D);
     await callNative('stopRecordingInNode', c3);
     advanceBy(D);
     assert.equal(find(c3).isRecording, false);
+    await callNative('deleteNode', other);
     const vm = deriveViewModel(getState());
     assert.equal(vm.soleQDefinerId, null, 'three clips, two takes: locked');
     await callNative('setLoopPoints', stackId, 0, D * 1.5);
@@ -331,7 +335,7 @@ test('GROUPS: two takes in one stack are NOT a definer (different origins)', asy
 
 /* ---------- SEQUENCES TRACK Q ---------- */
 
-test('SEQUENCES TRACK Q: a definer re-trim rescales steps; an empty island clears them', async () => {
+test('SEQUENCES TRACK Q: a definer re-trim rescales steps; an empty island keeps them', async () => {
     loadScenario('empty');
     const c1 = await callNative('createNode', 'clip', '');
     await callNative('startRecordingInNode', c1);
@@ -354,9 +358,9 @@ test('SEQUENCES TRACK Q: a definer re-trim rescales steps; an empty island clear
 
     await callNative('deleteNode', c1);
     assert.equal(getState().quantum, 0, 'island reverted');
-    assert.deepEqual(lens(), [], 'sequence cleared on an empty island');
+    assert.deepEqual(lens(), [2 * q0, 3 * q0], 'the sequence kept on an empty island');
     await callNative('undo');
-    assert.deepEqual(lens(), [2 * q0, 3 * q0], 'undo restores the sequence with the clip');
+    assert.deepEqual(lens(), [2 * q0, 3 * q0], 'undo keeps it with the clip');
 });
 
 test('GROUPS: a sub-Q trim never grows the trim view (one take = raw extent, not commensurate)', async () => {

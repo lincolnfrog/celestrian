@@ -123,9 +123,12 @@ class GroupArmTests : public juce::UnitTest {
                    "I2: one committed duration for the group");
       expectEquals(rig.prop(c_id, "origin"), ob,
                    "I2: one origin for the group");
-      expectEquals(ob, (double)(2 * Q),
-                   "group arm anchored at the shared next-Q boundary (Q11)");
-      expectEquals(db, (double)Q, "one Q each, to the shared stop boundary");
+      // The base alone defines Q, so the group's arm is a GRAFT
+      // (graft_tests.cc): it records one pass of the base's loop, from
+      // its next top, in its frame.
+      expectEquals(ob, rig.prop(base_id, "origin"),
+                   "a graft: the take starts where the base does");
+      expectEquals(db, (double)Q, "one pass of the base's loop each");
       expectEquals(rig.prop(base_id, "duration"), (double)Q,
                    "committed member untouched by the group take");
       expect(!engine.hasActiveTake(), "take counter balanced");

@@ -34,6 +34,33 @@ Edit AudioEngine::applyMute(Edit e) {
       [](AudioNode& node, bool muted) { node.is_muted.store(muted); });
 }
 
+// --- Mic alignment (docs/mic_align.md §5) ------------------------------
+
+Edit AudioEngine::applyAlign(Edit e) {
+  // One rider per clip, absolute values; the inverse holds the old ones
+  // for every clip the forward CHANGED. A rider naming the facts a clip
+  // already has is dropped, and an edit that changes nothing is Nop.
+  Edit inv(Edit::Kind::Align);
+  inv.uuid = e.uuid;
+  for (const auto& r : e.aligns) {
+    auto* clip = dynamic_cast<ClipNode*>(findNodeByUuid(r.uuid));
+    if (clip == nullptr) continue;
+    if (clip->align() == r.align && clip->polarity() == r.polarity) continue;
+    inv.aligns.push_back({r.uuid, clip->align(), clip->polarity()});
+    clip->setAlign(r.align);
+    clip->setPolarity(r.polarity);
+  }
+  if (inv.aligns.empty()) return {};
+  return inv;
+}
+
+Edit AudioEngine::applyAlignBypass(Edit e) {
+  return swapFact<StackNode>(
+      findNodeByUuid(e.uuid), e, &Edit::b1,
+      [](StackNode& stack) { return stack.alignBypassed(); },
+      [](StackNode& stack, bool b) { stack.setAlignBypassed(b); });
+}
+
 Edit AudioEngine::applyPeriodSource(Edit e) {
   return swapFact<AudioNode>(
       findNodeByUuid(e.uuid), e, &Edit::b1,
@@ -128,8 +155,15 @@ Edit AudioEngine::applyAddSlot(Edit e) {
   if (!node || e.slot == nullptr) return {};
   auto slots = node->fxChain()->slots();
   const int slot_count = (int)slots.size();
-  const int to =
-      e.index < 0 ? slot_count : juce::jlimit(0, slot_count, e.index);
+  // AN APPEND STAYS AHEAD OF FINISH (docs/master_bus.md §6): a plugin
+  // added to the end of a rack whose last slot is Finish lands before
+  // it, so the limiter remains the last thing on the bus. A named index
+  // is taken as named.
+  const bool finish_last =
+      slot_count > 0 &&
+      juce::String(slots.back()->typeId()) == "finish";
+  const int to = e.index < 0 ? slot_count - (finish_last ? 1 : 0)
+                             : juce::jlimit(0, slot_count, e.index);
   Edit inv(Edit::Kind::RemoveSlot);
   inv.uuid = e.uuid;
   inv.s1 = e.slot->slotUuid();

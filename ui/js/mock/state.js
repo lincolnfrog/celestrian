@@ -53,8 +53,13 @@ export const state = {
     islandZero: 0,
     islandQ: 0,              // 0 = no Q yet
     definerDesignation: '',  // the node Q was handed to; '' = derived
+    // The lags the mock "measures" for alignMics (mock/align.js): a
+    // scenario's id → {lag, polarity, skipped}; null = the default pattern.
+    mockAlignLags: null,
     lastImport: null,
     lastBounce: null,
+    carCheck: false,         // the Car listening mode (mock/report.js)
+    reportPicks: null,       // what the report's chooser answers; null = default
     get nodes() { return this.root.nodes; },
     set nodes(list) { this.root.nodes = list; },
 };
@@ -226,13 +231,18 @@ export function windowSuspendedOf(n) {
         !(activeSeqLen(n) > 0) && !n.loopBypassed && mapActive(storedMap(n));
 }
 
+/** Engine StackNode::hasNoLoopRegion: the root of an island with no Q —
+ * its map is the island's loop region, and there is none. */
+export const hasNoLoopRegion = n => n === state.root && !(state.islandQ > 0);
+
 /** The map the node PLAYS, or null (engine activeTimeMap): a stack's
- * step audition first, else the stored map unless bypassed or suspended. */
+ * step audition first, else the stored map unless bypassed, suspended,
+ * or the root's with no loop region. */
 export function activeMapOf(n) {
     if (n.type === 'stack') {
         const audition = auditionMapOf(n);
         if (audition) return audition;
-        if (windowSuspendedOf(n)) return null;
+        if (windowSuspendedOf(n) || hasNoLoopRegion(n)) return null;
     }
     if (n.loopBypassed) return null;
     const m = storedMap(n);

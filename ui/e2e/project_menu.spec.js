@@ -166,7 +166,9 @@ test.describe('Project menu verbs', () => {
         await expect(lane.locator('.delete-btn')).toBeEnabled();
         await openMenu(page);
         await item(page, 'Bounce song…').click();
-        await expect(logLine(page)).toHaveText('Bounced');
+        // The bounce's report follows it and says how the file came
+        // out (docs/mastering.md §2; report.spec.js).
+        await expect(logLine(page)).toHaveText('Bounced — good');
         await page.locator('#create-track-btn').click();
         await page.locator('.creation-menu .creation-item.import').click();
         await expect(logLine(page)).toHaveText('Imported — ⌘Z to undo');

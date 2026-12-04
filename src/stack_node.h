@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "audio_node.h"
+#include "dsp/source_trim.h"
 #include "sequence.h"
 
 namespace celestrian {
@@ -38,7 +39,9 @@ class GraphReclaimer {
  */
 class StackNode : public AudioNode {
  public:
-  StackNode(juce::String name);
+  /** `island_root`: this stack is the island root — the one that holds
+   * the island facts (AudioEngine's root). */
+  explicit StackNode(juce::String name, bool island_root = false);
   ~StackNode() override;
 
   // Both phases run through forEachSeamRun: one read of this stack's
@@ -197,6 +200,16 @@ class StackNode : public AudioNode {
     return 0;
   }
 
+  /** THE ROOT'S MAP IS THE ISLAND'S LOOP REGION (composition.md §5): it
+   * selects from the island's timeline and folds from the island zero,
+   * and an island with no Q has neither. True on the island root while Q
+   * is 0: its authored map is not in use — one a delete left stored plays
+   * nothing until a first take sets Q, whose settle judges it as any kept
+   * geometry — and none may be set or bypassed. Either thread. */
+  bool hasNoLoopRegion() const {
+    return island_root_ && quantum_samples_.load() <= 0;
+  }
+
   // --- THE SEQUENCE (sequencer.md): an immutable Sequence behind one
   // atomic pointer (the one-pointer discipline, AudioNode::fxChain).
   // The bypass flag is the jam toggle: bypassed = everything sounds,
@@ -259,6 +272,14 @@ class StackNode : public AudioNode {
     return activeTimeMapOver(activeSequence());
   }
 
+  // --- MIC ALIGNMENT BYPASS (docs/mic_align.md §2): "hear it
+  // unaligned". While set, every clip beneath this stack renders with
+  // align 0 and polarity off (ProcessContext::align_bypassed); the
+  // members' stored facts stay. Changed only through
+  // Edit::Kind::AlignBypass and a session load.
+  bool alignBypassed() const { return align_bypassed_.load(); }
+  void setAlignBypassed(bool b) { align_bypassed_.store(b); }
+
  private:
   // Ownership (message thread only).
   std::vector<std::unique_ptr<AudioNode>> children;
@@ -269,6 +290,19 @@ class StackNode : public AudioNode {
   // scratch (AudioNode::render).
   mutable juce::AudioBuffer<float> mix_buffer;
   mutable juce::AudioBuffer<float> fx_accum_;
+
+  // THE SOURCE TRIM's per-child slots (docs/master_bus.md §3), by child
+  // INDEX: slot k is where child k renders while this stack's Finish
+  // trims, with that child's delay line and envelope. A slot is made on
+  // the MESSAGE thread the first time the stack holds a child k
+  // (ensureTrimSlots) and lives as long as the stack, so the audio
+  // thread only ever sees null or a finished slot; it tells by the
+  // slot's `occupant` when the child at k is a new one.
+  std::array<std::atomic<dsp::TrimSlot*>, dsp::kMaxTrimChildren> trim_slots_{};
+  void ensureTrimSlots();
+  // Whether the last run trimmed: an edge resets the slots (on) or
+  // clears the children's readouts (off). `mutable`: DSP scratch.
+  mutable bool trim_live_ = false;
 
   // One seam run's slice of the block's live MIDI, re-based to the
   // run's first sample (forEachSeamRun). Preallocated for the most the
@@ -288,11 +322,12 @@ class StackNode : public AudioNode {
   }
   /** activeTimeMap() over `seq` — the ACTIVE sequence as the caller
    * read it: the audition's derived map, else the authored one unless
-   * it is suspended. */
+   * it is suspended or the island has no loop region (hasNoLoopRegion). */
   timing::TimeMap activeTimeMapOver(const Sequence* seq) const {
     if (const timing::TimeMap a = auditionMapOver(seq); a.active()) return a;
     if (windowDomain() == WindowDomain::Sequence && seq == nullptr)
       return timing::TimeMap::none();
+    if (hasNoLoopRegion()) return timing::TimeMap::none();
     return AudioNode::activeTimeMap();
   }
 
@@ -342,6 +377,11 @@ class StackNode : public AudioNode {
   void renderChildren(float* const* output_channels, int num_output_channels,
                       const ProcessContext& context, const ScopeFacts& facts,
                       const timing::InnerAt& at) const;
+  /** The source trim's sum: the children's slabs → the accumulator,
+   * each child delayed by the lookahead and under its own trim. */
+  void sumTrimmed(const ChildView& kids, int child_count, int channels,
+                  const ProcessContext& context,
+                  const dsp::FinishSlot& finish) const;
 
   // Channel-pointer bound for the seam split's shifted-pointer arrays
   // (stack storage; devices never approach this).
@@ -391,6 +431,10 @@ class StackNode : public AudioNode {
   std::atomic<bool> sequence_bypassed_{false};
   std::atomic<int> audition_step_{-1};  // −1 = none
   std::atomic<int> window_domain_{0};   // a WindowDomain
+  std::atomic<bool> align_bypassed_{false};
+  // Set at construction, before any snapshot names the node, and never
+  // changed: both threads read it plain.
+  const bool island_root_;
 
   // Take lifecycle: the count of armed/capturing takes in this island,
   // and the heard cycle snapshotted when the first of them armed

@@ -13,7 +13,7 @@
 import { state, transport, freshRoot, DEFAULT_SAMPLES_PER_TICK, settleAnchors } from './state.js';
 import { clearUndoHistory } from './undo.js';
 import { recView } from './recording.js';
-import { quantumSamples } from './rate.js';
+import { quantumSamples, getSampleRate } from './rate.js';
 import { newNode } from './graph_crud.js';
 import { ensureEffects } from './effects.js';
 
@@ -42,6 +42,9 @@ const stack = (id, name, nodes, facts = {}) =>
  *  'midi-clip'                 a 1Q audio seed and a 2Q MIDI clip
  *  'keys-then-drums'           a 1Q loop that set Q and a 5Q take over
  *                              it — the track to hand Q to
+ *  'drum-kit'                  a 4Q bass and a six-mic kit recorded as
+ *                              one 4Q take, with the lags the mock
+ *                              "measures" (docs/mic_align.md §1)
  */
 export function loadScenario(name) {
     const Q = quantumSamples();
@@ -54,6 +57,9 @@ export function loadScenario(name) {
     state.islandZero = 0;
     state.islandQ = 0;
     state.definerDesignation = '';
+    state.mockAlignLags = null;
+    state.carCheck = false;
+    state.reportPicks = null;
     state.nextId = 1;
     state.root = freshRoot();
     ensureEffects(state.root);
@@ -208,6 +214,34 @@ export function loadScenario(name) {
             ])];
             state.nextId = 3;
             break;
+
+        case 'drum-kit': {
+            // A six-mic kit recorded as one 4Q take (docs/mic_align.md
+            // §1), beside a 4Q bass. The lags the mock "measures" are the
+            // worked example's, at this page's rate.
+            const rate = getSampleRate();
+            const lag = ms => Math.round(ms * 1e-3 * rate);
+            state.islandQ = Q;
+            state.nodes = [
+                clip('bass', 'Bass', 4 * Q, { loopEnd: 4 * Q, contextCycle: 4 * Q }),
+                stack('kit', 'Kit', [
+                    ['snare-top', 'Snare top'], ['snare-bottom', 'Snare bottom'],
+                    ['kick-in', 'Kick in'], ['oh-l', 'OH L'], ['oh-r', 'OH R'],
+                    ['room', 'Room'],
+                ].map(([id, name]) => clip(id, name, 4 * Q,
+                    { loopEnd: 4 * Q, contextCycle: 4 * Q }))),
+            ];
+            state.mockAlignLags = {
+                'snare-top': { lag: 0 },
+                'snare-bottom': { lag: lag(0.3), polarity: true },
+                'kick-in': { lag: lag(2.0) },
+                'oh-l': { lag: lag(3.2) },
+                'oh-r': { lag: lag(3.5) },
+                'room': { lag: lag(9.9) },
+            };
+            state.nextId = 10;
+            break;
+        }
 
         default:
             console.warn('[MockBackend] Unknown scenario:', name);

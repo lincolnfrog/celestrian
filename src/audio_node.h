@@ -155,6 +155,11 @@ struct ProcessContext {
   // False under content_silent: the content has STOPPED. Set only by
   // StackNode::childContext, and never over a stop handed down to it.
   bool resting = false;
+  // MIC ALIGNMENT BYPASSED (docs/mic_align.md §2): a group above has its
+  // alignment bypassed ("hear it unaligned"), so every clip beneath
+  // reads its content with align 0 and polarity off. The stored facts
+  // stay. Set by StackNode::childContext, inherited downwards.
+  bool align_bypassed = false;
 
   // The innermost enclosing ACTIVE map (empty = none), set by the
   // mapping stack for its subtree, in samples. map_origin is that
@@ -314,6 +319,7 @@ class AudioNode {
     }
     obj->setProperty("effectiveQuantum", (double)getEffectiveQuantum());
     obj->setProperty("playhead", (double)playhead_pos.load());
+    obj->setProperty("trimDb", (double)source_trim_db.load());
     obj->setProperty("isRecording", (bool)isRecording());
     obj->setProperty("isMuted", (bool)is_muted.load());
     obj->setProperty("midiArmed", (bool)midi_armed.load());
@@ -486,16 +492,21 @@ class AudioNode {
   void setStoredTop(int64_t t) { loop_top_.store(t); }
   int64_t retime() const { return retime_.load(); }
   void setRetime(int64_t r) { retime_.store(r); }
-  /** Whether the stored map (or, with none, the node's inner span)
-   * plays raw position `t` — the kept set a top must lie in. */
+  /** THE DOMAIN (period_law::mapDomainOf, composition.md §3): what the
+   * node plays with no map of its own — a clip's take, a stack's song or
+   * the repeat of what its children play. Message thread (a tree walk;
+   * defined in stack_node.cc). */
+  int64_t mapDomain() const;
+  /** Whether the stored map (or, with none, the domain) plays raw
+   * position `t` — the kept set a top must lie in. */
   bool keepsTop(int64_t t) const {
-    return timing::keepsTop(storedMap(), getIntrinsicDuration(), t);
+    return timing::keepsTop(storedMap(), mapDomain(), t);
   }
   /** The published `loopTop`: the stored top when set and kept, else
    * the region start. */
   int64_t effectiveTop() const {
     return timing::effectiveTop(storedMap(), isLoopWindowActive(),
-                                getIntrinsicDuration(), loop_top_.load());
+                                mapDomain(), loop_top_.load());
   }
 
   // --- Loop window state: on the base, shared by clip and stack (I5) ---
@@ -623,6 +634,10 @@ class AudioNode {
   // fraction — the phase of its active map's pass, 0 with no active map
   // or in a one-shot's rest.
   mutable std::atomic<double> playhead_pos{0.0};
+  // How far the PARENT's Finish is trimming this node at the sum, dB ≥ 0
+  // (docs/master_bus.md §3) — written by the parent stack's render, 0
+  // when no trim runs there. View telemetry, like playhead_pos.
+  mutable std::atomic<float> source_trim_db{0.0f};
   // The mute/solo gate ramp (gateEndpoints): −1 = unseeded. `mutable`:
   // DSP scratch (see render()).
   mutable float user_gate_{-1.0f};

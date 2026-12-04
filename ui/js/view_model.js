@@ -46,8 +46,9 @@ export { SEAT_PICKUP_Q, reseatZero, reseatLanding, easeInOut }
  * @param {Object} state  getGraphState() as the engine and the mock
  *     publish it — samples, origins absolute, a stack's children on
  *     `nodes`: { id (the root's), nodes, quantum (the stored island Q;
- *     0 = none yet), islandZero, islandPos (the unwrapped clock from
- *     islandZero), masterPos, isPlaying, definerId, sequence with
+ *     0 = none yet), songGrid (what a song edit is written in), islandZero,
+ *     islandPos (the unwrapped clock from islandZero), masterPos,
+ *     isPlaying, definerId, sequence with
  *     windowActive / loopStart / loopEnd (the root's song and its
  *     step-audition window), anchored / origin (the root's song top),
  *     gain, effects, perf }
@@ -76,6 +77,9 @@ export function deriveViewModel(state, opts = {}) {
     if (opts.pendingEdits) state = applyPendingEdits(state, opts.pendingEdits);
     const nodes = state.nodes || [];
     const quantum = resolveQuantum(state, nodes);
+    // What a song edit is written in: the engine's published song grid —
+    // the island's Q, or one second per Q on an island with none.
+    const songGrid = state.songGrid > 0 ? state.songGrid : quantum;
     const facts = collectTreeFacts(nodes);
     const definer = resolveProvisionalDefiner(
         facts.committedClips, facts.anyTakeActive, quantum, nodes, state.definerId);
@@ -87,6 +91,7 @@ export function deriveViewModel(state, opts = {}) {
     const ctx = Object.freeze({
         lanes,
         quantum,
+        songGrid,
         qEstablished,
         cycleQ: frame.cycleQ,
         lcmQ: frame.lcmQ,
@@ -141,6 +146,7 @@ export function deriveViewModel(state, opts = {}) {
             innerCycleQ: frame.intrinsicCycleQ,
             editable: !facts.anyRecording,
             anchorQ: rootAnchorQ,
+            songGrid,
         }));
     }
     if (ctx.fxOpen && rootId && ctx.fxOpen.has(rootId)) {
@@ -151,6 +157,7 @@ export function deriveViewModel(state, opts = {}) {
     const perf = state.perf || {};
     return {
         quantum,                            // island Q, samples (1 = none yet)
+        songGrid,                           // samples: what a song edit is written in
         // The frame — vm/frame.js resolveFrame says what each is.
         frameZero,                          // samples: the zero drawn
         seatedZero: frame.seated,           // samples; null with nothing to seat
@@ -183,6 +190,9 @@ export function deriveViewModel(state, opts = {}) {
         // so every loop region is display-only.
         mapEditsLocked: facts.anyTakeActive,
         sampleRate: perf.sampleRate || 44100,
+        // The Car check (docs/mastering.md §2a): the speakers are
+        // playing the car's version of the master, not the master.
+        carCheck: !!state.carCheck,
         // Software input monitoring (Q20): the calibrated round trip in
         // ms at the device rate; null until one has been measured.
         monitorLatencyMs: perf.calibrated

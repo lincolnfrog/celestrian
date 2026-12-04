@@ -11,6 +11,7 @@ const ms = v => Number(v).toFixed(v < 10 ? 1 : 0) + ' ms';
 const sec = v => Number(v).toFixed(2) + ' s';
 const pct = v => Math.round(v * 100) + '%';
 const ratio = v => Number(v).toFixed(1) + ':1';
+const lufs = v => '−' + Math.abs(Math.round(v)) + ' LUFS';
 
 export const EFFECT_SCHEMA = [
     {
@@ -46,6 +47,15 @@ export const EFFECT_SCHEMA = [
             { key: 'size', label: 'size', min: 0, max: 1, step: 0.01, fmt: pct },
             { key: 'damp', label: 'damp', min: 0, max: 1, step: 0.01, fmt: pct },
             { key: 'mix', label: 'mix', min: 0, max: 1, step: 0.01, fmt: pct },
+        ],
+    },
+    {
+        // The automatic master bus processor (docs/master_bus.md): one
+        // dial for how much, one for how loud.
+        type: 'finish', label: 'FINISH',
+        params: [
+            { key: 'amount', label: 'amt', min: 0, max: 1, step: 0.01, fmt: pct },
+            { key: 'target', label: 'loud', min: -18, max: -9, step: 1, fmt: lufs },
         ],
     },
 ];

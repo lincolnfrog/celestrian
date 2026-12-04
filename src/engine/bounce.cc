@@ -16,6 +16,7 @@
 #include "../clip_node.h"
 #include "../graph_snapshot.h"
 #include "../heard_index.h"
+#include "../master_report.h"
 #include "../stack_node.h"
 #include "../timing.h"
 #include "engine_internal.h"
@@ -45,8 +46,22 @@ int entryOf(const celestrian::GraphSnapshot& snap,
   return -1;
 }
 
+/** Every ENABLED Finish in the racks of `target` and the nodes beneath
+ * it: the ones a bounce of `target` runs (docs/master_bus.md §5). */
+std::vector<celestrian::dsp::FinishSlot*> finishesUnder(
+    celestrian::AudioNode& target) {
+  std::vector<celestrian::dsp::FinishSlot*> found;
+  celestrian::engine_internal::forEachNode(
+      target, [&found](celestrian::AudioNode& node) {
+        if (auto* f = node.fxChain()->liveFinish()) found.push_back(f);
+      });
+  return found;
+}
+
+/** `length` samples of `audio` from `start`, as a stereo float WAV. */
 bool writeStereoWav(const juce::File& file, double sample_rate,
-                    const juce::AudioBuffer<float>& audio, int length) {
+                    const juce::AudioBuffer<float>& audio, int start,
+                    int length) {
   file.getParentDirectory().createDirectory();
   file.deleteFile();
   juce::WavAudioFormat fmt;
@@ -57,7 +72,7 @@ bool writeStereoWav(const juce::File& file, double sample_rate,
       fmt.createWriterFor(stream.get(), sample_rate, 2, 32, {}, 0));
   if (writer == nullptr) return false;
   stream.release();  // the writer owns the stream now
-  return writer->writeFromAudioSampleBuffer(audio, 0, length);
+  return writer->writeFromAudioSampleBuffer(audio, start, length);
 }
 
 }  // namespace
@@ -127,7 +142,52 @@ bool AudioEngine::bounce(const juce::String& uuid,
   const int64_t tail_cap = (int64_t)std::llround(kTailCapSeconds * sample_rate);
   const int64_t quiet_needed =
       (int64_t)std::llround(kTailQuietSeconds * sample_rate);
-  juce::AudioBuffer<float> audio(2, (int)(span + tail_cap));
+  // One block of the target at `clock`, into `outs`.
+  auto renderInto = [&](float* const* outs, int n, int64_t clock,
+                        bool content_silent) {
+    celestrian::ProcessContext pc = celestrian::engine_internal::renderContext(
+        *root_node, *snap, sample_rate, n, clock, /*is_playing=*/true);
+    pc.self = self;
+    pc.content_silent = content_silent;
+    target->process(nullptr, outs, 0, 2, pc);
+  };
+
+  // THE MEASURING PASS (docs/master_bus.md §5): a Finish in the render
+  // first hears the whole span — unheard, into scratch — so the file is
+  // rendered with its Level and Tone held at what the span IS, not
+  // ridden. The racks then ring out, unheard, so the file's render
+  // starts from the silence it always started from.
+  const std::vector<celestrian::dsp::FinishSlot*> finishes =
+      finishesUnder(*target);
+  if (!finishes.empty()) {
+    juce::AudioBuffer<float> scratch(2, kBounceBlock);
+    float* outs[2] = {scratch.getWritePointer(0), scratch.getWritePointer(1)};
+    for (auto* f : finishes) f->finish.beginMeasure();
+    int64_t clock = top;
+    for (int64_t remaining = span; remaining > 0;) {
+      const int n = (int)std::min<int64_t>(remaining, kBounceBlock);
+      scratch.clear();
+      renderInto(outs, n, clock, /*content_silent=*/false);
+      clock += n;
+      remaining -= n;
+    }
+    for (auto* f : finishes) f->finish.freezeFromMeasure();
+    for (int64_t rung = 0, quiet = 0;
+         rung < tail_cap && quiet < quiet_needed; rung += kBounceBlock) {
+      scratch.clear();
+      renderInto(outs, kBounceBlock, clock, /*content_silent=*/true);
+      clock += kBounceBlock;
+      quiet = blockPeak(scratch, 0, kBounceBlock) >= kTailFloor
+                  ? 0
+                  : quiet + kBounceBlock;
+    }
+  }
+  // THE TARGET'S OWN FINISH DELAY comes off the file's head (§4): the
+  // render runs that much longer and the file starts that much in, so a
+  // bounced loop still starts on its top.
+  const int head = target->fxChain()->finishLatencySamples();
+
+  juce::AudioBuffer<float> audio(2, (int)(span + head + tail_cap));
   audio.clear();
 
   // The render's own clock starts at the start: the monotonic transport
@@ -135,35 +195,39 @@ bool AudioEngine::bounce(const juce::String& uuid,
   int64_t clock = top;
   int64_t written = 0;
   auto renderBlock = [&](int n, bool content_silent) {
-    celestrian::ProcessContext pc = celestrian::engine_internal::renderContext(
-        *root_node, *snap, sample_rate, n, clock, /*is_playing=*/true);
-    pc.self = self;
-    pc.content_silent = content_silent;
     float* outs[2] = {audio.getWritePointer(0, (int)written),
                       audio.getWritePointer(1, (int)written)};
-    target->process(nullptr, outs, 0, 2, pc);
+    renderInto(outs, n, clock, content_silent);
     clock += n;
     written += n;
   };
 
   // The span, in whole blocks with a partial last one so the tail
-  // begins exactly at the span's end.
+  // begins exactly at the span's end; then the head's worth more, the
+  // content already silent, which brings the span's last samples out.
   for (int64_t remaining = span; remaining > 0;) {
     const int n = (int)std::min<int64_t>(remaining, kBounceBlock);
     renderBlock(n, /*content_silent=*/false);
     remaining -= n;
   }
+  for (int64_t remaining = head; remaining > 0;) {
+    const int n = (int)std::min<int64_t>(remaining, kBounceBlock);
+    renderBlock(n, /*content_silent=*/true);
+    remaining -= n;
+  }
+  // From here on the buffer is read `head` in: `span` is the file's.
+  const int64_t body = span + head;
 
   // THE TAIL: content silent, racks ringing. Rendering continues until
   // the peak has stayed under the floor for kTailQuietSeconds (or the
   // cap); the file keeps the tail through its FIRST block under the
   // floor, so a ringing tail ends below the floor and a node with
   // nothing ringing ends exactly at its span.
-  int64_t kept = span;
+  int64_t kept = body;
   int64_t quiet_run = 0;
   bool close_pending = false;
-  while (written - span < tail_cap && quiet_run < quiet_needed) {
-    const int n = (int)std::min<int64_t>(tail_cap - (written - span),
+  while (written - body < tail_cap && quiet_run < quiet_needed) {
+    const int n = (int)std::min<int64_t>(tail_cap - (written - body),
                                          kBounceBlock);
     const int64_t block_start = written;
     renderBlock(n, /*content_silent=*/true);
@@ -179,15 +243,31 @@ bool AudioEngine::bounce(const juce::String& uuid,
       }
     }
   }
-  if (written - span >= tail_cap) kept = written;  // capped: keep it all
+  if (written - body >= tail_cap) kept = written;  // capped: keep it all
+
+  // Every Finish goes back to following, as the bounce found it.
+  for (auto* f : finishes) f->finish.endFreeze();
 
   if (device_callback_registered_) device_manager.addAudioCallback(this);
 
   const juce::File file(wav_path);
-  const bool ok = writeStereoWav(file, sample_rate, audio, (int)kept);
+  const bool ok =
+      writeStereoWav(file, sample_rate, audio, head, (int)(kept - head));
+  // THE REPORT (docs/mastering.md §2): the file as written, read by the
+  // offline meter — what the page shows once the bounce answers.
+  if (ok) {
+    celestrian::master_report::FileFacts facts;
+    facts.name = file.getFileName();
+    facts.path = file.getFullPathName();
+    facts.bit_depth = 32;
+    facts.format = "WAV 32-bit float " +
+                   juce::String(sample_rate / 1000.0, 1) + " kHz stereo";
+    last_bounce_report_ = celestrian::master_report::reportOfBuffer(
+        audio, head, (int)(kept - head), sample_rate, facts);
+  }
   juce::Logger::writeToLog(
       "AudioEngine: bounce of " + uuid + " -> " + file.getFullPathName() +
-      (ok ? " (" + juce::String(span) + " span + " + juce::String(kept - span) +
+      (ok ? " (" + juce::String(span) + " span + " + juce::String(kept - body) +
                 " tail samples @ " + juce::String(sample_rate) + ")"
           : " FAILED to write"));
   return ok;

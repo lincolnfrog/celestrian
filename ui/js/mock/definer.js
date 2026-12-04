@@ -7,13 +7,14 @@
  * and the length it had (`collapsedFrom`), which is all a re-open reads.
  */
 
-import { mapOffset, mapPeriod, heardOffsetOf } from '../time_map.js';
+import { mapOffset, mapPeriod, heardOffsetOf, mapActive, effectiveTop, reconcileTop }
+    from '../time_map.js';
 import {
-    state, findNode, islandDefiner, isDefinerTarget, activeMapOf, storedMap,
+    state, findNode, findParent, islandDefiner, isDefinerTarget, activeMapOf, storedMap,
     setStoredMap, isCommittedClip, takeLength, shiftOrigins, liftAncestors,
 } from './state.js';
 import { setIslandQuantum } from './sequence.js';
-import { rawPeriodOfNode } from './cycles.js';
+import { rawPeriodOfNode, mapDomainOfNode } from './cycles.js';
 
 /** The leaves a lock-collapse acts on: a clip is its own; a stack's are
  * its committed direct clip members. */
@@ -106,6 +107,34 @@ export function lockCollapse(node) {
         return true;
     }
     return collapseNode(node);
+}
+
+const mapPlays = n => !n.loopBypassed && mapActive(storedMap(n));
+const topShown = n => effectiveTop(storedMap(n), mapPlays(n), mapDomainOfNode(n), n.storedTop ?? null);
+
+/** Engine applyHoist (edit_graft.cc), a sole track's graft: the track's
+ * map, top and bypass move onto its group, the group stands at the
+ * track's origin, the track goes whole, and a hand-off to the track is
+ * handed to the group. Nothing heard changes. */
+export function hoistOntoGroup(clipId, groupId) {
+    const clip = findNode(clipId);
+    const group = findNode(groupId);
+    if (!clip || !group || findParent(clipId) !== group) return;
+    group.origin = clip.origin || 0;
+    const map = storedMap(clip);
+    const top = topShown(clip);
+    if (map.segs.length) {
+        group.windowDomain = 'intrinsic';
+        setStoredMap(group, map.segs);
+        group.loopBypassed = !!clip.loopBypassed;
+    }
+    if (map.segs.length || clip.storedTop != null) group.storedTop = top;
+    if (map.segs.length) {
+        setStoredMap(clip, []);
+        clip.loopBypassed = false;
+        clip.storedTop = reconcileTop(storedMap(clip), mapPlays(clip), mapDomainOfNode(clip), top);
+    }
+    if (state.definerDesignation === clip.id) state.definerDesignation = group.id;
 }
 
 /** Hand Q to node `id`: its loop becomes Q and its loop top the island

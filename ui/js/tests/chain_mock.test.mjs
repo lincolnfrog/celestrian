@@ -29,9 +29,9 @@ test('published chain: canonical order; a slot keeps its uuid through polls and 
     const clip = await firstClip();
     const chain = clip.effects.chain;
     assert.deepEqual(chain.map(s => s.type),
-        ['eq', 'compressor', 'echo', 'reverb']);
+        ['eq', 'compressor', 'echo', 'reverb', 'finish']);
     const uuids = chain.map(s => s.slot);
-    assert.equal(new Set(uuids).size, 4, 'uuids distinct');
+    assert.equal(new Set(uuids).size, 5, 'uuids distinct');
     const now = () => nodeById(clip.id, getState().nodes).effects.chain;
     assert.deepEqual(now().map(s => s.slot), uuids, 'a second publish keeps the same identities');
 
@@ -51,7 +51,7 @@ test('vst3 slots: add from registry, remove (vst3-only), undoable', async () => 
 
     await callNative('addPluginToChain', clip.id, plugin.uid, -1);
     let chain = nodeById(clip.id, getState().nodes).effects.chain;
-    assert.equal(chain.length, 5);
+    assert.equal(chain.length, 6);
     const entry = chain[4];
     assert.equal(entry.type, 'vst3');
     assert.equal(entry.name, plugin.name);
@@ -60,17 +60,17 @@ test('vst3 slots: add from registry, remove (vst3-only), undoable', async () => 
 
     // Unknown uid: safe no-op.
     await callNative('addPluginToChain', clip.id, 'no-such-plugin', -1);
-    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 5);
+    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 6);
 
     // Built-ins refuse removal; the vst3 slot removes; undo restores.
     const eq = chain.find(s => s.type === 'eq');
     await callNative('removeChainSlot', clip.id, eq.slot);
-    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 5,
+    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 6,
         'built-ins are not removable');
     await callNative('removeChainSlot', clip.id, entry.slot);
-    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 4);
+    assert.equal(nodeById(clip.id, getState().nodes).effects.chain.length, 5);
     await callNative('undo');
     chain = nodeById(clip.id, getState().nodes).effects.chain;
-    assert.equal(chain.length, 5, 'undo restores the plugin');
+    assert.equal(chain.length, 6, 'undo restores the plugin');
     assert.equal(chain[4].slot, entry.slot, 'same slot identity');
 });

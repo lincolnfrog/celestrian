@@ -58,8 +58,7 @@ void reconcileTopRider(AudioNode* node, const Edit& e, Edit& inv,
   inv.hasTopBase = true;
   inv.topBase = base;
   node->setStoredTop(celestrian::timing::reconcileTop(
-      node->storedMap(), node->isLoopWindowActive(),
-      node->getIntrinsicDuration(), base));
+      node->storedMap(), node->isLoopWindowActive(), node->mapDomain(), base));
 }
 
 /** THE BYPASS RIDES THE MAP: call right after a map edit has set `node`'s
@@ -135,7 +134,7 @@ void AudioEngine::applyWindowRiders(const Edit& e, Edit& inv) {
                            ? rider.top
                            : celestrian::timing::reconcileTop(
                                  node->storedMap(), node->isLoopWindowActive(),
-                                 node->getIntrinsicDuration(), top_before));
+                                 node->mapDomain(), top_before));
   }
 }
 

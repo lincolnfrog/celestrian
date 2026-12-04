@@ -158,10 +158,16 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // island has none.
   auto* d = celestrian::engine_internal::definer(*root_node);
   state.setProperty("definerId", d != nullptr ? d->getUuid() : juce::String());
+  // THE SONG GRID: what a setSequence payload is written in (songGrid).
+  state.setProperty("songGrid", (double)songGrid());
   // Master monitor: the output's peak envelope per channel (linear
   // 0..1), written by the callback.
   state.setProperty("masterVuL", (double)master_vu_l_.load());
   state.setProperty("masterVuR", (double)master_vu_r_.load());
+  // The Car check's switch (docs/mastering.md §2a): a listening mode on
+  // the monitor path, so the page can show that the speakers are not
+  // playing the master as it is.
+  state.setProperty("carCheck", car_check_on_.load());
   state.setProperty("canUndo", canUndo());
   state.setProperty("canRedo", canRedo());
   state.setProperty("perf", makePerfState());
@@ -174,10 +180,13 @@ juce::var AudioEngine::makePerfState() const {
   perf->setProperty("xruns", (double)xrun_count_.load());
 
   const int64_t measured = measured_latency_samples_.load();
+  // What a take is placed by: the device's round trip plus the master
+  // bus's own delay (audio_callback.cc, docs/master_bus.md §4).
   perf->setProperty("latencyCompensationSamples",
-                    (double)celestrian::engine_internal::recordingLatency(
-                        measured, cached_input_latency_.load(),
-                        cached_output_latency_.load()));
+                    (double)(root_node->fxChain()->finishLatencySamples() +
+                             celestrian::engine_internal::recordingLatency(
+                                 measured, cached_input_latency_.load(),
+                                 cached_output_latency_.load())));
   perf->setProperty("calibrated", measured >= 0);
   // The device's actual rate: what any samples→ms display must use.
   perf->setProperty("sampleRate", cached_sample_rate_.load());

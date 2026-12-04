@@ -217,6 +217,10 @@ recording.md's scenario tables map 1:1 onto golden vectors for it.
   split block or a small device buffer begins the take in the run that
   holds the boundary, never in an earlier one that ends short of it.
   Capture starts at the target sample exactly, either way.
+- **Armed is left by one compare-exchange** — the cancel's (`Idle`, on
+  the message thread) or the capture start's (`Capturing`, on the audio
+  thread), whichever comes first; a cancel that loses is a stop request
+  (performance.md §1).
 - **A take's end is published in one order** on the audio thread: its
   facts (the duration; a new take's outcome), then `Idle`, then the
   island's count (`takeCommitted()` / `takeCancelled()`, which carry

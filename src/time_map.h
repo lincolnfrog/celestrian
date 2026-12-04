@@ -134,7 +134,8 @@ struct TimeMap {
 constexpr int64_t kNoTop = std::numeric_limits<int64_t>::min();
 
 /** THE KEPT SET: whether raw position `t` is one the node's STORED map
- * plays — a segment holds it, or, with no map, the take (`duration`)
+ * plays — a segment holds it, or, with no map, the node's domain
+ * (`duration`: a clip's take, what a stack plays — AudioNode::mapDomain)
  * does. Bypass never enters: it toggles whether the region applies,
  * not what the region keeps (toggleLoopWindow leaves the top alone). */
 inline bool keepsTop(const TimeMap& stored, int64_t duration, int64_t t) {

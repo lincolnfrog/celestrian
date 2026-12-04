@@ -629,3 +629,46 @@ export async function armPending(page) {
     await expect(page.locator('#lanes')).toHaveClass(/map-locked/);
     return id;
 }
+
+/* ---------- the graft (Q13 for groups) ---------- */
+
+/** The first take of an empty session on a new group of `mics` empty
+ * tracks, through the group's ●: one performance that SETS Q — exactly
+ * `samples` (recordDefiner's recipe). Returns { group, mics }. */
+export const recordGroupDefiner = (page, mics, samples) => page.evaluate(async ({ mics, samples }) => {
+    const t = window.__celestrianTest;
+    const group = await t.callNative('createNode', 'stack', '');
+    const ids = [];
+    for (let i = 0; i < mics; i++) ids.push(await t.callNative('createNode', 'clip', group));
+    await t.callNative('startRecordingInNode', group);
+    t.pauseTransport();
+    t.advanceBy(samples);
+    await t.callNative('stopRecordingInNode', group);
+    t.advanceBy(0);
+    t.setIsPlaying(false);
+    return { group, mics: ids };
+}, { mics, samples });
+
+/** Step the clock until clip `id`'s armed take has committed — a graft
+ * ends by itself, after one pass of its group's loop — and leave the
+ * transport stopped. Returns the committed duration. */
+export const stepUntilCommitted = (page, id) => page.evaluate(async id => {
+    const t = window.__celestrianTest;
+    const find = nodes => {
+        for (const n of nodes || []) {
+            if (n.id === id) return n;
+            const hit = find(n.nodes);
+            if (hit) return hit;
+        }
+        return null;
+    };
+    const read = async () => find((await t.callNative('getGraphState')).nodes);
+    t.pauseTransport();
+    let n = await read();
+    for (let i = 0; i < 4096 && n && (n.isRecording || n.isPendingStart || !(n.duration > 0)); i++) {
+        t.advanceBy(1024);
+        n = await read();
+    }
+    t.setIsPlaying(false);
+    return n ? n.duration : 0;
+}, id);

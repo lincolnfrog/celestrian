@@ -35,7 +35,7 @@ namespace celestrian::timing {
 // Portable 128-bit signed intermediate.
 //
 // The rational-time math below needs a wider-than-64-bit intermediate for a
-// handful of overflow-safe operations (cross-multiply compares in qcmp; the
+// handful of overflow-safe operations (the saturation check in lcm; the
 // 2·num·q_samples product and floor-division in toSamples). Clang and GCC
 // provide native __int128; MSVC does not, so we supply a minimal fallback
 // backed by MSVC's 128-bit intrinsics. int128_t is the alias used everywhere
@@ -179,36 +179,6 @@ inline QTime qtime(int64_t num, int64_t den) {
 
 inline bool qeq(QTime a, QTime b) {
   return a.num == b.num && a.den == b.den;  // both normalized
-}
-
-/** Three-way compare: −1, 0, +1 as a <, ==, > b. Exact (no division). */
-inline int qcmp(QTime a, QTime b) {
-  const int128_t lhs = (int128_t)a.num * b.den;
-  const int128_t rhs = (int128_t)b.num * a.den;
-  return lhs < rhs ? -1 : (lhs > rhs ? 1 : 0);
-}
-
-inline QTime qadd(QTime a, QTime b) {
-  return qtime(a.num * b.den + b.num * a.den, a.den * b.den);
-}
-
-inline QTime qsub(QTime a, QTime b) {
-  return qtime(a.num * b.den - b.num * a.den, a.den * b.den);
-}
-
-/**
- * Rational LCM of two positive periods: the smallest positive r such
- * that r/a and r/b are both integers. For a/b, c/d in lowest terms:
- * lcm(a, c) / gcd(b, d). The musical-frame statement of a composite
- * period: the engine itself folds composite (stack) periods in samples
- * with the integer `lcm` above, which is this value's q_samples
- * projection. Returns the other argument if either is zero (mirrors
- * `lcm`).
- */
-inline QTime qlcm(QTime a, QTime b) {
-  if (a.num == 0) return b;
-  if (b.num == 0) return a;
-  return qtime(lcm(a.num, b.num), gcd(a.den, b.den));
 }
 
 /**

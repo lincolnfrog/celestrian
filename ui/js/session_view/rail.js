@@ -14,6 +14,10 @@ import { takeVerbOwner } from './take_menu.js';
 /* The recording sub-line prints one decimal below this, whole Qs above:
  * "12.3Q…" does not fit the slot. */
 const REC_LEN_DECIMAL_MAX_Q = 9.95;
+/* The trim tick (docs/master_bus.md §3) shows above this much trim and
+ * is full at the trim's depth (engine FxFinish::kTrimDepthDb). */
+const TRIM_SHOWN_DB = 0.1;
+const TRIM_FULL_DB = 4;
 
 /** The fx chip — a rail's, and the master strip's: the count of enabled
  * slots at rest, lit with any. */
@@ -39,6 +43,25 @@ export function patchSeqChip(btn, seq) {
     btn.classList.toggle('bypassed', !!(seq && seq.bypassed));
 }
 
+/** The group's align chip: `align` with nothing stored (disabled under
+ * two mics with takes), lit `aligned` with something, struck while
+ * bypassed. */
+export function patchGroupAlignChip(btn, lane) {
+    const few = (lane.alignMics || 0) < 2;
+    setText(btn, lane.aligned ? 'aligned' : 'align');
+    btn.classList.toggle('on', !!lane.aligned && !lane.alignBypassed);
+    btn.classList.toggle('bypassed', !!lane.aligned && !!lane.alignBypassed);
+    if (btn.disabled !== (few && !lane.aligned)) btn.disabled = few && !lane.aligned;
+    setTitle(btn, few && !lane.aligned
+        ? 'Mic alignment needs two or more tracks with takes in this group'
+        : lane.aligned
+            ? (lane.alignBypassed
+                ? 'Mic alignment BYPASSED — the kit sounds as recorded; click for the panel'
+                : 'Mics aligned — click for the panel (hear it unaligned, re-measure, nudge)')
+            : 'Mic alignment: measure how late each mic heard the kit and pull ' +
+              'them together — click for the panel');
+}
+
 /**
  * Patch one lane's rail: selection classes, name, Q-definer chip,
  * arm / take / mute / solo / delete / fx / seq / one-shot / input /
@@ -47,7 +70,7 @@ export function patchSeqChip(btn, seq) {
  */
 export function patchRail(row, lane, vm) {
     if (lane.kind === 'add') return; // affordance row: nothing to patch
-    if (lane.kind === 'fx') return patchFxRow(row, lane);
+    if (lane.kind === 'fx') return patchFxRow(row, lane, vm);
     if (lane.kind === 'seq') return patchSeqGrid(row, lane, vm);
     row._lane = lane; // current lane snapshot for click handlers
     const railEl = row.querySelector('.lane-rail');
@@ -137,6 +160,29 @@ export function patchRail(row, lane, vm) {
                 : 'One take — ' + takeVerbOwner(lane) +
                   ' records another; click for the list');
     }
+
+    // THE TRIM TICK (docs/master_bus.md §3): how far the parent's
+    // Finish is trimming THIS track's peaks — the bar's height, full at
+    // the trim's depth. Written only when the shown step changes.
+    const trim = row.querySelector('.rail-trim');
+    if (trim) {
+        const db = lane.trimDb || 0;
+        const shown = db > TRIM_SHOWN_DB;
+        const frac = shown ? Math.min(1, db / TRIM_FULL_DB).toFixed(2) : '0';
+        if (trim.dataset.frac !== frac) {
+            trim.dataset.frac = frac;
+            trim.style.height = `calc((100% - 12px) * ${frac})`;
+        }
+        trim.classList.toggle('on', shown);
+        setTitle(trim, shown
+            ? 'Finish is trimming this track’s peaks: −' + db.toFixed(1) + ' dB'
+            : '');
+    }
+
+    // THE ALIGN CHIP (docs/mic_align.md §7): a group's state. A mic's
+    // figure is a badge on its tile (lane_body.js).
+    const alignBtn = row.querySelector('.align-btn');
+    if (alignBtn && lane.kind === 'group') patchGroupAlignChip(alignBtn, lane);
 
     // THE SUB-LINE: the one slot on the rail with reserved room, so
     // whatever it says, nothing reflows (a word on the head row would

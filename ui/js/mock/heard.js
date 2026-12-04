@@ -16,10 +16,8 @@ import {
 } from '../time_map.js';
 import { ownPeriod, scopeCycleOf } from '../period_law.js';
 import { sequenceProgram } from '../sequence_program.js';
-import {
-    state, activeMapOf, isAnchored, intrinsicOfNode, ancestorsOf,
-} from './state.js';
-import { law, effectiveCycle } from './cycles.js';
+import { state, activeMapOf, isAnchored, ancestorsOf } from './state.js';
+import { law, effectiveCycle, mapDomainOfNode } from './cycles.js';
 import { activeSeqLen, anyCue, visitIndexAt, seqBounds, stepCued } from './seq_query.js';
 
 const NO_MAP = { segs: [] };
@@ -32,7 +30,7 @@ function rootScope() {
 
 export function effectiveMap(node, scope) {
     return activeMapOf(node) || singleSegment(0, node.periodSource === 'context'
-        ? ownPeriod(node, law(scope.quantum)) : intrinsicOfNode(node));
+        ? ownPeriod(node, law(scope.quantum)) : mapDomainOfNode(node));
 }
 
 function frameOrigin(node, scope) {
@@ -93,16 +91,15 @@ export function receivedAt(node, t, root = rootScope()) {
     return r;
 }
 
-/** Fold an inner position into the window [start, start + len). */
-export function foldIntoWindow(p, start, len) {
-    return len > 0 ? start + posMod(p - start, len) : start;
-}
-
-export function originForHeard(m, t0, p, fallbackH) {
+/** The origin at which a node presents content position `p` at its
+ * received clock `t0` under `m`: its heard offset where `m` plays it,
+ * else the content fold (p − a0) mod period. */
+export function originForHeard(m, t0, p) {
     const period = mapPeriod(m);
+    const a0 = mapOffset(m, 0);
     let h = heardOffsetOf(m, p);
-    if (h < 0) h = period > 0 ? posMod(fallbackH, period) : 0;
-    return t0 - mapOffset(m, 0) - h;
+    if (h < 0) h = period > 0 ? posMod(p - a0, period) : 0;
+    return t0 - a0 - h;
 }
 
 export function nearestRepresentative(x, ref, m) {
@@ -117,7 +114,7 @@ export function continuityOriginFor(oldMap, newMap, origin, t0, oldFold, newFold
     const at = innerAt(t0, origin, oldMap, oldFold);
     if (at.rest) return origin;
     if (heardOffsetOf(newMap, at.inner) < 0) return origin;
-    return nearestRepresentative(originForHeard(newMap, t0, at.inner, 0), origin,
+    return nearestRepresentative(originForHeard(newMap, t0, at.inner), origin,
         Math.max(newFold, mapPeriod(newMap)));
 }
 
@@ -125,7 +122,7 @@ export function continuityOriginFor(oldMap, newMap, origin, t0, oldFold, newFold
  * what sounds at `t0` keeps sounding once the node's map is `newMap`.
  * Read BEFORE the map is stored. */
 export function continuityOrigin(node, newMap, t0) {
-    const whole = singleSegment(0, intrinsicOfNode(node));
+    const whole = singleSegment(0, mapDomainOfNode(node));
     const oldm = activeMapOf(node) || whole;
     const newm = mapActive(newMap) ? newMap : whole;
     const r = receivedAt(node, t0);

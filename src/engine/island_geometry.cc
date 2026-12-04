@@ -98,14 +98,15 @@ namespace {
  * nearest-representative rule: heard::continuityOriginFor). One
  * implementation for clips and stacks: the node's RECEIVED clock and
  * scope are the frame its origin lives in, and an inactive map on
- * either side reads as the node's full span. */
+ * either side reads as the node's whole domain (a group's song, or the
+ * repeat of what its children play). */
 int64_t continuityOrigin(const celestrian::AudioNode& node,
                          const celestrian::timing::TimeMap& new_map,
                          int64_t t0, const celestrian::heard::Scope& root) {
   using TimeMap = celestrian::timing::TimeMap;
-  const int64_t dur = node.getIntrinsicDuration();
-  auto effective = [dur](const TimeMap& m) {
-    return m.active() ? m : TimeMap::single(0, dur);
+  const int64_t domain = celestrian::period_law::mapDomainOf(node);
+  auto effective = [domain](const TimeMap& m) {
+    return m.active() ? m : TimeMap::single(0, domain);
   };
   const TimeMap oldm = effective(node.activeTimeMap());
   const TimeMap newm = effective(new_map);
@@ -124,6 +125,11 @@ celestrian::heard::Scope AudioEngine::rootScope() const {
   s.quantum = root_node->getQuantum();
   s.context_cycle = calculateEffectiveCycleLength();
   return s;
+}
+
+int64_t AudioEngine::songGrid() const {
+  const int64_t q = root_node->getQuantum();
+  return q > 0 ? q : (int64_t)std::llround(currentSampleRateOrFallback());
 }
 
 bool AudioEngine::isPeriodCoherentWithQuantum(int64_t period, int64_t quantum) {
@@ -309,42 +315,103 @@ void AudioEngine::setIslandQuantum(int64_t q, int64_t zero,
   root_node->setIslandFacts(
       q, zero, generation != 0 ? generation : root_node->islandGeneration());
   if (q == old_q) return;
-  // SEQUENCES TRACK Q (sequencer.md): a step is "5Q", not a sample
-  // count. A re-established Q keeps every step's Q value; an island
-  // reverting to empty (q == 0) clears its songs — one kept over nothing
-  // would land off-Q when the next take sets a new Q — and they ride the
-  // inverse.
-  forEachStack(*root_node, [&](celestrian::StackNode& stack) {
-    const celestrian::Sequence* cur = stack.sequencePtr();
-    if (cur == nullptr) return;
-    if (q <= 0) {
+  // AN ISLAND REVERTING TO NO Q KEEPS EVERY SONG (composition.md §5), as
+  // one authored before any take: its lengths stand, written in the Q
+  // the island leaves (Sequence::grid) — the next first take re-lands it
+  // on its own Q (relandSongs) — and the root lets go of the anchor its
+  // song gave it (docs/frame.md §4), so the song's top lands on the zero
+  // that take sets. Each song as it was rides the inverse, the root's
+  // with its anchor.
+  if (q <= 0) {
+    forEachStack(*root_node, [&](celestrian::StackNode& stack) {
+      const celestrian::Sequence* cur = stack.sequencePtr();
+      if (cur == nullptr) return;
       celestrian::Edit::SeqRider r;
       r.uuid = stack.getUuid();
       r.seq = std::make_unique<celestrian::Sequence>(*cur);
-      // The ROOT's anchor rides its song (docs/frame.md §4): the song
-      // goes, so does the anchor; the rider brings both back.
       if (&stack == root_node.get() && stack.isAnchored()) {
         r.anchored = true;
         r.origin = stack.origin_samples.load();
         stack.setAnchor(false, 0, 0);
       }
       inv.seq_riders.push_back(std::move(r));
-      stack.setAuditionStep(-1);
-      installSequence(*this, stack, nullptr);
-      return;
-    }
+      if (cur->grid > 0 || old_q <= 0) return;  // written in a grid already
+      auto* kept = new celestrian::Sequence(*cur);
+      kept->grid = old_q;
+      installSequence(*this, stack, kept);
+    });
+    return;
+  }
+  // SEQUENCES TRACK Q (sequencer.md): a re-established Q keeps every
+  // step's Q value (Sequence::rescaleLengths).
+  forEachStack(*root_node, [&](celestrian::StackNode& stack) {
+    const celestrian::Sequence* cur = stack.sequencePtr();
+    if (cur == nullptr) return;
     if (old_q <= 0) return;  // nothing musical to scale from
     auto* fresh = new celestrian::Sequence(*cur);
-    const auto scale = [&](int64_t v) {
-      return (int64_t)std::llround((double)v * (double)q / (double)old_q);
-    };
-    for (auto& st : fresh->steps) {
-      st.len = scale(st.len);
-      st.fade_in = scale(st.fade_in);  // fades are musical too (S13)
-      st.fade_out = scale(st.fade_out);
-    }
-    fresh->finalize();
+    fresh->rescaleLengths(q, old_q);
     installSequence(*this, stack, fresh);
+  });
+}
+
+namespace {
+/** `node`'s map and stored top as they are now, for `inv` to put back. */
+celestrian::Edit::WindowRider windowAsItIs(const celestrian::AudioNode& node) {
+  celestrian::Edit::WindowRider back;
+  back.uuid = node.getUuid();
+  back.start = node.getLoopStart();
+  back.end = node.getLoopEnd();
+  back.setsMap = true;
+  back.tmap = node.storedMap();
+  back.setsTop = true;
+  back.top = node.storedTop();
+  return back;
+}
+
+/** A MAP OVER THE SONG — the window domain says so (S16) — is written in
+ * the song's units, and lands where `song` lands on `q`: every bound and
+ * the stored top it keeps (Sequence::rescalePosition). The map and the
+ * top as they were ride `inv`. A segment the rounding empties leaves no
+ * map. */
+void relandSongMap(celestrian::StackNode& stack, const celestrian::Sequence& song,
+                   int64_t q, celestrian::Edit& inv) {
+  using celestrian::timing::TimeMap;
+  const TimeMap m = stack.storedMap();
+  if (m.n == 0 ||
+      stack.windowDomain() != celestrian::StackNode::WindowDomain::Sequence) {
+    return;
+  }
+  inv.windows.push_back(windowAsItIs(stack));
+  const auto land = [&](int64_t p) { return song.rescalePosition(p, q, song.grid); };
+  TimeMap landed;
+  for (int i = 0; i < m.n; ++i) {
+    landed.segs[i] = {land(m.segs[i].start), land(m.segs[i].end)};
+    if (landed.segs[i].end <= landed.segs[i].start) {
+      landed = TimeMap::none();
+      break;
+    }
+    landed.n = i + 1;
+  }
+  stack.setMap(landed);
+  if (const int64_t top = stack.storedTop(); top != celestrian::timing::kNoTop) {
+    stack.setStoredTop(land(top));
+  }
+}
+}  // namespace
+
+void AudioEngine::relandSongs(int64_t q, celestrian::Edit& inv) {
+  forEachStack(*root_node, [&](celestrian::StackNode& stack) {
+    const celestrian::Sequence* cur = stack.sequencePtr();
+    if (cur == nullptr || cur->grid <= 0) return;
+    relandSongMap(stack, *cur, q, inv);
+    celestrian::Edit::SeqRider back;
+    back.uuid = stack.getUuid();
+    back.seq = std::make_unique<celestrian::Sequence>(*cur);
+    inv.seq_riders.push_back(std::move(back));
+    auto* landed = new celestrian::Sequence(*cur);
+    landed->rescaleLengths(q, cur->grid);
+    landed->grid = 0;
+    installSequence(*this, stack, landed);
   });
 }
 
@@ -369,21 +436,17 @@ void AudioEngine::scrubIncoherentGeometry(int64_t q, celestrian::Edit& inv) {
   // just-established grid cannot carry (an incoherent active map
   // LCM-explodes the effective cycle, and the coherence guard only
   // judges later edits) is cleared here, each node's map and top riding
-  // `inv` as a window rider.
+  // `inv` as a window rider — unless one already rides it (a map
+  // re-landed with its song): that one restores what the settle found.
   forEachNode(*root_node, [&](celestrian::AudioNode& node) {
     const celestrian::timing::TimeMap m = node.storedMap();
     if (!storesGeometry(node) || isPeriodCoherentWithQuantum(m.period(), q)) {
       return;
     }
-    celestrian::Edit::WindowRider back;
-    back.uuid = node.getUuid();
-    back.start = node.getLoopStart();
-    back.end = node.getLoopEnd();
-    back.setsMap = true;
-    back.tmap = m;
-    back.setsTop = true;
-    back.top = node.storedTop();
-    inv.windows.push_back(std::move(back));
+    const bool riding =
+        std::any_of(inv.windows.begin(), inv.windows.end(),
+                    [&](const auto& r) { return r.uuid == node.getUuid(); });
+    if (!riding) inv.windows.push_back(windowAsItIs(node));
     node.setLoopPoints(0, 0);
     juce::Logger::writeToLog(
         juce::String("AudioEngine: cleared a pre-Q ") +

@@ -68,6 +68,26 @@ void Biquad::setHighShelf(double sr, double f0, double gainDb) {
       2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sq);
 }
 
+void Biquad::setLowPass(double sr, double f0, double q) {
+  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sr;
+  const double cw = std::cos(w0);
+  const double alpha = std::sin(w0) / (2.0 * q);
+  set((1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
+}
+
+void Biquad::setHighPass(double sr, double f0, double q) {
+  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sr;
+  const double cw = std::cos(w0);
+  const double alpha = std::sin(w0) / (2.0 * q);
+  set((1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
+}
+
+std::complex<double> Biquad::response(double w) const {
+  const std::complex<double> z1 = std::polar(1.0, -w);
+  const std::complex<double> z2 = std::polar(1.0, -2.0 * w);
+  return (b0_ + b1_ * z1 + b2_ * z2) / (1.0 + a1_ * z1 + a2_ * z2);
+}
+
 // ===== EQ =====
 
 void FxEQ::prepare(double sampleRate) {

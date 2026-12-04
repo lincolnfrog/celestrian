@@ -15,6 +15,7 @@
  * be asked for the state the lane has checks the last poll first.
  */
 
+import { fmtMs } from './math_utils.js';
 import { lastState, lastNodesById, lastRootId, lastFrame, anyTakeLive }
     from './session_facts.js';
 
@@ -51,7 +52,7 @@ const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]
  *        verdicts an undo or redo makes stale (edit_verdict.js dropStale)
  */
 export function createLaneVerbs({ io, dropStaleEdits }) {
-    const { call, setLogLine, freshState, takeLiveNow } = io;
+    const { call, callEach, callNative, setLogLine, freshState, takeLiveNow } = io;
     const nodeOf = id => lastNodesById.get(id) || null;
     /** The record a song lives on: the root's is the state itself. */
     const holderOf = id => (id === lastRootId ? lastState : nodeOf(id));
@@ -237,6 +238,93 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         call('toggleLoopWindow', [id], undefined, async () =>
             ((await takeLiveNow()) ? 'Loop window not toggled — a take is live' : ''));
 
+    /* MIC ALIGNMENT (docs/mic_align.md §4). alignMics answers a REPORT,
+     * not a bool: the line is read off it — who the reference is, what
+     * each mic was pulled by, what was left alone — and a refusal's
+     * reason off the graph. */
+
+    const micName = id => {
+        const n = nodeOf(id);
+        return n ? (n.name || id) : id;
+    };
+    const kitMics = group => (group.nodes || []).filter(c =>
+        c.type === 'clip' && c.contentKind !== 'midi' && (c.duration || 0) > 0);
+
+    async function onAlignMics(groupId, referenceId = '') {
+        if (await takeLiveNow()) {
+            setLogLine('Not aligned — a take is live');
+            return false;
+        }
+        const report = await callNative('alignMics', groupId, referenceId || '');
+        if (report === null) {
+            setLogLine('The engine did not answer — nothing changed');
+            return null;
+        }
+        if (!report || !Array.isArray(report.members)) {
+            const group = nodeOf(groupId);
+            const mics = group ? kitMics(group) : [];
+            const oneTake = mics.length > 1 && mics.every(m =>
+                (m.origin || 0) === (mics[0].origin || 0) && m.duration === mics[0].duration);
+            setLogLine('Not aligned — ' + (mics.length < 2
+                ? 'this group needs two or more tracks with takes'
+                : !oneTake ? 'its tracks are not one take (one start, one length)'
+                : 'the engine refused it'));
+            return false;
+        }
+        const pulled = report.members.filter(m => !m.skipped && m.uuid !== report.reference);
+        const skipped = report.members.filter(m => m.skipped);
+        const rate = (nodeOf(report.reference) || {}).sampleRate || 48000;
+        const figure = m => `${micName(m.uuid)} ${fmtMs(m.alignSamples * 1000 / rate)}` +
+            (m.polarity ? ' Ø' : '');
+        if (report.applied) {
+            setLogLine(`Aligned ${pulled.length} mic${pulled.length === 1 ? '' : 's'} to ` +
+                `${micName(report.reference)}` +
+                (pulled.length ? ' — ' + pulled.map(figure).join(' · ') : '') +
+                (skipped.length ? ` · left alone: ${skipped.map(m => micName(m.uuid)).join(', ')}` : '') +
+                ' (⌘Z to undo)');
+        } else if (pulled.length === 0 && skipped.length) {
+            setLogLine('Nothing aligned — no clear alignment: ' +
+                skipped.map(m => micName(m.uuid)).join(', ') +
+                ' (choose another reference, or pull a mic by hand)');
+        } else {
+            setLogLine('Already aligned — the kit stands as measured');
+        }
+        return report;
+    }
+
+    function onSetAlign(id, samples, polarity) {
+        const node = nodeOf(id);
+        if (node && Math.round(node.align || 0) === samples && !!node.polarity === !!polarity) {
+            return Promise.resolve(false);
+        }
+        const rate = (node && node.sampleRate) || 48000;
+        const flipped = node ? !!node.polarity !== !!polarity : false;
+        return call('setAlign', [id, samples, !!polarity],
+            flipped
+                ? (polarity ? `${micName(id)}: polarity flipped (⌘Z to undo)`
+                            : `${micName(id)}: polarity restored (⌘Z to undo)`)
+                : `${micName(id)}: ${samples === 0 ? 'as recorded' : fmtMs(samples * 1000 / rate)} (⌘Z to undo)`,
+            notDone(`${micName(id)} not changed`,
+                Math.abs(samples) > 0.1 * rate ? 'an alignment stays within 100 ms'
+                                                : 'the engine refused it'));
+    }
+
+    function onToggleAlign(groupId) {
+        const group = nodeOf(groupId);
+        const bypassed = !!(group && group.alignBypass);
+        return call('toggleAlign', [groupId],
+            bypassed ? 'Hearing the kit aligned again (⌘Z to undo)'
+                     : 'Hearing the kit as recorded — the alignment is kept (⌘Z to undo)',
+            notDone('Alignment bypass not toggled', 'no mic of this group is aligned'));
+    }
+
+    function onResetAlign(groupId, micIds) {
+        if (!micIds || micIds.length === 0) return Promise.resolve(false);
+        return callEach(micIds.map(id => ['setAlign', id, 0, false]),
+            `Alignment reset — ${micIds.length} mic${micIds.length === 1 ? '' : 's'} as recorded (⌘Z per mic)`,
+            'Alignment not fully reset — the engine refused a mic');
+    }
+
     return {
         step, onDelete, onRename, onSetPeriodSource,
         onSelectTake, onDeleteTake, onSetComp,
@@ -244,5 +332,6 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         onSetInput, onSetInputRight, onMonitor,
         onSetSlotEnabled, onAddPlugin, onRemoveChainSlot, onOpenPluginEditor,
         onToggleWindow,
+        onAlignMics, onSetAlign, onToggleAlign, onResetAlign,
     };
 }

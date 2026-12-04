@@ -8,9 +8,6 @@
  * |2·num·qSamples + den| in toSamples is the largest. Denominators are
  * tiny in musical use and num is bounded by the session length in Q;
  * floorDiv also corrects float rounding at integer boundaries.
- *
- * qEq, qCmp, qAdd, qSub and qLcm complete the mirror; only the golden
- * test calls them.
  */
 
 import { gcd } from './math_utils.js';
@@ -40,33 +37,6 @@ export function qtime(num, den) {
  * comparing values. */
 export function qEq(a, b) {
     return a.num === b.num && a.den === b.den;
-}
-
-/** Three-way compare: −1, 0, +1 as a <, ==, > b. */
-export function qCmp(a, b) {
-    const lhs = a.num * b.den;
-    const rhs = b.num * a.den;
-    return lhs < rhs ? -1 : (lhs > rhs ? 1 : 0);
-}
-
-/** a + b, exact, in lowest terms. */
-export function qAdd(a, b) {
-    return qtime(a.num * b.den + b.num * a.den, a.den * b.den);
-}
-
-/** a − b, exact, in lowest terms. */
-export function qSub(a, b) {
-    return qtime(a.num * b.den - b.num * a.den, a.den * b.den);
-}
-
-/** Rational LCM of two positive periods:
- * lcm(a.num, b.num) / gcd(a.den, b.den). The other argument when either
- * is zero. */
-export function qLcm(a, b) {
-    if (a.num === 0) return b;
-    if (b.num === 0) return a;
-    const g = gcd(Math.abs(a.num), Math.abs(b.num));
-    return qtime((a.num / g) * b.num, gcd(a.den, b.den));
 }
 
 /** Integer floor division, b > 0. Float division can land a hair on the

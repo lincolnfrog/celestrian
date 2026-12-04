@@ -204,7 +204,8 @@ export function stackFold(map, periodFromContext, ownPeriod, contextCycle) {
  * STORED map ({segs}; bypass ignored). */
 
 /** THE KEPT SET: whether raw position `t` is one the stored map plays —
- * a segment holds it, or, with no map, the take (`duration`) does. */
+ * a segment holds it, or, with no map, the node's domain (`duration`: a
+ * clip's take, what a stack plays) does. */
 export function keepsTop(map, duration, t) {
     if (t === null || t === undefined || !Number.isFinite(t)) return false;
     if (mapActive(map)) return heardOffsetOf(map, t) >= 0;

@@ -432,9 +432,9 @@ class QTimeLockTests : public juce::UnitTest {
       }
       expect(!(is.iprop(stack_id, "loopEnd") > is.iprop(stack_id, "loopStart")),
              "stack window consumed by the collapse");
-      is.window(stack_id, 0, ws + len);  // past the inner cycle: refused
-      expect(!(is.iprop(stack_id, "loopEnd") > 0),
-             "locked: a window past the inner cycle is refused");
+      is.window(stack_id, 0, ws + len);  // past what the group plays
+      expectEquals(is.iprop(stack_id, "loopEnd"), len,
+                   "locked: a window past what the group plays is clamped to it");
       is.window(stack_id, 0, len / 2);  // Q/2: coherent, ordinary edit
       expectEquals(is.iprop(stack_id, "loopEnd"), len / 2,
                    "locked: a coherent group trim lands");
@@ -466,10 +466,14 @@ class QTimeLockTests : public juce::UnitTest {
       const juce::String stack_id = is.recordGroup(2, 2 * Q);
       const int64_t D = is.Q();
       expect(D > 0, "Q established");
-      // A third mic later: a second take inside the same stack.
+      // A third mic later, while other content plays beside the group: a
+      // second take inside the same stack (into the island's one thing it
+      // would be a graft, one take with the mics); then the other goes.
+      const juce::String other = is.record(D);
       const juce::String c3 = is.record(D, stack_id);
       expect(is.dur(c3) > 0, "third mic committed");
-      is.window(stack_id, 0, (3 * D) / 2);  // 1.5Q: incoherent
+      expect(is.engine.deleteNode(other), "the other content deleted");
+      is.window(stack_id, 0, (3 * D) / 4);  // 0.75Q: incoherent
       expectEquals(is.iprop(stack_id, "loopEnd"), (int64_t)0,
                    "not a definer: incoherent window refused");
       expectEquals(is.Q(), D, "Q untouched");
@@ -669,9 +673,9 @@ class QTimeLockTests : public juce::UnitTest {
 
     // ---- SEQUENCES TRACK Q ----
     // Step lengths are musical facts: a definer re-trim RESCALES them
-    // (5Q stays 5Q); a revert to an empty island CLEARS them, with Q
-    // and the zero.
-    beginTest("SEQUENCES TRACK Q: re-trim rescales steps; empty island clears; undo restores");
+    // (5Q stays 5Q); a revert to an empty island KEEPS them, as a song
+    // authored before any take, while Q and the zero go.
+    beginTest("SEQUENCES TRACK Q: re-trim rescales steps; empty island keeps them; undo restores");
     {
       Island is;
       // The transport is already running, so the first take — and the
@@ -711,20 +715,20 @@ class QTimeLockTests : public juce::UnitTest {
         expectEquals(l[1], (int64_t)(3 * q0), "undo scales B back (3Q)");
       }
 
-      // Empty the island: Q, the zero and the sequence all go; undo
+      // Empty the island: Q and the zero go, the sequence stays; undo
       // brings them back.
       is.engine.deleteNode(c1);
       expectEquals(is.Q(), (int64_t)0, "island reverted");
       expectEquals(storedZero(is), (int64_t)0, "the zero reverts with Q");
-      expectEquals(stepLens().size(), 0, "sequence cleared on an empty island");
+      expectEquals(stepLens().size(), 2, "the sequence kept on an empty island");
       is.engine.undo();
       expectEquals(is.Q(), q0, "undo restores Q with the clip");
       expectEquals(storedZero(is), zero0, "...and the zero");
-      expectEquals(stepLens().size(), 2, "undo restores the sequence");
+      expectEquals(stepLens().size(), 2, "the sequence with it");
       expectEquals(stepLens()[1], (int64_t)(3 * q0), "with its step lengths");
       is.engine.redo();
       expectEquals(is.Q(), (int64_t)0, "redo re-reverts Q");
-      expectEquals(stepLens().size(), 0, "redo clears again");
+      expectEquals(stepLens().size(), 2, "redo keeps the sequence again");
     }
   }
 };

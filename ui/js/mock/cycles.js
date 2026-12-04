@@ -7,7 +7,7 @@
 import { state, activeMapOf } from './state.js';
 import { mapPeriod } from '../time_map.js';
 import { activeSeqLen } from './seq_query.js';
-import { islandCycle, ownPeriod } from '../period_law.js';
+import { islandCycle, ownPeriod, mapDomain } from '../period_law.js';
 import { getSampleRate } from './rate.js';
 
 /** The law's providers. `quantum` is the Q the drift clause judges
@@ -33,6 +33,12 @@ export function ownPeriodOfNode(node) {
 /** The own period with no drift clause — what setDefiner makes Q. */
 export function rawPeriodOfNode(node) {
     return ownPeriod(node, law(0));
+}
+
+/** The domain the node's map selects over (engine
+ * period_law::mapDomainOf): what it plays with no map of its own. */
+export function mapDomainOfNode(node) {
+    return mapDomain(node, law(0));
 }
 
 /** The island's audible cycle, lcm(Q, the root's own period); 0 while

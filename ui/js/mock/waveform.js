@@ -45,21 +45,37 @@ function envelopeMax(start, end, total, seed) {
     return Math.max(envelopeAt(start, total, seed), envelopeAt(end - 1, total, seed));
 }
 
+/** The envelope's max over the parts of [start, end) a take holds
+ * content in — its `spans`, [[s, e], …]: a graft's pass (recording.js) —
+ * and silence elsewhere. */
+function spannedMax(start, end, total, seed, spans) {
+    let max = 0;
+    for (const [s, e] of spans) {
+        const a = Math.max(start, s);
+        const b = Math.min(end, e);
+        if (b > a) max = Math.max(max, envelopeMax(a, b, total, seed));
+    }
+    return max;
+}
+
 /** Deterministic peaks for take `index`: the max-pooled envelope over
  * each proportional bucket of the committed duration (engine
  * audioPeaks) — so a denser request is a refinement of the same
- * picture: peak i of n is the max of peaks 2i and 2i+1 of 2n. */
+ * picture: peak i of n is the max of peaks 2i and 2i+1 of 2n. A take
+ * with `spans` is silent outside them. */
 export function takePeaks(node, index, numPeaks = 100) {
     const takes = takesOf(node);
     if (!(index >= 0 && index < takes.length)) return [];
     const seed = takes[index].seed || 0;
+    const spans = takes[index].spans || null;
     const total = Math.round(node.duration || 0);
     const n = Math.floor(numPeaks);
     if (!(total > 0) || !(n > 0)) return [];
     const peaks = new Array(n);
     for (let i = 0; i < n; i++) {
         const { start, end } = peakBucket(i, total, n);
-        peaks[i] = envelopeMax(start, end, total, seed);
+        peaks[i] = spans ? spannedMax(start, end, total, seed, spans)
+                         : envelopeMax(start, end, total, seed);
     }
     return peaks;
 }

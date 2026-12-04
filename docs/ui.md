@@ -58,7 +58,8 @@ Every bridge verb answers in one of three KINDS, declared once in
 - **An edit that would change nothing is not applied**: renaming a node
   to the name it has, moving it to the slot it is in, setting the input
   it has, the song it holds, the comp it has, selecting the active
-  take. It records NO undo step, keeps the redo branch, and answers
+  take, re-timing by nothing to the top the node already shows (a top
+  never stored stays unstored). It records NO undo step, keeps the redo branch, and answers
   `false`. (The shell does not send such an edit, so nobody is told a
   click "was refused" for asking what is already so.)
 - **A query answers its value**; the listings (`getProjectInfo`,

@@ -66,9 +66,10 @@ inline int64_t qcountSamples(const juce::var& v, int64_t q_samples) {
  *  shape is a saved decision, not saved music. Step lengths are
  *  stored as Q COUNTS (`lenQ`, qcountVar — device- and tempo-portable)
  *  and gates are keyed by CHILD INDEX (build stamps new uuids, so
- *  uuid keys would dangle). Pass the
- *  capturing island's `q_samples`; with no Q established the sequence
- *  is skipped (its lengths would be meaningless). */
+ *  uuid keys would dangle). Pass the capturing island's `q_samples`: a
+ *  song counts its lengths in the Q it is written in — that Q, or, on an
+ *  island with none, its own (Sequence::grid). A song with neither is
+ *  skipped. */
 inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
   auto* o = new juce::DynamicObject();
   o->setProperty("name", node.getName());
@@ -77,28 +78,40 @@ inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
     o->setProperty("inputChannel", clip->getInputChannel());
     o->setProperty("inputChannelR", clip->getInputChannelRight());
     if (clip->isMonitoring()) o->setProperty("monitor", true);
+    // MIC ALIGNMENT (docs/mic_align.md §6; owner, 2026-11-04): a kit's
+    // mic placement is a saved decision — align once, save the kit, and
+    // every session built from it starts aligned. Stored in MILLISECONDS
+    // (device-portable; build lands it at the destination's rate), the
+    // polarity as a flag; additive, absent = none.
+    if (const int64_t a = clip->align(); a != 0 && clip->getSampleRate() > 0) {
+      o->setProperty("alignMs", (double)a * 1000.0 / clip->getSampleRate());
+    }
+    if (clip->polarity()) o->setProperty("polarity", true);
   } else if (auto* stack = dynamic_cast<const StackNode*>(&node)) {
     o->setProperty("type", "stack");
+    if (stack->alignBypassed()) o->setProperty("alignBypass", true);
     juce::Array<juce::var> kids;
     for (const auto& child : stack->ownedChildren()) {
       kids.add(capture(*child, q_samples));
     }
     o->setProperty("children", kids);
-    if (const Sequence* s = stack->sequencePtr(); s != nullptr && q_samples > 0) {
+    const Sequence* s = stack->sequencePtr();
+    const int64_t units = s != nullptr && s->grid > 0 ? s->grid : q_samples;
+    if (s != nullptr && units > 0) {
       auto* so = new juce::DynamicObject();
       so->setProperty("bypassed", stack->isSequenceBypassed());
       juce::Array<juce::var> steps;
       for (const auto& st : s->steps) {
         auto* stepo = new juce::DynamicObject();
         stepo->setProperty("name", st.name);
-        stepo->setProperty("lenQ", qcountVar(st.len, q_samples));
+        stepo->setProperty("lenQ", qcountVar(st.len, units));
         if (st.cue) stepo->setProperty("cue", true);  // additive
         if (!st.next.empty())
           stepo->setProperty("next", Sequence::successorsVar(st));
         if (st.fade_in > 0)
-          stepo->setProperty("fadeInQ", qcountVar(st.fade_in, q_samples));
+          stepo->setProperty("fadeInQ", qcountVar(st.fade_in, units));
         if (st.fade_out > 0)
-          stepo->setProperty("fadeOutQ", qcountVar(st.fade_out, q_samples));
+          stepo->setProperty("fadeOutQ", qcountVar(st.fade_out, units));
         steps.add(juce::var(stepo));
       }
       so->setProperty("steps", steps);
@@ -130,10 +143,16 @@ inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
 /** Rebuild a fresh (empty, armable) subtree from a captured var. New
  *  uuids throughout — a template stamps COPIES, never aliases. Returns
  *  nullptr on an unrecognized shape. `sample_rate` seeds the clip
- *  buffers exactly like AudioEngine::createNode. */
+ *  buffers exactly like AudioEngine::createNode. A song's Q counts land
+ *  at `song_grid`, the destination's song grid (AudioEngine::songGrid:
+ *  its Q, or with none one second of samples); `pre_q`: the destination
+ *  has no Q, and every song built is written in that grid
+ *  (Sequence::grid), so its first take re-lands it. With no grid to
+ *  land on (0) a song is skipped. */
 inline std::unique_ptr<AudioNode> build(const juce::var& v,
                                         double sample_rate,
-                                        int64_t q_samples = 0) {
+                                        int64_t song_grid = 0,
+                                        bool pre_q = false) {
   const auto type = v.getProperty("type", juce::var()).toString();
   const auto name = v.getProperty("name", juce::var()).toString();
   if (type == "clip") {
@@ -142,32 +161,37 @@ inline std::unique_ptr<AudioNode> build(const juce::var& v,
     clip->setInputChannel((int)v.getProperty("inputChannel", 0));
     clip->setInputChannelRight((int)v.getProperty("inputChannelR", -1));
     clip->setMonitoring((bool)v.getProperty("monitor", false));
+    // The alignment, landed at this session's rate (capture).
+    if (v.hasProperty("alignMs") && sample_rate > 0) {
+      clip->setAlign((int64_t)std::llround(
+          (double)v.getProperty("alignMs", 0.0) * 1e-3 * sample_rate));
+    }
+    clip->setPolarity((bool)v.getProperty("polarity", false));
     return clip;
   }
   if (type == "stack") {
     auto stack = std::make_unique<StackNode>(
         name.isEmpty() ? juce::String("New Stack") : name);
+    stack->setAlignBypassed((bool)v.getProperty("alignBypass", false));
     if (auto* kids = v.getProperty("children", juce::var()).getArray()) {
       for (const auto& k : *kids) {
-        if (auto child = build(k, sample_rate, q_samples)) {
+        if (auto child = build(k, sample_rate, song_grid, pre_q)) {
           stack->addChild(std::move(child));
         }
       }
     }
-    // SEQUENCE (S14): materialize lenQ against the DESTINATION island's
-    // Q, re-keying index gates onto the freshly stamped child uuids.
-    // With no Q established yet the sequence is skipped (logged) — its
-    // lengths have no exchange rate to land on.
+    // SEQUENCE (S14): materialize lenQ at the destination's song grid,
+    // re-keying index gates onto the freshly stamped child uuids.
     const juce::var block = v.getProperty("sequence", juce::var());
     if (auto* so = block.getDynamicObject()) {
-      if (q_samples > 0) {
+      if (song_grid > 0) {
         // A LENIENT read (Sequence::fromVar): what the template spells
         // wrong is left out and the rest builds.
         Sequence::Dropped dropped;
         auto seq = Sequence::fromVar(
             block, Sequence::kQKeys,
-            [q_samples](const juce::var& length) {
-              return qcountSamples(length, q_samples);
+            [song_grid](const juce::var& length) {
+              return qcountSamples(length, song_grid);
             },
             dropped);
         if (dropped.any()) {
@@ -193,14 +217,15 @@ inline std::unique_ptr<AudioNode> build(const juce::var& v,
                 "successors dropped (a radio is root-only, S12)");
             seq->linearize();
           }
+          if (pre_q) seq->grid = song_grid;
           delete stack->exchangeSequence(seq.release());
           stack->setSequenceBypassed(
               (bool)so->getProperty("bypassed"));
         }
       } else {
         juce::Logger::writeToLog(
-            "track_templates::build - template carries a sequence but the "
-            "island has no Q yet; sequence skipped");
+            "track_templates::build - template carries a sequence but no "
+            "song grid to land on; sequence skipped");
       }
     }
     return stack;

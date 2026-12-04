@@ -8,8 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ownPeriod, periodContribution, islandCycle } from '../period_law.js';
-import { publishedLaw, frameLaw } from '../vm/published.js';
+import { ownPeriod, periodContribution, islandCycle, mapDomain } from '../period_law.js';
+import { publishedLaw, frameLaw, mapDomain as vmMapDomain } from '../vm/published.js';
 import { deriveViewModel } from '../view_model.js';
 import { fromSamples } from '../qtime.js';
 import { loadSharedJson } from './helpers.mjs';
@@ -58,6 +58,9 @@ test('golden: the period law over tree fixtures', () => {
                 `${c.name}: own(${id})`);
             assert.equal(periodContribution(node, withQ), want.contribution,
                 `${c.name}: contribution(${id})`);
+            if ('domain' in want) {
+                assert.equal(mapDomain(node, withQ), want.domain, `${c.name}: domain(${id})`);
+            }
         }
         assert.equal(islandCycle(root, withQ, c.quantum, c.fallback),
             c.islandCycle, `${c.name}: island cycle`);
@@ -131,6 +134,13 @@ test('golden: the law over the PUBLISHED shape (publishedLaw / frameLaw)', () =>
                     `${c.name}: own(${id})`);
                 assert.equal(periodContribution(byId.get(id), law),
                     want.contribution, `${c.name}: contribution(${id})`);
+            }
+            // THE DOMAIN the view model's lanes measure a map over.
+            for (const [id, want] of Object.entries(c.expected)) {
+                if ('domain' in want) {
+                    assert.equal(vmMapDomain(byId.get(id), c.quantum), want.domain,
+                        `${c.name}: published domain(${id})`);
+                }
             }
             assert.equal(islandCycle(root, law, c.quantum, c.fallback),
                 c.islandCycle, `${c.name}: island cycle`);

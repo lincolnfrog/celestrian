@@ -56,10 +56,12 @@ function engineClamps() {
 
 test('the parser finds every built-in and its clamps', () => {
     const clamps = engineClamps();
-    assert.deepEqual(Object.keys(clamps).sort(), ['compressor', 'echo', 'eq', 'reverb']);
+    assert.deepEqual(Object.keys(clamps).sort(),
+        ['compressor', 'echo', 'eq', 'finish', 'reverb']);
     for (const [type, params] of Object.entries(clamps)) {
-        assert.ok(Object.keys(params).length >= 3, `${type}: clamps parsed`);
+        assert.ok(Object.keys(params).length >= 2, `${type}: clamps parsed`);
     }
+    assert.deepEqual(clamps.finish, { amount: [0, 1], target: [-18, -9] });
     // One known value, so a regex that matched the wrong numbers fails here.
     assert.deepEqual(clamps.compressor.makeup, [-12, 24]);
 });

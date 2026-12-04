@@ -25,8 +25,8 @@
  */
 namespace celestrian::timing {
 
-/** Tolerance (fraction of Q) for snapping a committed duration to a clean
- * boundary. See docs/recording.md "Hysteresis-Based Snapping". */
+/** Tolerance (fraction of Q) for snapping an imported take's length to a
+ * clean boundary (snapCommittedDuration; docs/import.md). */
 constexpr double kHysteresisThreshold = 0.15;
 
 /** Subdivisions of Q considered when committing/stopping short recordings. */
@@ -309,7 +309,8 @@ struct SnapResult {
 };
 
 /**
- * Hysteresis snap applied when a recording commits.
+ * The hysteresis snap of an IMPORTED take's length (docs/import.md); a
+ * recorded take's stop runs on to its boundary instead (nextStopBoundary).
  *
  * Candidates are the floor/ceil multiples of Q plus the Q/2, Q/4, Q/8
  * subdivisions. If the closest candidate is within kHysteresisThreshold * Q,

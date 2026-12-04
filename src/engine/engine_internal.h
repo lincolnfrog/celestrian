@@ -214,7 +214,8 @@ bool holdsAllCommittedContent(const StackNode& root, const AudioNode& node);
 
 /**
  * THE Q-DEFINER, stated once: the ONE node whose window re-establishes
- * (Q, zero) and lock-collapses at the next arm. Null while a take is
+ * (Q, zero) and lock-collapses at the next arm of a second thing (a
+ * graft, below, records none). Null while a take is
  * armed or capturing (a take performs against the current grid). Then,
  * in order:
  *   1. the DESIGNATED definer (Q22 — the island root's
@@ -237,6 +238,36 @@ bool holdsAllCommittedContent(const StackNode& root, const AudioNode& node);
  * and add nothing.
  */
 AudioNode* definer(StackNode& root);
+
+/**
+ * A GRAFT (design_language.md Q13 FOR GROUPS): an arm that records new
+ * tracks INTO the group that defines Q records no second thing. It is one
+ * exactly when:
+ *   - the definer holds ALL the island's committed content (so never
+ *     beside other tracks, never a designated definer with company);
+ *   - the graft group G is the definer when it is a stack, or the
+ *     definer's parent when it is a clip whose parent is a stack below the
+ *     root (the definer then its only content);
+ *   - G carries no active song, is no one-shot and holds none, and
+ *     nothing above it remaps time (an active map, a song, a one-shot's
+ *     fold — the root included), so G's frame is the island's;
+ *   - every target is a DIRECT child of G.
+ * Then the arm has no edits of its own (the definer keeps its trim, a
+ * hand-off stands), and each target records ONE PASS of `map` — G's
+ * active map (a sole clip definer's, which the hoist moves onto G at the
+ * settle), else the whole loop [0, cycle) — in G's frame: committed
+ * `cycle` long at `origin`, content index = G's inner position. Judged
+ * before the arm. A new take is a re-take, never a graft.
+ */
+struct Graft {
+  StackNode* group = nullptr;  // G; null: the arm is no graft
+  ClipNode* sole = nullptr;    // the clip definer whose map the hoist lifts
+  timing::TimeMap map{};       // the pass each target records
+  int64_t origin = 0;          // the frame's origin: the take's
+  int64_t cycle = 0;           // the frame's loop with no map (its domain):
+                               // what each target commits
+};
+Graft graftOf(StackNode& root, const std::vector<ClipNode*>& targets);
 
 // --- THE TAKE SETTLE ---------------------------------------------------
 
@@ -262,11 +293,11 @@ struct CommittedTake {
  * take it displaced; a MIDI take with its instrument's state, docs/
  * vst3.md §8.4) and the island facts as they were before. A FIRST take of
  * its clips also settles the island around the new content, every
- * change riding the entry: the pre-Q geometry its establishment of Q
- * scrubs (AudioEngine::scrubIncoherentGeometry), then the anchors (so
- * undo and redo replay the two in one order), then a group take's
- * common region lifted onto the definer stack. Settled takes return
- * their reservation at once (AudioEngine::compactClipToHeap).
+ * change riding the entry: the songs it re-lands on its Q, each map over
+ * a song with it (AudioEngine::relandSongs), then the pre-Q geometry the
+ * grid cannot carry (AudioEngine::scrubIncoherentGeometry), then the
+ * anchors (so undo and redo replay them in one order). Settled takes
+ * return their reservation at once (AudioEngine::compactClipToHeap).
  */
 Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
                          const CommittedTake& take);

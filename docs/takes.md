@@ -33,8 +33,10 @@ one period** and auto-finishes (`capture_cap_`, the through-map cap
 mechanism); a stop before that **cancels** the take — nothing shorter can
 be a take of the slot — and the previous active take sounds again. At
 commit the take is appended and becomes active; origin, duration, base,
-loop points and comp are unchanged; the lock-collapse at arm applies as for
-any arm. Refused (logged): no committed target; a one-shot; an active
+loop points and comp are unchanged; its arm lock-collapses a provisional
+definer as an arm of new content does — a new take re-takes a slot, and is
+never a graft (design_language.md Q13 for groups). Refused (logged): no
+committed target; a one-shot; an active
 ancestor window or step audition (the slot top may never be heard through
 it); a full list; a kind change. `startRecordingInNode` keeps refusing a
 committed clip; `newTake` is the sanctioned path.
@@ -121,12 +123,18 @@ like the comp rider): undo gives the old shift back, redo zeroes it
 again. An IMPORTED take (import.md, the second form) does not reset it
 yet — open.
 
+**The mic alignment stays (owner, 2026-11-04; mic_align.md §11).** A
+slot's `align` and `polarity` describe the mic's placement, not the
+performance, so a new take keeps them and plays aligned at once — "the
+room hasn't changed". The take payload carries no align rider.
+
 ## 5. Persistence and metadata (additive — absent = one take, no comp)
 
-session_io keys `takes`, `activeTake`, `comp` + `compCellQ`; audio per take
-as `<uuid>.wav` (take 0) and `<uuid>.take<k>.wav`; MIDI takes as `midiTakes[k]`.
-The comp's OFFSET is not saved: a comp on a lock-collapsed clip reloads at
-offset 0 (tasks.md Tier G). A later take whose WAV is missing loads SILENT in
+session_io keys `takes`, `activeTake`, `comp` + `compCellQ` + `compOffsetQ`
+(the offset, written when a lock-collapse slid it: an inner position, which a
+take saved from its base keeps); audio per take as `<uuid>.wav` (take 0) and
+`<uuid>.take<k>.wav`; MIDI takes as `midiTakes[k]`. A comp on a lock-collapsed
+clip reloads where its first cell starts. A later take whose WAV is missing loads SILENT in
 its slot, so `activeTake` and the comp keep naming the takes that were saved.
 The mirror treats take files as immutable (length probe); a renumbering delete
 rewrites the slot's files and prunes stale ones. Templates strip takes. Metadata

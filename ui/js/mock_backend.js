@@ -49,6 +49,7 @@ import {
     saveTrackTemplate, listTrackTemplates, createFromTrackTemplate,
 } from './mock/track_templates.js';
 import { setLoopPoints, setSegments, setTiming, toggleLoopWindow } from './mock/maps.js';
+import { alignMics, setAlign, toggleAlign } from './mock/align.js';
 import { setDefiner } from './mock/definer.js';
 import { takeLive, state } from './mock/state.js';
 import { setSequence, toggleSequence, auditionStep } from './mock/sequence.js';
@@ -75,6 +76,8 @@ import {
 } from './mock/projects.js';
 import { bounce, bounceWithDialog } from './mock/bounce.js';
 import { importAudio, importAudioWithDialog } from './mock/import.js';
+import { getAudioReport, getLastBounceReport, chooseAudioForReport, setCarCheck }
+    from './mock/report.js';
 import { getMidiNotes } from './mock/midi.js';
 import './mock/scenarios.js';  // loading it boots the empty session
 
@@ -86,6 +89,7 @@ export { startTransport, pauseTransport, advanceBy, stepClock,
 export { loadScenario } from './mock/scenarios.js';
 export { getLastBounce } from './mock/bounce.js';
 export { getLastImport } from './mock/import.js';
+export { setReportPicks } from './mock/report.js';
 // Set the rate BEFORE loadScenario: fixture lengths are read at load.
 export { getSampleRate, setSampleRate, quantumSamples } from './mock/rate.js';
 
@@ -123,6 +127,10 @@ export const handlers = {
     bounceWithDialog,
     importAudio,
     importAudioWithDialog,
+    getAudioReport,
+    getLastBounceReport,
+    chooseAudioForReport,
+    setCarCheck,
     getMidiNotes,
     setProjectsRoot,
     chooseProjectsRoot,
@@ -156,6 +164,9 @@ export const handlers = {
     setLoopPoints,
     setSegments,
     setTiming,
+    alignMics,
+    setAlign,
+    toggleAlign,
     // The mock cannot move the OS cursor: false sends an expanded drag
     // down its eased-capture path.
     warpPointer: () => false,
@@ -180,6 +191,7 @@ export const handlers = {
 const REFUSED_UNDER_LIVE_TAKE = new Set([
     'deleteNode', 'reorderNode', 'combineNodes', 'setLoopPoints',
     'toggleLoopWindow', 'setSegments', 'setTiming', 'setPeriodSource',
+    'alignMics', 'setAlign', 'toggleAlign',
     'setDefiner', 'setSequence', 'toggleSequence',
     'auditionStep', 'selectTake', 'deleteTake', 'setComp', 'importAudio',
     'undo', 'redo', 'togglePlayback', 'seekTransport',

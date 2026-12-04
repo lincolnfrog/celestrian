@@ -46,14 +46,15 @@ struct Received {
  * ONE-SHOT, its shot — [0, its own period) by the period law, judged
  * against the scope's Q exactly as the audio thread judges it
  * (timing::stackFold; a clip's own period is its take); else its whole
- * inner span (a clip's take; a looping stack's inner cycle). */
+ * domain (period_law::mapDomainOf: a clip's take; a looping stack's
+ * song, else the repeat of what its children play). */
 inline timing::TimeMap effectiveMap(const AudioNode& node, const Scope& scope) {
   const timing::TimeMap m = node.activeTimeMap();
   if (m.active()) return m;
   return timing::TimeMap::single(
       0, node.periodFromContext()
              ? period_law::ownPeriodOf(node, nullptr, scope.quantum)
-             : node.getIntrinsicDuration());
+             : period_law::mapDomainOf(node));
 }
 
 /** The origin a node measures from (AudioNode::frameOrigin's twin): its
@@ -189,24 +190,19 @@ inline int64_t nodeInner(const AudioNode& node, int64_t t,
   return nodeInnerAt(node, t, root_scope).inner;
 }
 
-/** Fold an inner position into a single window [start, start+len):
- * the position that keeps sounding when the window moves (the definer
- * trims). */
-inline int64_t foldIntoWindow(int64_t p, int64_t start, int64_t len) {
-  return len > 0 ? start + posMod(p - start, len) : start;
-}
-
 /** The origin that makes a node present inner position `p` at its
- * received clock `t0` under map `m`: `t0 − mapOffset(0) −
- * heardOffsetOf(p)` — or, when the new map no longer covers `p`, the
- * old heard phase `fallback_h` folded into the new period (the
- * multi-segment rule). */
-inline int64_t originForHeard(const timing::TimeMap& m, int64_t t0, int64_t p,
-                              int64_t fallback_h) {
+ * received clock `t0` under map `m`: `t0 − a0 − h`, a0 = mapOffset(0).
+ * Where `m` plays `p`, h is its heard offset; where it does not, THE
+ * CONTENT FOLD h = (p − a0) mod period — `p` goes on as if `m` had been
+ * repeating along the take (one window: the window's own fold; cuts on
+ * bar lines: the beat within the bar). JS twin: ui/js/mock/heard.js
+ * originForHeard; golden: `origin_for_heard_cases`. */
+inline int64_t originForHeard(const timing::TimeMap& m, int64_t t0, int64_t p) {
   const int64_t period = m.period();
+  const int64_t a0 = m.mapOffset(0);
   int64_t h = m.heardOffsetOf(p);
-  if (h < 0) h = period > 0 ? posMod(fallback_h, period) : 0;
-  return t0 - m.mapOffset(0) - h;
+  if (h < 0) h = period > 0 ? posMod(p - a0, period) : 0;
+  return t0 - a0 - h;
 }
 
 /** THE NEAREST REPRESENTATIVE (time_maps.md §5, the continuity
@@ -243,7 +239,7 @@ inline int64_t continuityOriginFor(const timing::TimeMap& oldm,
   const timing::InnerAt at = timing::innerAt(t0, origin, oldm, old_fold);
   if (at.rest) return origin;
   if (newm.heardOffsetOf(at.inner) < 0) return origin;  // removed: stay put
-  return nearestRepresentative(originForHeard(newm, t0, at.inner, 0), origin,
+  return nearestRepresentative(originForHeard(newm, t0, at.inner), origin,
                                std::max(new_fold, newm.period()));
 }
 

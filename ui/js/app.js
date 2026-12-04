@@ -11,6 +11,7 @@
 //   structure_verbs.js create-and-select, group, ungroup, move
 //   lane_verbs.js      a lane's own controls, undo / redo
 //   project_menu.js    project identity, the Project menu, import, bounce
+//   report_panel.js    the loudness report's cards (a bounce's, or files')
 //
 // A verb's status line is read off the engine's answer (shell_io.js
 // `call`): what was done, or what was not.
@@ -43,6 +44,7 @@ import { createStructureVerbs } from './structure_verbs.js';
 import { createRecordVerbs } from './record_verbs.js';
 import { createLaneVerbs } from './lane_verbs.js';
 import { createProjectMenu } from './project_menu.js';
+import { createReportPanel } from './report_panel.js';
 
 const POLL_MS = 50;  // graph-state poll cadence
 
@@ -61,9 +63,11 @@ const verdict = createEditVerdict({
     trace: DEBUG ? log : null });
 const structure = createStructureVerbs({ io, selectWhenPresent });
 const lane = createLaneVerbs({ io, dropStaleEdits: verdict.dropStale });
+const report = createReportPanel({ io });
 const project = createProjectMenu({
     io, createAndSelect: structure.createAndSelect,
-    soleSelectedId: () => selection.size === 1 ? activeSelectedId() : null });
+    soleSelectedId: () => selection.size === 1 ? activeSelectedId() : null,
+    report });
 /** Is the clip's live take a NEW TAKE of a committed slot? The slot's
  * period is published as `periodQ` while the take is armed or capturing;
  * a first take publishes none. */
@@ -119,6 +123,20 @@ function wireChrome() {
     onRoot('master-fx-btn', onToggleFx);
     initMasterFader(v => { if (lastRootId) callNative('setNodeGain', lastRootId, v); });
     initMasterMeters();
+    report.init();
+
+    // THE CAR CHECK (docs/mastering.md §2a): a listening mode on the
+    // monitor path. The switch is read from the last poll (`carCheck`),
+    // and the line says what it is not: it is never in a bounce.
+    const car = document.getElementById('car-btn');
+    if (car) {
+        car.addEventListener('click', () => {
+            const on = !(lastState && lastState.carCheck);
+            call('setCarCheck', [on], on
+                ? 'Car check on — listening only: a bounce and the meters stay the master'
+                : 'Car check off');
+        });
+    }
 }
 
 /* ---------- MIDI target follows selection ---------- */
@@ -408,6 +426,12 @@ function initApp() {
         onDeleteTake: lane.onDeleteTake,
         onSetComp: lane.onSetComp,
         onCompMode,
+
+        // Mic alignment (docs/mic_align.md §4, §7).
+        onAlignMics: lane.onAlignMics,
+        onSetAlign: lane.onSetAlign,
+        onToggleAlign: lane.onToggleAlign,
+        onResetAlign: lane.onResetAlign,
 
         // Import (docs/import.md): the + menu's chooser and the lane drop.
         onImportAudio: project.importWithDialog,

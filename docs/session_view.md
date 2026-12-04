@@ -166,7 +166,11 @@ empty husks while a single active island pays nothing for it.
 Every clip AND stack rail carries an `fx` chip (enabled count at rest)
 that expands a rack row. **The chain is dynamic** — built-ins and
 plugins are peer slots, addressed by slot uuid, reorderable; the chain
-model, bridge surface, and persistence are vst3.md's. Fractal as
+model, bridge surface, and persistence are vst3.md's. The last
+built-in card is **Finish** (master_bus.md): its head reads the
+output's loudness, its canvas the loudness against the target, Tone's
+five gains and the two reductions; a track its source trim is acting
+on shows a red tick down its rail's right edge (`.rail-trim`). Fractal as
 everything else: a clip's chain shapes its own playback, a stack's
 chain shapes the summed group, so stack reverb wets the whole kit. A
 held slider is never overwritten by the 50 ms tick (display law 2,

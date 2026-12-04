@@ -11,7 +11,7 @@ import { EPS, MAX_TILES, unrollReps, heardReps, shotOf, fireReps, shotTile,
          takeTileStart, childSrcSegsUnderMap } from './tiling.js';
 import { intrinsicPeriodQ, mapOf, mapAuthored, topOf, retakeSlot, isRetaking }
     from './published.js';
-import { laneCommon, takeFields, armMode, isArmable, groupArmState, isFolded,
+import { laneCommon, takeFields, alignFields, groupAlignFields, armMode, isArmable, groupArmState, isFolded,
          bandGate, topFields, retimeable, retimeableOnceIdle, pushFxRow }
     from './lane_common.js';
 
@@ -171,6 +171,7 @@ export function pushHeardClipLane(node, depth, offsetQ, periodQ, intrinsicQ,
     // The heard fields OVERRIDE the raw-framed ones above.
     }, shot ? { shotEveryQ: shot.everyQ } : null,
     heardFields || {}, takeFields(node, quantum, ctx),
+    alignFields(node, scope.alignBypassed),
     topFields(node, heard, ctx, scope, retimeable(node, ctx, underMap),
               ctx.mapEditsLocked && retimeableOnceIdle(node, ctx, underMap)), {
         // Never `isQDefiner`: the definer comes here only while a take
@@ -277,7 +278,7 @@ export function windowEditLane(node, depth, win, intrinsicQ, ctx, scope) {
         ...bandGate(intrinsicQ >= 2, ctx.mapEditsLocked),
         armable: false,
         armMode: null,
-    }, takeFields(node, ctx.quantum, ctx),
+    }, takeFields(node, ctx.quantum, ctx), alignFields(node, scope.alignBypassed),
     topFields(node, !!win.active, ctx, scope, false));
 }
 
@@ -298,7 +299,8 @@ export function windowEditLane(node, depth, win, intrinsicQ, ctx, scope) {
  * LAYERS: laneCommon → the buffer-frame fields → the definer's or the
  * mic's own → takeFields (clips).
  */
-export function pushDefinerLane(node, depth, ctx, { member = false } = {}) {
+export function pushDefinerLane(node, depth, ctx,
+                                { member = false, parentBypassed = false } = {}) {
     const { quantum } = ctx;
     const isStack = node.type === 'stack';
     const fullQ = intrinsicPeriodQ(node, quantum);
@@ -331,6 +333,9 @@ export function pushDefinerLane(node, depth, ctx, { member = false } = {}) {
         isQDefiner: true,
         folded: isStack && isFolded(node, ctx),
         groupArm: isStack ? groupArmState(node) : undefined,
-    }, isStack ? null : takeFields(node, quantum, ctx)));
+    }, isStack ? null : takeFields(node, quantum, ctx),
+    // MIC ALIGNMENT (docs/mic_align.md §7): the definer kit wears the
+    // same chips as any group — it is the kit the feature is for.
+    isStack ? groupAlignFields(node) : alignFields(node, parentBypassed)));
     pushFxRow(node, depth, ctx);
 }

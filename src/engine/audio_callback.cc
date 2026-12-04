@@ -190,6 +190,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     }
   }
 
+  // THE CAR CHECK (docs/mastering.md §2a), last of all: a listening
+  // mode on what reaches the device. The graph, the fades and the
+  // meters above are done, so nothing but the speakers hears it.
+  car_check_.process(output_channel_data, num_output_channels, num_samples,
+                     car_check_on_.load(std::memory_order_relaxed));
+
   updatePerfMeters(entry_ticks, num_samples);
 }
 
@@ -231,15 +237,21 @@ void AudioEngine::renderBlock(const float* const* input_channel_data,
   pc.input_clock = input_clock_;
   const int64_t measured = measured_latency_samples_.load();
   const int out_reported = cached_output_latency_.load();
-  pc.input_latency = (int)celestrian::engine_internal::recordingLatency(
-      measured, cached_input_latency_.load(), out_reported);
+  // THE MASTER BUS'S OWN DELAY (docs/master_bus.md §4): an enabled
+  // Finish on the root rack holds everything heard back by its
+  // lookahead, on top of the device — output-side latency, so it joins
+  // both compensations below.
+  const int master_latency = root_node->fxChain()->finishLatencySamples();
+  pc.input_latency = master_latency +
+                     (int)celestrian::engine_internal::recordingLatency(
+                         measured, cached_input_latency_.load(), out_reported);
   // MIDI compensation: a key pressed on the HEARD beat arrives one
   // output latency after the callback that rendered it, with no
   // input-side device delay. The driver's output report is the estimate;
   // with none, half a measured round trip is the honest guess.
-  pc.midi_latency = out_reported > 0 ? out_reported
-                    : measured >= 0  ? (int)(measured / 2)
-                                     : 0;
+  pc.midi_latency = master_latency + (out_reported > 0 ? out_reported
+                                      : measured >= 0  ? (int)(measured / 2)
+                                                       : 0);
   pc.midi_history = &midi_history_;
 
   root_node->process(input_channel_data, output_channel_data,

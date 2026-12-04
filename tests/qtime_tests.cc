@@ -36,11 +36,7 @@ class QTimeTests : public juce::UnitTest {
 
   void runTest() override {
     using celestrian::timing::fromSamples;
-    using celestrian::timing::qadd;
-    using celestrian::timing::qcmp;
     using celestrian::timing::qeq;
-    using celestrian::timing::qlcm;
-    using celestrian::timing::qsub;
     using celestrian::timing::qtime;
     using celestrian::timing::QTime;
     using celestrian::timing::toSamples;
@@ -116,28 +112,6 @@ class QTimeTests : public juce::UnitTest {
                    "fromSamples den: " + name);
     });
 
-    forEachCase(root, "qtime_lcm_cases", [&](const juce::var& c) {
-      const QTime r = qlcm(qtime(asInt64(c, "aNum"), asInt64(c, "aDen")),
-                           qtime(asInt64(c, "bNum"), asInt64(c, "bDen")));
-      const auto name = c.getProperty("name", "?").toString();
-      expectEquals((juce::int64)r.num, (juce::int64)asInt64(c, "expectedNum"),
-                   "qlcm num: " + name);
-      expectEquals((juce::int64)r.den, (juce::int64)asInt64(c, "expectedDen"),
-                   "qlcm den: " + name);
-    });
-
-    forEachCase(root, "qtime_arith_cases", [&](const juce::var& c) {
-      const QTime a = qtime(asInt64(c, "aNum"), asInt64(c, "aDen"));
-      const QTime b = qtime(asInt64(c, "bNum"), asInt64(c, "bDen"));
-      const bool isAdd = c.getProperty("op", "").toString() == "add";
-      const QTime r = isAdd ? qadd(a, b) : qsub(a, b);
-      const auto name = c.getProperty("name", "?").toString();
-      expectEquals((juce::int64)r.num, (juce::int64)asInt64(c, "expectedNum"),
-                   "arith num: " + name);
-      expectEquals((juce::int64)r.den, (juce::int64)asInt64(c, "expectedDen"),
-                   "arith den: " + name);
-    });
-
     beginTest("round-trip: toSamples(fromSamples(s)) == s exactly");
     {
       // fromSamples is exact by construction, so the round trip must be
@@ -183,13 +157,6 @@ class QTimeTests : public juce::UnitTest {
         expectEquals((juce::int64)toSamples(t, q), (juce::int64)(k + 1),
                      "tie at k=" + juce::String(k) + " rounds up");
       }
-    }
-
-    beginTest("qcmp is exact");
-    {
-      expect(qcmp(qtime(1, 3), qtime(1, 2)) < 0, "1/3 < 1/2");
-      expect(qcmp(qtime(2, 4), qtime(1, 2)) == 0, "2/4 == 1/2");
-      expect(qcmp(qtime(-1, 2), qtime(-2, 3)) > 0, "-1/2 > -2/3");
     }
   }
 };

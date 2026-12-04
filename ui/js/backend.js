@@ -47,6 +47,8 @@ if (useEngine) {
         // mock/import.js)
         getLastBounce: mockBackend.getLastBounce,
         getLastImport: mockBackend.getLastImport,
+        // What the report's chooser answers next (mock/report.js)
+        setReportPicks: mockBackend.setReportPicks,
         // The simulated transport (mock/transport.js). stepClock hands
         // time to the test or back to the polls; readState reads the
         // published state without a poll's tick of the clock.

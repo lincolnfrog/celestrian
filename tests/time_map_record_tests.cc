@@ -615,12 +615,13 @@ class TimeMapRecordTests : public juce::UnitTest {
         "ENGINE: the continuity re-anchor - sounding sample kept, "
         "the island zero never moves");
     {
-      // Take A defines Q; take B is a plain 3Q clip beside it. B is NOT
+      // Take A defines Q; take B is a plain 3Q clip beside it, in a group
+      // of its own (in A's group it would be grafted onto A). B is NOT
       // the sole definer, so the general continuity branch (not Q13)
       // carries the phase.
       Rig is;
       const juce::String group = is.createStack();
-      is.record(Q, group);
+      is.record(Q);
       const juce::String b = is.record(3 * Q, group);
       const int64_t len = is.dur(b);
       expectEquals(len, 3 * Q, "take B committed at 3Q, on the Q grid");

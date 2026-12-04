@@ -84,6 +84,9 @@ import { wireWindow, bracketQ } from './window_edit.js';
 import { isOverlayFrozen, isGestureLive } from './gesture.js';
 import { mapDragPinQ } from './drag_pin.js';
 import { appendCompCells, patchCompCanvases, compKey } from './comp_cells.js';
+import { toggleAlignPanel } from './align_panel.js';
+import { alignChipText } from './sv_util.js';
+import { fmtMs } from '../math_utils.js';
 
 /* Surplus rep tiles fade out over this long before removal (instant
  * removal mid-morph leaves a momentary gap — the commit "squish"). */
@@ -639,6 +642,7 @@ export function patchLaneBody(row, lane, vm, aux) {
     patchSeqDims(body, lane, cycleQ);
     patchTrimDims(body, lane, cycleQ);
     patchReps(row, body, lane, vm, aux, { cycleQ, bodyW, bodyH, peaks });
+    patchAlignBadge(row, overlay, lane, cycleQ);
 
     // Both read per-patch state and run before any frozen gate: cut
     // creation must never keep a wrong-frame editor, and the handles
@@ -957,4 +961,54 @@ function lanePeaks(lane, aux, bodyW = 0) {
         // children and re-shape on every trim release).
         raw: !!lane.isQDefiner,
     });
+}
+
+/* ---------- the mic alignment badge (docs/mic_align.md §7) ---------- */
+
+/**
+ * A MIC's alignment figure sits on the material it shifts: a small badge
+ * at the top-right of the take tile — '2.0 ms', '0.3 ms Ø' — present
+ * only once something is stored on the slot, struck while the group's
+ * bypass holds. (An indented rail has no room for a head chip: the
+ * delete button is the first thing it would push off.) Click opens the
+ * kit's align panel with this mic as the reference offer.
+ */
+function patchAlignBadge(row, overlay, lane, cycleQ) {
+    let badge = overlay.querySelector('.align-badge');
+    const show = lane.kind === 'clip' && !!lane.aligned && !lane.recording &&
+        Array.isArray(lane.reps) && lane.reps.length > 0 &&
+        Number.isFinite(lane.takeStartQ) && cycleQ > 0;
+    if (!show) {
+        if (badge) badge.remove();
+        return;
+    }
+    if (!badge) {
+        badge = el('button', 'align-badge mono', { type: 'button' });
+        // The lane body captures the pointer for its drags, which routes
+        // the CLICK to the body, not the badge: the panel opens on the
+        // press itself, and the press goes no further (no drag starts).
+        badge.addEventListener('pointerdown', e => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            toggleAlignPanel(row, badge);
+        });
+        badge.addEventListener('click', e => e.stopPropagation());
+        overlay.appendChild(badge);
+    }
+    const text = alignChipText(lane);
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.classList.toggle('bypassed', !!lane.alignBypassed);
+    // At the take tile's top-RIGHT: the ↺ tab owns the top-left, the
+    // splice and region tabs the bottom edge.
+    const endQ = Math.max(0, lane.takeStartQ) + (lane.periodQ > 0 ? lane.periodQ : 0);
+    badge.style.left = pct(Math.min(endQ, cycleQ), cycleQ);
+    const title = (lane.align !== 0
+        ? `Heard the kit ${fmtMs(Math.abs(lane.alignMs))} ${lane.alignMs > 0 ? 'late' : 'early'}` +
+          ` (${Math.round(Math.abs(lane.alignCm))} cm) — pulled onto the reference`
+        : 'In time with the reference') +
+        (lane.polarity ? ' · polarity flipped (Ø)' : '') +
+        (lane.alignBypassed ? ' · BYPASSED: sounding as recorded' : '') +
+        ' — click for the align panel';
+    if (badge.title !== title) badge.title = title;
 }

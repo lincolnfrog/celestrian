@@ -208,10 +208,20 @@ Two extras ride the commit:
 > that position, and passes time + gates to children.
 
 With no sequence this degenerates to today exactly — the map selects
-spans of the intrinsic cycle. With one, "loop the chorus" is a
-one-segment window `[8Q, 16Q)` over the song, which is *precisely* the
-Mode-2 record and the section-audition affordance. Sequences and loop
-regions are not rivals; their composition IS the feature.
+spans of what the node's children play. With one, "loop the chorus" is
+a one-segment window `[8Q, 16Q)` over the song, which is *precisely*
+the Mode-2 record and the section-audition affordance. Sequences and
+loop regions are not rivals; their composition IS the feature.
+
+**The map's domain is what the node plays** (owner, 2026-10-22;
+composition.md §1): a stack's map selects over `[0, W)`, `W` its active
+song's length, else the LCM of what its children play
+(`period_law::mapDomainOf`). So a group with a 2Q | 4Q | 2Q song over a
+2Q take takes the window `[2Q, 6Q)` and plays song positions 2Q–6Q, and
+a group AROUND that group takes `[0, 4Q)` and plays the first half of
+the arrangement. Past the domain the verbs answer as for a clip's take:
+`setSegments` refuses the list, `setLoopPoints` clamps the drag. A
+window authored over the song keeps its sequence domain (S16).
 
 ---
 
@@ -268,13 +278,13 @@ on the ROOT only; nested radios are refused (§14).
 
 | Layer | Home |
 |---|---|
-| Storage | `sequence` behind one atomic pointer per StackNode; `Edit::Sequence` undoable with raw-state inverse; save format additive (`sequence` block, QTime lengths) |
+| Storage | `sequence` behind one atomic pointer per StackNode; `Edit::Sequence` undoable with raw-state inverse; save format additive (`sequence` block, QTime lengths — on an island with no Q, which keeps its songs through the delete that empties it, the lengths as held, in samples: `len` / `fadeIn` / `fadeOut`, with the `grid` they are written in) |
 | Engine | `src/sequence.h` (the pure envelope, `gainAt`, `rampsOf`, `finalize`, `linearize`, and the ONE reader of a song from the wire, `fromVar`), `src/stack_node.cc` (`scopeFacts` reads the song once per phase; `childContext` re-base, gate lookup, seam-run splitting), `src/engine/map_edits.cc` (the verbs and their refusals), `src/engine/take_service.cc` (the S21 auto-target, the auto-gate), `src/engine/edit_facts.cc` (the `Sequence` applier) |
 | Bridge | `setSequence(uuid, seq)`, `toggleSequence(uuid)`, `auditionStep(uuid, step)` — three places (`protocol.js`, `bridge_dispatch.cc`, the mock) |
 | Mock | `ui/js/mock/sequence.js`, `ui/js/mock/seq_query.js`, `ui/js/mock/recording.js` |
 | VM | `ui/js/vm/sequence_rows.js` (the row and its facts `seqRowFacts`, the lanes' `seqDims` layers, frame health), `ui/js/vm/published.js` (`displayPeriodQ`), `ui/js/sequence_program.js`, `ui/js/frame_health.js` |
 | UI | `ui/js/session_view/seq_grid.js` (the grid, pips, popovers), `seq_columns.js` (which columns a row shows, the playing column), `seq_dims.js` and `lane_body.js` (dims, cue marks, fade gradients) |
-| Templates | `src/track_template.h` — sequences carried, gates re-keyed to rebuilt ids (S14) |
+| Templates | `src/track_template.h` — sequences carried as Q counts in the Q they are written in, gates re-keyed to rebuilt ids, landed in the destination's song grid — written in it on an island with no Q (S14, "Sequences track Q") |
 
 ### The pad grid is the one control, at every depth (S15)
 
@@ -316,7 +326,39 @@ on the ROOT only; nested radios are refused (§14).
 
 "+ step" defaults to one intrinsic cycle of the stack — which for an
 all-one-shot kit is 1Q, the drum-machine scale. **Sequences track Q:**
-a definer re-trim rescales step lengths (and fades) with Q.
+a definer re-trim rescales step lengths (and fades) with Q. **A song on
+an island with no Q knows the Q it is written in** (`Sequence::grid`,
+published as the song's `grid`): a song set there is written in the
+island's pre-Q grid — one second of samples per Q at the device rate,
+the period law's stand-in for Q, published as the island's `songGrid`,
+the grid every `setSequence` payload is written in — and one kept
+through a revert to no Q (the delete of the last content) keeps the Q it
+was written in. The first take's Q RE-LANDS it: every length and fade
+× newQ / grid (`AudioEngine::relandSongs`, at the take's settle), so its
+steps are the Q counts it was written in; the take's undo gives the
+song back exactly as it was (the songs ride its entry), and undoing the
+first take returns a song authored before it to its own grid. The grid
+row shows a song in the Q it is written in and writes its edits in the
+song grid.
+
+**A map drawn over the song lands with it.** A window or cell map whose
+domain is its stack's song (the window domain says so, S16 — an empty
+group's window drawn before any take, one the emptying delete kept, the
+root's) is written in the song's units: the re-land moves every bound
+and the stored top it keeps to where the song puts that position —
+the same visit, the offset into it × newQ / grid, so a window on a step
+boundary stays on it (`Sequence::rescalePosition`). Map and top ride the
+take's entry with the song. The settle judges the maps after the songs
+have landed: one the landing leaves off the new grid (a window 1.5Q
+long lands 1.5 of the take's Q long, which drifts against it) is
+scrubbed, and the take's undo gives it back as drawn.
+
+**A track template's song lands in the song grid** (S14). Its steps
+are Q counts, captured in the Q the song is written in — the island's,
+or on an island with no Q the song's own grid — and an insert lands
+them at the destination's song grid; on an island with no Q the song is
+written in it (`grid`), so the first take re-lands it like any song set
+there.
 
 ---
 
@@ -449,10 +491,15 @@ logged ahead of the next arm's edits. A Q7 group take is ONE entry; a
 cancelled performance logs nothing. Undo/redo of a take entry is
 REFUSED (entry kept) while a take is live. The first take's
 establishment of Q and the island zero rides `setsIsland` (no commit
-moves them afterwards). **A performance moves no song:** undoing the
-island's first take sets Q and the zero back and leaves every song that
-was authored before the take exactly as it found it (an import that
-established Q, the same); redo re-establishes Q under them. Untake
+moves them afterwards). **The songs ride the first take:** its settle
+re-lands every song written in a grid of its own on the new Q (§7,
+"Sequences track Q"), and every map drawn over one with it, then scrubs
+what the grid cannot carry — the songs as they were riding its entry
+(`seq_riders`), the maps as window riders, one per node — so undoing the
+island's first take sets Q and the zero back and gives every song and
+map back exactly as the take found it (an import that established Q,
+the same); redo re-establishes Q and re-lands them.
+The auto-gate below is undone before them and redone after. Untake
 deliberately does NOT uncollapse a Q13 definer — the `Collapse` entry
 beneath it does.
 
@@ -523,6 +570,10 @@ map is active (time_maps.md §7), and a map is active in the domain the
 edit leaves it in: a window re-drawn over a suspended one (drawn over a
 song, the song since bypassed) is in force once re-drawn, and its top
 lands on its start — by the window verb and by the cell verb alike.
+
+**A sequence-domain map is written in the song's units**: when the song
+re-lands on the first take's Q, the map and its top land with it, the
+song suspended or not (§7, "A map drawn over the song lands with it").
 
 ---
 

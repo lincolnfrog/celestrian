@@ -68,8 +68,17 @@
                     <button id="master-fader"
                         title="Master volume — drag up/down, double-click for unity"><span
                             class="grip"></span></button>
-                    <button id="master-fx-btn" class="mono"
-                        title="Master effects: the root's rack — EQ · Compressor · Echo · Reverb">fx</button>
+                    <!-- The master's two chips share one column, so the
+                         strip is no wider for the second. -->
+                    <div class="master-chips">
+                        <button id="master-fx-btn" class="mono"
+                            title="Master effects: the root's rack — EQ · Compressor · Echo · Reverb · Finish">fx</button>
+                        <!-- THE CAR CHECK (docs/mastering.md §2a): hear
+                             the output as a car plays it. Monitor path
+                             only. -->
+                        <button id="car-btn" class="mono"
+                            title="Car check: hear this as a car plays it — the bass leads and road noise sits under it. Listening only: never in a bounce, and the meters keep reading the master. It plays quieter; turn the monitors up.">car</button>
+                    </div>
                 </div>
                 <div class="monitor-label">MASTER MONITOR</div>
             </div>
@@ -80,6 +89,11 @@
             <button id="project-menu-btn" class="bar-btn"
                     title="Project — save, rename, templates">Project ▾</button>
             <div id="project-menu" class="mono"></div>
+            <!-- THE REPORT (docs/mastering.md §2, report_panel.js): a
+                 card per piece of audio read — a bounce just made, or
+                 files picked from the Project menu. Built by the
+                 module; stays up until closed. -->
+            <div id="report-panel"></div>
             <!-- PREFERENCES (tasks.md B8, preferences.js): the one
                  panel for the persisted per-machine choices — audio
                  device (audio_settings.js renders into the host),

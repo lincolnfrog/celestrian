@@ -29,9 +29,13 @@ namespace celestrian::session_io {
  * additive — absent, it loads as the node's default.
  *
  * The format is device-independent (Q12): musical facts are stored as
- * QTime (an origin as an offset from the island zero); only the island
- * facts are in samples. Nothing derived or transient is stored — no
- * launch point, no cycle, no view state, no take in flight.
+ * QTime (an origin as an offset from the island zero, under a key ending
+ * in Q); only the island facts are in samples. An island with NO Q has
+ * no Q to write a fact in: its positions — windows, maps, tops,
+ * re-times, a stack's origin — are written as held, in samples, under
+ * the bare key (`windowStart`), and a song's lengths too, with the grid
+ * they are written in (Sequence::grid). Nothing derived or transient is
+ * stored — no launch point, no cycle, no view state, no take in flight.
  */
 
 /** The bundle format version this build writes. A bundle whose
@@ -61,7 +65,7 @@ struct LoadedSession {
   // (applyNodeFacts): the root node itself is never replaced by a load.
   juce::var root;
   // The root's anchor (docs/frame.md §4), from its record's `anchored`
-  // and `originQ`; resolved here because the zero is a load-level fact.
+  // and origin; resolved here because the zero is a load-level fact.
   bool root_anchored = false;
   int64_t root_origin = 0;
   // The Q hand-off's designation (Q22): the uuid the bundle's `definer`

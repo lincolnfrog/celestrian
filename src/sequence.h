@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -88,6 +89,13 @@ struct Sequence {
   std::vector<Step> steps;
   std::vector<GateRow> gates;
   uint32_t seed = 0;  // the radio's performance — data (§6)
+  // THE GRID (sequencer.md "Storage"): while the island has no Q, the
+  // samples per Q the song's lengths are written in — 0 once the island's
+  // Q is the song's. A song set on an island with no Q is written in the
+  // island's pre-Q grid (AudioEngine::songGrid); one kept through a revert
+  // to no Q keeps the Q it was written in; the first take re-lands it
+  // (rescaleLengths) on that take's Q.
+  int64_t grid = 0;
 
   // Derived facts, computed once by finalize() on the message thread
   // before the object is published (the audio thread never writes).
@@ -155,6 +163,41 @@ struct Sequence {
     finalize();
   }
 
+  /** One length from `from` samples per Q to `to`: the rounding law of
+   * every rescale (rescaleLengths, rescalePosition). */
+  static int64_t rescaled(int64_t v, int64_t to, int64_t from) {
+    return (int64_t)std::llround((double)v * (double)to / (double)from);
+  }
+
+  /** SEQUENCES TRACK Q: carry every step length and fade (musical too,
+   * S13) from `from` samples per Q to `to`, each rounded on its own, and
+   * re-finalize. A step is "5Q", not a sample count. */
+  void rescaleLengths(int64_t to, int64_t from) {
+    for (auto& st : steps) {
+      st.len = rescaled(st.len, to, from);
+      st.fade_in = rescaled(st.fade_in, to, from);
+      st.fade_out = rescaled(st.fade_out, to, from);
+    }
+    finalize();
+  }
+
+  /** Where position `p` of this song's timeline (a map bound, a top)
+   * lands once rescaleLengths(to, from) has run: in the same visit, its
+   * offset into the visit rescaled — so a visit boundary lands on the
+   * landed boundary — and past the song's end, at its distance from the
+   * landed end rescaled. */
+  int64_t rescalePosition(int64_t p, int64_t to, int64_t from) const {
+    int64_t landed = 0;  // where visit k starts once landed
+    for (int k = 0; k < visit_count; ++k) {
+      const int64_t landed_len = rescaled(bounds[k + 1] - bounds[k], to, from);
+      if (p < bounds[k + 1]) {
+        return landed + std::min(rescaled(p - bounds[k], to, from), landed_len);
+      }
+      landed += landed_len;
+    }
+    return landed + rescaled(p - total, to, from);
+  }
+
   /** Whether the walk from step 0 is a plain 0,1,…,n−1 loop (no
    * explicit successor changes the order). */
   bool isPlainLoop() const {
@@ -168,13 +211,14 @@ struct Sequence {
 
   /** Do two songs hold the same AUTHORED facts — steps (length, name,
    * cue, fades, successors in their order), gate rows in their order,
-   * seed? The program is derived from those (finalize) and is not
-   * compared. A gate row speaks for the song's steps alone: mask bits
-   * past the last step do not count. Null is no song, the same only as
-   * null. */
+   * seed, and the grid their lengths are written in? The program is
+   * derived from those (finalize) and is not compared. A gate row speaks
+   * for the song's steps alone: mask bits past the last step do not
+   * count. Null is no song, the same only as null. */
   static bool sameSong(const Sequence* a, const Sequence* b) {
     if (a == nullptr || b == nullptr) return a == b;
-    if (a->seed != b->seed || a->steps.size() != b->steps.size() ||
+    if (a->seed != b->seed || a->grid != b->grid ||
+        a->steps.size() != b->steps.size() ||
         a->gates.size() != b->gates.size()) {
       return false;
     }

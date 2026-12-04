@@ -60,10 +60,11 @@ juce::var AudioEngine::captureTrackTemplate(const juce::String& uuid) const {
 
 bool AudioEngine::insertTrackTemplate(const juce::var& tpl,
                                       const juce::String& parent_uuid) {
-  // A group template lands, and leaves, as one edit (Q17).
+  // A group template lands, and leaves, as one edit (Q17); its songs land
+  // in the song grid, written in it while the island has no Q.
   return appendNode(parent_uuid, celestrian::track_templates::build(
                                      tpl, cached_sample_rate_.load(),
-                                     root_node->getQuantum()));
+                                     songGrid(), root_node->getQuantum() <= 0));
 }
 
 bool AudioEngine::deleteNode(const juce::String& uuid) {

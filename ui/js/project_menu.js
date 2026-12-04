@@ -3,7 +3,8 @@
  * folder BORN at the first committed take and mirrored continuously
  * after. This module follows its identity (the menu button is its
  * name), announces the birth, and builds the Project menu — save,
- * rename, duplicate, open, bounce, import, templates, recents.
+ * rename, duplicate, open, bounce, import, the loudness report,
+ * templates, recents.
  */
 
 import { bounceStartOf } from './view_model.js';
@@ -16,7 +17,7 @@ import { lastNodesById, lastRootId, lastFrame, lastVm, anyTakeLive,
          hasCommitted } from './session_facts.js';
 
 const PROJECT_POLL_MS = 2000;  // birth and rename follow the mirror
-const RECENTS_CAP = 6;         // recent projects shown in the menu
+const RECENTS_CAP = 10;       // recent projects shown in the menu
 
 /** The status line for an import's answer (docs/import.md). Both
  * import verbs answer false for a cancel and for a refusal; a lost call
@@ -48,8 +49,12 @@ export function importOriginAt(q, frame) {
  *        run a creation verb and select what it made (structure_verbs.js)
  * @param {() => ?string} deps.soleSelectedId  the selected lane when
  *        exactly one is selected
+ * @param {?object} [deps.report]  the report panel (report_panel.js):
+ *        a bounce shows its report there, and the menu reads files
+ *        into it
  */
-export function createProjectMenu({ io, createAndSelect, soleSelectedId }) {
+export function createProjectMenu({ io, createAndSelect, soleSelectedId,
+                                    report = null }) {
     const { callNative, setLogLine, call, takeLiveNow } = io;
 
     let info = { id: '', name: '', born: false };
@@ -139,10 +144,16 @@ export function createProjectMenu({ io, createAndSelect, soleSelectedId }) {
     }
 
     /** Bounce node `id` through the native save dialog, from `start`
-     * (absolute samples) or the engine's default. */
-    const bounceTo = (id, start = null) =>
-        call('bounceWithDialog', start === null ? [id] : [id, start],
+     * (absolute samples) or the engine's default. A bounce that landed
+     * shows its report (docs/mastering.md §2), whose line then says how
+     * the file came out. */
+    const bounceTo = async (id, start = null) => {
+        const done = await call('bounceWithDialog',
+            start === null ? [id] : [id, start],
             async r => bounceVerdict(r, await refusedByTake(r)));
+        if (done && report) await report.showLastBounce();
+        return done;
+    };
 
     /**
      * Build the menu into `menu`; it is rebuilt on every open, so
@@ -231,6 +242,13 @@ export function createProjectMenu({ io, createAndSelect, soleSelectedId }) {
         item('Import audio…', () => importWithDialog(lastRootId, 0),
              !lastRootId || anyTakeLive());
 
+        // The report (docs/mastering.md §2): read audio files, or a
+        // folder of them, with the offline meter — loudness, true peak
+        // and the three-tier verdict, a card each.
+        if (report) {
+            item('Loudness report…', () => report.reportWithDialog());
+        }
+
         sep();
         head('Save as template');
         inlineRow('e.g. My Rig', '', 'Save', name =>
@@ -269,7 +287,14 @@ export function createProjectMenu({ io, createAndSelect, soleSelectedId }) {
             wirePopover({
                 button,
                 isOpen: () => menu.classList.contains('open'),
-                open: () => { build(menu); menu.classList.add('open'); },
+                open: () => {
+                    build(menu);
+                    menu.classList.add('open');
+                    // Fit the drop to the window below its top edge.
+                    const top = menu.getBoundingClientRect().top;
+                    menu.style.setProperty('--pm-max-height',
+                        `${Math.max(120, window.innerHeight - top - 12)}px`);
+                },
                 close: () => menu.classList.remove('open'),
                 holds: target => menu.contains(target),
             });

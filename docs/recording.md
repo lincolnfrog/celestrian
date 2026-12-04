@@ -78,6 +78,18 @@ line is read from that answer.
   the log never hears of them. Only a certain arm logs them, engages a
   step audition it aims at, and starts a stopped transport. The clip
   JUDGES first (`mayRecord` / `mayRetake`), then the arm cannot fail.
+  **An arm into the group that defines Q is a GRAFT** (design_language.md
+  Q13 for groups): every target an empty direct track of that group,
+  which holds all the island's content — it records no second thing, so
+  it has no arm edits at all (the definer keeps its trim, a hand-off
+  stands). Each target arms on the group's map grid from its heard top,
+  as a through-map take does, records ONE PASS of the group's map — or
+  of its whole loop — and finishes by itself; a stop before that ends
+  it at its boundary. It commits the group's whole loop at the group's
+  origin, its content at the group's inner positions and silent where
+  the pass did not play. A sole defining track's group takes the
+  track's trim at the take's settle (the hoist, composition.md §5),
+  inside the take's one undo step.
 - **`stopRecordingInNode(uuid)`** ASKS every take live beneath the
   node to stop — fractal like the arm, so a group commits at one
   shared boundary. An armed take cancels at once; a capturing one ends

@@ -58,6 +58,19 @@ export const BRIDGE_METHODS = [
     { name: 'getTakeWaveform', params: ['uuid', 'index', 'numPeaks'], read: true, returns: 'float[] peaks of take `index`' },
     { name: 'dumpStateToFile', params: ['json'], returns: 'bool — the file was written' },
 
+    // Mic alignment (docs/mic_align.md §4). alignMics measures how much
+    // later each direct mic of a group heard the kit than the reference
+    // (the chosen mic, else the one the most others agree with) and
+    // stores the lags and polarities as ONE undoable edit; it answers
+    // the measurement report whether or not anything changed (`applied`
+    // says). setAlign sets one mic by hand (|samples| ≤ 100 ms, `live`
+    // for a nudge in progress); toggleAlign flips the group's bypass —
+    // "hear it unaligned" — and keeps the stored values. All refused
+    // mid-take.
+    { name: 'alignMics', params: ['groupUuid', 'referenceUuid?', 'maxLagMs?'], returns: '{reference, applied, members: [{uuid, alignSamples, fractional, polarity, confidence, skipped, why?}]} — the report; false refused' },
+    { name: 'setAlign', params: ['uuid', 'alignSamples', 'polarity', 'live?'], returns: 'bool — the mic’s alignment changed' },
+    { name: 'toggleAlign', params: ['groupUuid'], returns: 'bool — the group’s alignment bypass flipped' },
+
     // Graph structure. The two verbs that make a node answer its uuid.
     // Delete, move and combine are refused under a live take.
     { name: 'createNode', params: ['type', 'parentUuid?'], returns: 'the new node uuid; "" refused' },
@@ -91,6 +104,19 @@ export const BRIDGE_METHODS = [
     // grid). Undoable. False when refused or cancelled.
     { name: 'importAudio', params: ['uuid', 'path', 'originSamples'], returns: 'bool — the file became a take' },
     { name: 'importAudioWithDialog', params: ['uuid', 'originSamples'], returns: 'bool — the file became a take' },
+
+    // The report (docs/mastering.md §2): what the offline meter reads
+    // of an audio file — integrated loudness, true peak, range, the
+    // balance — with the three-tier verdict (faults, warnings, what
+    // each service does to the level). getLastBounceReport is the same
+    // of the most recent bounce as written. chooseAudioForReport opens
+    // the native chooser (files and folders) and answers the audio paths.
+    { name: 'getAudioReport', params: ['path'], read: true, returns: '{ok, name, path, format, sampleRate, channels, bitDepth, seconds, integrated, momentaryMax, shortTermMax, range, truePeak, samplePeak, peakToLoudness, dc, clipped, headSilence, tailSilence, monoLoss, balanceRead, bands: [{name, db}], tier, faults: [{code, text}], warnings: [{code, text, car?}], services: [{name, target, change, text}]}; false unreadable' },
+    { name: 'getLastBounceReport', params: [], read: true, returns: 'the report of the last bounce (as getAudioReport); false before one' },
+    { name: 'chooseAudioForReport', params: [], returns: '[path, ...] — the audio files picked or inside the folders picked; [] cancelled' },
+    // The Car check (docs/mastering.md §2a): hear the output as a car
+    // plays it, on the monitor path only. Published as `carCheck`.
+    { name: 'setCarCheck', params: ['on'] },
 
     // A MIDI clip's notes, paired (docs/vst3.md §8.5). Empty for an
     // audio clip or while a take is live on it.
@@ -128,17 +154,20 @@ export const BRIDGE_METHODS = [
     // gesture's undo step. Omitted, the commit is a new step.
     { name: 'setLoopPoints', params: ['uuid', 'startSamples', 'endSamples', 'live?'], returns: 'bool — the window changed' },
     { name: 'setSegments', params: ['uuid', 'flatSegments', 'live?'], returns: 'bool — the map changed' },
-    // The re-time (docs/loop_selection.md §9): moves a clip's origin by
-    // `shiftSamples` and adds the same to its `retime`; a `topSamples`
-    // ≥ 0 also stores the loop's top, and must lie in the clip's kept
-    // set or the whole call is refused. One undoable step.
+    // The re-time (docs/loop_selection.md §9): moves a clip's or a
+    // group's origin by `shiftSamples` and adds the same to its
+    // `retime`; a `topSamples` ≥ 0 also stores the loop's top, and must
+    // lie in the node's kept set — its map, else what it plays — or the
+    // whole call is refused. One undoable step.
     { name: 'setTiming', params: ['uuid', 'shiftSamples', 'topSamples?', 'live?'], returns: 'bool — the timing changed' },
     { name: 'warpPointer', params: ['x', 'y', 'viewportW', 'viewportH'], returns: 'bool — the OS cursor moved' },
     // A window's activation is data: active or bypassed.
     { name: 'toggleLoopWindow', params: ['uuid'], returns: 'bool — the bypass flipped' },
 
     // The sequencer (docs/sequencer.md). A sequence is { steps: [{name,
-    // len}], gates: {uuid: [0/1 per step]} }, lengths in samples; null
+    // len}], gates: {uuid: [0/1 per step]} }, lengths in samples written
+    // in the published `songGrid` (on an island with no Q the song keeps
+    // that grid, its `grid`, and the first take re-lands it); null
     // clears. `zero` (absolute samples) anchors a song on the ROOT at
     // the frame zero the view seated (docs/frame.md §4). The bypass is
     // a fact of the song: there is none to toggle without one.

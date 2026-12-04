@@ -11,14 +11,14 @@ import { nodeDrifts, ownPeriod } from '../period_law.js';
 import { nodeWindowActive, publishedMap } from '../time_map.js';
 import { publishedSequence, activeSequenceSamples, isAuditionWindow }
     from '../sequence_program.js';
-import { unrollReps, shotOf, fireReps, shotTile, takeTileStart }
+import { EPS, unrollReps, shotOf, fireReps, shotTile, takeTileStart }
     from './tiling.js';
 import { publishedLaw, frameLaw, committedClip, subtreeRec, settledForFrame,
          intrinsicPeriodQ, mapDomain, mapOf, mapAuthored, displayPeriodQ,
          scopeCycleQOf } from './published.js';
 import { canDefineNode } from './definer.js';
 import { seqRow, seqChipFacts, attachSeqDims } from './sequence_rows.js';
-import { laneCommon, groupArmState, isFolded, bandGate, topFields,
+import { laneCommon, groupArmState, isFolded, bandGate, topFields, groupAlignFields,
          pushFxRow, addRow } from './lane_common.js';
 import { heardViewFields, pushHeardClipLane, pushRecordingLane,
          windowEditLane, pushDefinerLane } from './lane_clip.js';
@@ -109,7 +109,7 @@ function pushGroupLane(node, depth, ctx, scope) {
     ctx.lanes.push(lane);
     if (ctx.seqOpen && ctx.seqOpen.has(node.id)) {
         ctx.lanes.push(seqRow(node, depth + 1, ctx.quantum, ctx.qEstablished,
-                              group.originQ));
+                              group.originQ, ctx.songGrid));
     }
     pushFxRow(node, depth, ctx);
     if (!lane.folded) pushGroupChildren(node, depth, group, ctx, scope);
@@ -126,8 +126,12 @@ function pushDefinerStack(node, depth, ctx, scope) {
     pushDefinerLane(node, depth, ctx);
     if (isFolded(node, ctx)) return;
     (node.nodes || []).forEach(c => {
-        if (committedClip(c)) pushDefinerLane(c, depth + 1, ctx, { member: true });
-        else pushLane(c, depth + 1, ctx, { ...scope, map: null });
+        if (committedClip(c)) {
+            pushDefinerLane(c, depth + 1, ctx,
+                            { member: true, parentBypassed: !!node.alignBypass });
+        } else {
+            pushLane(c, depth + 1, ctx, { ...scope, map: null });
+        }
     });
     ctx.lanes.push(addRow(node, depth + 1));
 }
@@ -153,6 +157,11 @@ function pushDefinerStack(node, depth, ctx, scope) {
  * in it loops, or its cycle is no longer than its own period): the
  * engine passes the clock through such a stack, so it is drawn as the
  * loop it plays.
+ *
+ * THE EXTENT (`extentQ`) the lane's map chrome selects over — brackets,
+ * bands, the panel — and its composite spans: the map's DOMAIN
+ * (mapDomain: what the group plays with no map of its own), never less
+ * than the composite's one Q; with nothing looping, the inner cycle.
  */
 function readGroup(node, ctx, scope) {
     const { quantum } = ctx;
@@ -162,13 +171,15 @@ function readGroup(node, ctx, scope) {
     const anchored = !!node.anchored;
     const originS = anchored ? (node.origin || 0) - scope.zero : 0;
     const oneShot = node.periodSource === 'context';
+    const intrinsicQ = intrinsicPeriodQ(slot, quantum);
+    const domainQ = mapDomain(slot, quantum) / quantum;
     return {
         slot,
         periodQ: displayPeriodQ(slot, quantum),
         gwin,
         authored,
-        intrinsicQ: intrinsicPeriodQ(slot, quantum),
-        domainQ: mapDomain(slot, quantum) / quantum,
+        intrinsicQ,
+        extentQ: domainQ > 0 ? Math.max(domainQ, 1) : intrinsicQ,
         live: subtreeRec(node),
         anchored,
         originS,
@@ -183,12 +194,27 @@ function readGroup(node, ctx, scope) {
     };
 }
 
+/** The source segments (fractions of a composite spanning `extentQ`) one
+ * raw-framed tile of `periodQ` draws: the extent's leading `periodQ`, or
+ * the extent repeated where the tile is longer. */
+function coverSegs(periodQ, extentQ) {
+    if (!(extentQ > 0) || Math.abs(periodQ - extentQ) <= EPS) return [[0, 1]];
+    const segs = [];
+    for (let left = periodQ; left > EPS; left -= extentQ) {
+        segs.push([0, Math.min(left, extentQ) / extentQ]);
+    }
+    return segs;
+}
+
 /** A group's lane (GroupLane, lane_common.js) from readGroup's facts. */
 function groupLane(node, depth, group, ctx, scope) {
     const { quantum, qEstablished, cycleQ, lcmQ } = ctx;
-    const { slot, periodQ, gwin, authored, intrinsicQ, live, anchored,
+    const { slot, periodQ, gwin, authored, extentQ, live, anchored,
             originQ, oneShot, shot, song } = group;
-    const editable = qEstablished && intrinsicQ >= 2 && !live;
+    // The map chrome's extent: an authored map is drawn over its domain,
+    // or over itself where it was stored longer.
+    const bandQ = authored ? Math.max(extentQ, gwin.endQ) : extentQ;
+    const editable = qEstablished && bandQ >= 2 && !live;
     const groupFields = {
         kind: 'group',
         depth,
@@ -204,30 +230,30 @@ function groupLane(node, depth, group, ctx, scope) {
         // the content's start sounds at origin + a0.
         const heardTopQ = periodQ > 0
             ? posMod(originQ + gwin.segs[0][0], periodQ) : 0;
-        // The map is drawn over the DOMAIN it selects from (mapDomain),
-        // which a child's own window leaves longer than the inner cycle.
         lane = Object.assign(laneCommon(node), groupFields,
             heardViewFields({ win: gwin, lanePeriodQ: periodQ,
-                              intrinsicQ: Math.max(group.domainQ, gwin.endQ),
+                              intrinsicQ: bandQ,
                               heardTopQ, cycleQ, qEstablished,
                               editable, locked: ctx.mapEditsLocked, shot }));
     } else {
-        // RAW-FRAMED: the inner cycle tiled from the group's origin. The
-        // take tile is at its performed cycle position when the origin
-        // is at or after the lane's zero, else the first full tile. A
-        // ONE-SHOT's is its shot alone, at its firing: the leading
-        // `shot.lenQ` of the inner cycle.
+        // RAW-FRAMED: the inner cycle tiled from the group's origin, each
+        // tile drawing its period of the extent (coverSegs). The take tile
+        // is at its performed cycle position when the origin is at or
+        // after the lane's zero, else the first full tile. A ONE-SHOT's is
+        // its shot alone, at its firing: the leading `shot.lenQ` of the
+        // inner cycle.
         const takeQ = anchored && originQ >= 0 && lcmQ > 0
             ? posMod(originQ, lcmQ) : undefined;
         const lanePeriodQ = shot ? shot.lenQ : periodQ;
         const reps = !qEstablished ? []
-            : shot ? fireReps([shotTile(shot, [[0, intrinsicQ > shot.lenQ
-                ? shot.lenQ / intrinsicQ : 1]])], shot, cycleQ, lanePeriodQ)
-            : unrollReps({ periodQ, offsetQ: originQ, cycleQ, takeQ });
+            : shot ? fireReps([shotTile(shot, [[0, extentQ > shot.lenQ
+                ? shot.lenQ / extentQ : 1]])], shot, cycleQ, lanePeriodQ)
+            : unrollReps({ periodQ, offsetQ: originQ, cycleQ, takeQ })
+                .map(r => ({ ...r, srcSegs: coverSegs(periodQ, extentQ) }));
         const audition = !!gwin && isAuditionWindow(node);
         lane = Object.assign(laneCommon(node), groupFields, {
             periodQ: lanePeriodQ,
-            intrinsicQ,
+            intrinsicQ: extentQ,
             reps,
             takeStartQ: shot ? shot.startQ : takeTileStart(reps),
             ...(shot ? { shotEveryQ: shot.everyQ } : null),
@@ -248,7 +274,7 @@ function groupLane(node, depth, group, ctx, scope) {
             // as a clip's does.
             windowPhase: nodeWindowActive(node) ? (node.playhead || 0) : 0,
             bandSegs: gwin ? gwin.segs : null,
-            bandTotalQ: intrinsicQ,
+            bandTotalQ: extentQ,
         }, bandGate(editable, ctx.mapEditsLocked));
     }
     // THE ↺ AND THE TIMING (topFields): a group is a loop like a clip.
@@ -264,6 +290,8 @@ function groupLane(node, depth, group, ctx, scope) {
                     onceIdle && ctx.mapEditsLocked)
         : { topQ: 0, topHeardQ: 0, retimeQ: 0, canRetime: false });
     lane.seq = song ? seqChipFacts(song, quantum) : null;
+    // MIC ALIGNMENT (docs/mic_align.md §7): the group's align chip.
+    Object.assign(lane, groupAlignFields(node));
     return lane;
 }
 
@@ -281,7 +309,7 @@ function groupLane(node, depth, group, ctx, scope) {
  */
 function pushGroupChildren(node, depth, group, ctx, scope) {
     const { quantum, lanes } = ctx;
-    const { slot, gwin, intrinsicQ, originS, originQ, oneShot, shot, song } = group;
+    const { slot, gwin, extentQ, originS, originQ, oneShot, shot, song } = group;
     const songLength = activeSequenceSamples(node);
     const zero = shot ? scope.zero + originS + shot.segs[0][0] : scope.zero;
     const moved = zero - scope.zero;
@@ -295,6 +323,9 @@ function pushGroupChildren(node, depth, group, ctx, scope) {
         shot: shot ? { lenQ: shot.lenQ } : scope.shot,
         underWarp: scope.underWarp || nodeWindowActive(node) ||
             songLength > 0 || oneShot,
+        // The members read unaligned under this group's bypass, or one
+        // above it (docs/mic_align.md §2.2).
+        alignBypassed: !!scope.alignBypassed || !!node.alignBypass,
         map: gwin && gwin.active ? {
             periodQ: gwin.periodQ,
             startQ: gwin.segs[0][0],
@@ -302,7 +333,7 @@ function pushGroupChildren(node, depth, group, ctx, scope) {
             originQ: (originS - moved) / quantum,
             segsS: publishedMap(slot).segs,
             originS: originS - moved,
-            groupCycleQ: songLength > 0 ? songLength / quantum : intrinsicQ,
+            groupCycleQ: extentQ,
         } : scope.map && moved ? {
             ...scope.map,
             originQ: scope.map.originQ - moved / quantum,

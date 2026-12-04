@@ -339,6 +339,22 @@ class TimingGoldenTests : public juce::UnitTest {
                      name + " (the sounding sample keeps sounding)");
       }
     });
+    forEachCase(root, "origin_for_heard_cases", [&](const juce::var& c) {
+      const auto name = c.getProperty("name", "?").toString();
+      const TimeMap m = mapFrom(c, name, "segments");
+      const int64_t t0 = asInt64(c, "t0"), p = asInt64(c, "p");
+      const int64_t got = celestrian::heard::originForHeard(m, t0, p);
+      expectEquals((juce::int64)got, (juce::int64)asInt64(c, "expected"), name);
+      // The node then sounds p where the map plays it, else the fold.
+      const int64_t a0 = m.mapOffset(0);
+      const int64_t want =
+          m.heardOffsetOf(p) >= 0
+              ? p
+              : m.mapOffset(celestrian::timing::posMod(p - a0, m.period()));
+      expectEquals(
+          (juce::int64)celestrian::timing::innerAt(t0, got, m, m.period()).inner,
+          (juce::int64)want, name + " (what sounds at t0)");
+    });
 
     beginTest("the top: the reconcile rule and the effective top "
               "(loop_selection.md section 9)");

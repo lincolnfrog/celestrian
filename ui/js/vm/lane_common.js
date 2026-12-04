@@ -87,6 +87,8 @@ import { topOf } from './published.js';
  *   lanes           the rows being built, in render order — the one
  *                   thing a builder writes
  *   quantum         island Q, samples (1 = none yet); qEstablished
+ *   songGrid        samples: what a song edit is written in (the state's
+ *                   published `songGrid`; the island Q without one)
  *   cycleQ, lcmQ, playheadQ   resolveFrame — beneath a one-shot group,
  *                   its shot's frame (LaneScope.shot)
  *   seat, placerId  samples: the seated zero (null when nothing seats),
@@ -237,6 +239,9 @@ export function laneCommon(node) {
         isMidi: node.contentKind === 'midi',
         pan: typeof node.pan === 'number' ? node.pan : 0,     // −1..+1
         gain: typeof node.gain === 'number' ? node.gain : 1,  // 0..1; absent = unity
+        // How far the parent's Finish is trimming this track's peaks,
+        // dB ≥ 0 (docs/master_bus.md §3): the rail's trim tick.
+        trimDb: typeof node.trimDb === 'number' ? node.trimDb : 0,
         oneShot: node.periodSource === 'context',             // Q5
         // A clip's recording input (−1 = the device default). A group
         // has none: its children record from theirs (Q7).
@@ -245,6 +250,55 @@ export function laneCommon(node) {
         inputChannelR: node.inputChannelR ?? -1,  // right input of a pair; −1 = mono
         channels: node.channels ?? 1,
         monitor: !!node.monitor,           // software input monitoring (Q20)
+    };
+}
+
+/** Sound moves 343 m/s: the distance an alignment stands for, in cm per
+ * millisecond. */
+export const CM_PER_MS = 34.3;
+
+/**
+ * MIC ALIGNMENT (docs/mic_align.md §7): what a mic lane's align chip and
+ * the align panel read off the published facts.
+ *
+ *   align          the content advance, samples (0 = as recorded)
+ *   alignMs        the same in milliseconds of the take's rate — how late
+ *                  this mic heard the kit (positive = pulled earlier)
+ *   alignCm        the distance that lateness stands for, cm
+ *   polarity       Ø — the content's sign is flipped
+ *   aligned        anything stored here: a non-zero align or a flip
+ *   alignBypassed  the group above has its alignment bypassed, so this
+ *                  mic sounds as recorded for now (the facts stay)
+ *
+ * `parentBypassed` is the enclosing group's published `alignBypass`.
+ */
+export function alignFields(node, parentBypassed = false) {
+    const align = Number.isFinite(node.align) ? Math.round(node.align) : 0;
+    const rate = node.sampleRate > 0 ? node.sampleRate : 48000;
+    const alignMs = align * 1000 / rate;
+    return {
+        align,
+        alignMs,
+        alignCm: alignMs * CM_PER_MS,
+        polarity: !!node.polarity,
+        aligned: align !== 0 || !!node.polarity,
+        alignBypassed: !!parentBypassed,
+    };
+}
+
+/**
+ * A GROUP's alignment summary (its align chip): how many of its direct
+ * mics hold a take (`alignMics` — two or more can be aligned), whether
+ * any is aligned, and whether the group's bypass is on.
+ */
+export function groupAlignFields(node) {
+    const mics = (node.nodes || []).filter(c =>
+        c.type === 'clip' && c.contentKind !== 'midi' &&
+        !c.isRecording && !c.isPendingStart && (c.duration || 0) > 0);
+    return {
+        alignMics: mics.length,
+        aligned: mics.some(c => (Math.round(c.align) || 0) !== 0 || !!c.polarity),
+        alignBypassed: !!node.alignBypass,
     };
 }
 

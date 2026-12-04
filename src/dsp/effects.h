@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <complex>
 #include <vector>
 
 namespace celestrian::dsp {
@@ -27,6 +28,17 @@ class Biquad {
   void setLowShelf(double sr, double f0, double gainDb);
   void setPeaking(double sr, double f0, double q, double gainDb);
   void setHighShelf(double sr, double f0, double gainDb);
+  void setLowPass(double sr, double f0, double q);
+  void setHighPass(double sr, double f0, double q);
+  /** Raw transfer-function terms (a0 normalizes), for a filter the
+   * cookbook has no recipe for (finish.cc's K-weighting). */
+  void setCoefficients(double b0, double b1, double b2, double a0, double a1,
+                       double a2) {
+    set(b0, b1, b2, a0, a1, a2);
+  }
+  /** H(e^jw) at `w` radians per sample: what the filter does to a
+   * sinusoid there (message thread: analysis, not audio). */
+  std::complex<double> response(double w) const;
   void reset() { z1_ = z2_ = 0.0; }
   inline float processSample(float x) {
     const double y = b0_ * x + z1_;

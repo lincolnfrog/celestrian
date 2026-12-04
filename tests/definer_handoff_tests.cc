@@ -638,9 +638,11 @@ class DefinerHandoffTests : public juce::UnitTest {
       expectEquals(is.origin(keys), top - 300, "zero = the trimmed loop's top");
       expectEquals(is.origin(wrap), is.origin(keys), "the group rides its keys");
       is.driveToPhase(0);
-      // The bass arms inside the same group: at the lock the group holds
-      // the keys alone and follows them; then it holds both.
-      const juce::String bass = is.record(1000, wrap);
+      // The bass arms in a group of its own, outside the keys' (a track
+      // directly beside them would be a graft and leave Q unlocked): at
+      // the lock the outer group holds the keys alone and follows them;
+      // then it holds both.
+      const juce::String bass = is.record(1000, is.createStack(wrap));
       expectEquals(is.origin(keys), top, "the keys locked at their loop top");
       expectEquals(is.origin(wrap), top, "and the group with them");
       const juce::var locked = test_utils::graphFacts(is.engine);
@@ -820,6 +822,106 @@ class DefinerHandoffTests : public juce::UnitTest {
                        "...and is the next sample rendered" + tag);
         }
       }
+    }
+
+    // ------------------------------------------------------------------
+    beginTest("a sole definer's re-trim that REMOVES the sounding sample keeps "
+              "the beat: the content fold, by a window or by cells, over the "
+              "whole take or a map");
+    {
+      // One 40000 take, the island's only content, parked where neither
+      // new map plays. THE CONTENT FOLD: content position p goes on as
+      // heard phase h = (p − a0) mod P of the new map (a0 its first
+      // start, P its period) — as if it had been repeating along the take.
+      const auto sounding = [](Island& is, const juce::String& id) {
+        return heard::nodeInner(*is.nodePtr(id), is.engine.transportClock(),
+                                is.engine.rootScope());
+      };
+      const timing::TimeMap window = scenario::mapOf({{12000, 20000}});
+      const timing::TimeMap cells =
+          scenario::mapOf({{12000, 16000}, {20000, 24000}});
+      // The worked states: playing 27648 → 19648 (a window), 27680 under
+      // [10000, 30000) → 23680 and 27648 with no map → 23648 (cells).
+      expectEquals(window.mapOffset(posmod(27648 - 12000, window.period())),
+                   (int64_t)19648, "the fold, a window");
+      expectEquals(cells.mapOffset(posmod(27680 - 12000, cells.period())),
+                   (int64_t)23680, "the fold, cells");
+      expectEquals(cells.mapOffset(posmod(27648 - 12000, cells.period())),
+                   (int64_t)23648, "the fold, cells, no map");
+      for (const bool mapped : {false, true}) {
+        for (const bool by_cells : {false, true}) {
+          const juce::String tag =
+              juce::String(by_cells ? " (cells" : " (a window") +
+              (mapped ? ", over [10000, 30000))" : ", over the whole take)");
+          Island is;
+          const juce::String take = is.record(40000);
+          if (mapped) is.engine.setLoopPoints(take, 10000, 30000);
+          expect(is.waitFor([&] {
+                   const int64_t p = sounding(is, take);
+                   return p >= 26000 && p < 29000;
+                 }),
+                 "parked where neither new map plays" + tag);
+          const int64_t playing = sounding(is, take);
+          const timing::TimeMap& next = by_cells ? cells : window;
+          const int64_t want =
+              next.mapOffset(posmod(playing - 12000, next.period()));
+          const bool applied =
+              by_cells ? is.engine.setSegments(take, cells)
+                       : is.engine.setLoopPoints(take, 12000, 20000);
+          expect(applied, "the re-trim applies" + tag);
+          expectEquals(is.Q(), (int64_t)8000, "Q := the map's period" + tag);
+          expectEquals(sounding(is, take), want,
+                       "the content fold sounds on" + tag);
+          std::vector<std::pair<int64_t, float>> out;
+          is.drive(1, &out);
+          expectEquals(out[0].second, is.val(take, want),
+                       "...and is the next sample rendered" + tag);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    beginTest("a bypassed window switched on after Q moved under it plays as "
+              "stored and drifts (the drift clause); its next edit is judged");
+    {
+      // A 4000 take in a group; the group's window [0, 2000), bypassed;
+      // the take (the definer once the window is bypassed) trimmed to
+      // [0, 1500): Q = 1500 under a 2000 window.
+      Island is;
+      const juce::String group = is.createStack();
+      const juce::String take = is.record(4000, group);
+      expect(is.engine.setLoopPoints(group, 0, 2000), "the group's window");
+      expect(is.engine.toggleLoopWindow(group), "...bypassed");
+      expectEquals(definerId(is), take, "a bypassed map is not in use");
+      expect(is.engine.setLoopPoints(take, 0, 1500), "the definer's trim");
+      expectEquals(is.Q(), (int64_t)1500, "Q moved under the window");
+
+      expect(is.engine.toggleLoopWindow(group), "switched on: applied");
+      expect(is.bprop(group, "windowActive"), "the window plays");
+      expectEquals(is.iprop(group, "loopEnd"), (int64_t)2000, "...as stored");
+      expectEquals(is.Q(), (int64_t)1500, "Q stays");
+      expect(period_law::drifts(period_law::TreeProvider{is.Q()},
+                                is.nodePtr(group)),
+             "the group drifts: 2000 fits no whole number of Qs");
+      expectEquals(definerId(is), juce::String(),
+                   "the take no longer defines Q");
+      // As stored: the group folds 2000 from its origin, the take its
+      // [0, 1500) window inside it.
+      const int64_t O = is.origin(group);
+      const int64_t Oc = is.origin(take);
+      expectEquals(is.mismatches(3 * 2000, [&](int64_t t) {
+                     const int64_t inner = posmod(t - O, 2000);
+                     return is.val(take, posmod(O + inner - Oc, 1500));
+                   }),
+                   0, "it plays as stored, each pass lining up differently");
+      // Its next edit is judged on the grid.
+      expect(!is.engine.setLoopPoints(group, 0, 1000),
+             "an edit off the grid is refused");
+      expect(is.engine.setLoopPoints(group, 0, 1500),
+             "one on it lands it on the grid");
+      expect(!period_law::drifts(period_law::TreeProvider{is.Q()},
+                                 is.nodePtr(group)),
+             "...and it no longer drifts");
     }
   }
 };

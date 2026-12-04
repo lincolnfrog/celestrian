@@ -92,12 +92,22 @@ export function seqRowFacts(sequence, children, quantum) {
 }
 
 /**
+ * THE Q A SONG IS READ IN, samples: its `grid` while the island has no Q
+ * (engine Sequence::grid — the Q it is written in), else the island's.
+ */
+export function songQuantum(s, quantum) {
+    return s && s.grid > 0 ? s.grid : quantum;
+}
+
+/**
  * The SEQUENCER GRID row of a scope whose panel is open (opts.seqOpen;
  * §9 S15: the pad grid is the one control, at every depth). Rows are the
  * scope's direct children, pads their gates, and the COLUMNS are the
  * program's visits — a step the walk plays twice has two columns, both
  * editing the one step — so step boundaries stay on the shared time
- * axis. The sequence's own facts are seqRowFacts'.
+ * axis. The sequence's own facts are seqRowFacts', in the Q the song is
+ * written in (songQuantum: `quantum` on the row); its edits are written
+ * in the engine's published song grid (`writeQuantum`).
  *
  * @param {Object} o  `holder` the stack node, or the state (the root);
  *     `innerCycleQ` the append default: one inner cycle of the scope's
@@ -105,21 +115,26 @@ export function seqRowFacts(sequence, children, quantum) {
  *     engine refuses the edit anyway); `anchorQ` the song's anchor in
  *     the lane frame — the owner's origin (a group's Q18 origin, the
  *     root's song top): the playing column is the playhead folded FROM
- *     it (`phaseQ`)
+ *     it (`phaseQ`); `songGrid` the state's (what a payload is written
+ *     in), the island's Q when absent
  */
 export function buildSeqRow({ holder, ownerId, children, depth, quantum,
-                              qEstablished, innerCycleQ, editable, anchorQ = 0 }) {
+                              qEstablished, innerCycleQ, editable, anchorQ = 0,
+                              songGrid = quantum }) {
     const s = publishedSequence(holder);
-    const { gates, ...facts } = seqRowFacts(s, children, quantum);
+    const readQ = songQuantum(s, quantum);
+    const { gates, ...facts } = seqRowFacts(s, children, readQ);
     return {
         kind: 'seq',
         id: 'seq:' + ownerId,
         ownerId,
         name: '',
         depth,
+        quantum: readQ,
+        writeQuantum: songGrid,
         bypassed: !!(s && s.bypassed),
         ...facts,
-        phaseQ: facts.totalQ > 0 ? posMod(anchorQ, facts.totalQ) : 0,
+        phaseQ: facts.totalQ > 0 ? posMod(anchorQ * quantum / readQ, facts.totalQ) : 0,
         auditionStep: auditionStepOf(s),
         innerCycleQ: Math.max(1, Math.round(innerCycleQ)),
         qEstablished,
@@ -134,7 +149,8 @@ export function buildSeqRow({ holder, ownerId, children, depth, quantum,
 }
 
 /** A group's grid row. */
-export function seqRow(node, depth, quantum, qEstablished, anchorQ = 0) {
+export function seqRow(node, depth, quantum, qEstablished, anchorQ = 0,
+                       songGrid = quantum) {
     return buildSeqRow({
         holder: node,
         ownerId: node.id,
@@ -145,14 +161,16 @@ export function seqRow(node, depth, quantum, qEstablished, anchorQ = 0) {
         innerCycleQ: intrinsicPeriodQ(node, quantum),
         editable: !subtreeRec(node),
         anchorQ,
+        songGrid,
     });
 }
 
-/** The rail / transport chip's facts for a published sequence `s`. */
+/** The rail / transport chip's facts for a published sequence `s`: its
+ * length in the Q it is written in. */
 export function seqChipFacts(s, quantum) {
     return {
         bypassed: !!s.bypassed,
-        totalQ: sequenceTotalSamples(s) / quantum,
+        totalQ: sequenceTotalSamples(s) / songQuantum(s, quantum),
         stepCount: s.steps.length,
         auditionStep: auditionStepOf(s),
     };

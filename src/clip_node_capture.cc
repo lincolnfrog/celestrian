@@ -250,13 +250,11 @@ void ClipNode::captureWrite(juce::AudioBuffer<float>& buffer, int dest_ch,
   // span. Each map seam jumps the write cursor — at most the map's
   // segment count per pass, allocation-free. heard_pos < period by the
   // one-pass cap.
-  const int64_t C = map_commit_cycle_.load();
   int64_t pos = heard_pos;
   while (n > 0) {
     const int64_t seam = take_map_.seamDistance(map_anchor_off_ + pos);
     const int run = (int)std::min<int64_t>(n, seam > 0 ? seam : n);
-    const int64_t dest =
-        timing::throughMapDest(pos, map_anchor_off_, take_map_, C);
+    const int64_t dest = mapDest(pos);
     if (const int fit = writableRun(dest, run); fit > 0) {
       buffer.copyFrom(dest_ch, (int)dest, src, fit);
     }
@@ -264,6 +262,12 @@ void ClipNode::captureWrite(juce::AudioBuffer<float>& buffer, int dest_ch,
     src += run;
     n -= run;
   }
+}
+
+int64_t ClipNode::mapDest(int64_t heard_pos) const {
+  if (graft_) return take_map_.mapOffset(map_anchor_off_ + heard_pos);
+  return timing::throughMapDest(heard_pos, map_anchor_off_, take_map_,
+                                map_commit_cycle_.load());
 }
 
 int ClipNode::inputFor(int side, int channels) const {
@@ -405,11 +409,7 @@ void ClipNode::captureMidiEvent(int64_t pos, const juce::uint8* bytes,
   if (capture_cap_ > 0 && pos >= capture_cap_) return;  // beyond the cap
   // The point form of captureWrite: linear behind the capture base, or
   // folded through the take's map.
-  const int64_t dest =
-      through_map_capture_
-          ? timing::throughMapDest(pos, map_anchor_off_, take_map_,
-                                   map_commit_cycle_.load())
-          : capture_base_ + pos;
+  const int64_t dest = through_map_capture_ ? mapDest(pos) : capture_base_ + pos;
   if (!midi_.load()->append(dest, bytes, size) && !midi_full_logged_) {
     midi_full_logged_ = true;
     RtLog::instance().post(
@@ -441,7 +441,8 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
         timing::posMod(origin_samples.load() - compensated_pos, period);
     awaiting_start_at.store(target);
     if (armReached(compensated_pos, context.master_pos, context.num_samples,
-                   target)) {
+                   target) &&
+        claimCapture()) {
       beginCapture(context, target, compensated_pos);
       RtLog::instance().post("ClipNode: New take started (slot top %lld)",
                              (long long)target);
@@ -453,6 +454,7 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
     // THE ISLAND'S FIRST TAKE starts now, and this moment is the island
     // zero: stored provisionally at the root here, with Q at commit. The
     // clock itself is never reset (kernel.md).
+    if (!claimCapture()) return;
     origin_samples.store(compensated_pos);
     origin_rt_.store(compensated_pos);
     context.island->establishIsland(0, compensated_pos);
@@ -460,6 +462,34 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
     RtLog::instance().post(
         "ClipNode: Recording Started at master_pos=%lld (first clip)",
         (long long)compensated_pos);
+    return;
+  }
+
+  // A GRAFT (GraftFrame): one pass of the group's map — or of its whole
+  // loop — on that map's grid from the group's heard top, as a
+  // through-map arm runs, but in the GROUP'S frame: the take's origin is
+  // the group's, whatever inner position the pass starts at.
+  if (graft_ && map_commit_cycle_.load() > 0) {
+    const int64_t period = graft_map_.period();
+    const int64_t heard = context.island_pos - context.input_latency;
+    const int64_t heard_top = graft_origin_ + graft_map_.mapOffset(0);
+    const int64_t t_rel = timing::armTarget(heard - heard_top, Q, period);
+    const int64_t heard_target = heard_top + t_rel;
+    origin_samples.store(graft_origin_);
+    origin_rt_.store(graft_origin_);
+    awaiting_start_at.store(heard_target);
+    if (armReached(heard, context.island_pos, context.num_samples,
+                   heard_target) &&
+        claimCapture()) {
+      take_map_ = graft_map_;
+      map_anchor_off_ = timing::posMod(t_rel, period);
+      through_map_capture_ = true;
+      beginCapture(context, heard_target, heard);
+      RtLog::instance().post(
+          "ClipNode: Graft recording started (heard target %lld, group "
+          "origin %lld)",
+          (long long)heard_target, (long long)graft_origin_);
+    }
     return;
   }
 
@@ -484,7 +514,8 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
     origin_rt_.store(origin);
     awaiting_start_at.store(heard_target);
     if (armReached(heard, context.island_pos, context.num_samples,
-                   heard_target)) {
+                   heard_target) &&
+        claimCapture()) {
       // The take's map facts freeze before capture begins.
       take_map_ = context.map;
       map_anchor_off_ = timing::posMod(t_rel, period);
@@ -513,7 +544,8 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
   origin_rt_.store(target);
   awaiting_start_at.store(target);
   if (armReached(compensated_pos, context.master_pos, context.num_samples,
-                 target)) {
+                 target) &&
+      claimCapture()) {
     beginCapture(context, target, compensated_pos);
     RtLog::instance().post("ClipNode: Recording Started (Q boundary %lld)",
                            (long long)target);
@@ -528,8 +560,6 @@ void ClipNode::beginCapture(const ProcessContext& context, int64_t target,
   if (retake_period_.load() <= 0) {
     take_context_cycle_.store(context.island->activeTakeHeardCycle());
   }
-
-  rec_state_.store((int)RecState::Capturing);
   awaiting_start_at.store(0);
   write_position.store(0);
   live_duration_samples.store(0);
@@ -566,9 +596,14 @@ ClipNode::TakeState ClipNode::startRecording(int64_t through_map_commit_cycle) {
 }
 
 ClipNode::TakeState ClipNode::prepareRecording(
-    int64_t through_map_commit_cycle) {
+    int64_t through_map_commit_cycle, const GraftFrame* graft) {
   jassert(mayRecord());
   TakeState displaced = reserveTakeStorage(through_map_commit_cycle);
+  if (graft != nullptr && through_map_commit_cycle > 0) {
+    graft_ = true;
+    graft_map_ = graft->map;
+    graft_origin_ = graft->origin;
+  }
   duration_samples.store(0);
   live_duration_samples.store(0);
   return displaced;
@@ -619,6 +654,7 @@ ClipNode::TakeState ClipNode::reserveTakeStorage(
   retake_period_.store(0);
   map_commit_cycle_.store(through_map_commit_cycle);
   through_map_capture_ = false;
+  graft_ = false;
   cap_hit_.store(false);
   write_position.store(0);
   awaiting_start_at.store(0);
@@ -643,23 +679,30 @@ void ClipNode::publishArm() {
 
 void ClipNode::stopRecording(uint32_t group_generation) {
   switch (recState()) {
-    case RecState::Armed:
-      // Never captured: a CANCEL. A new take's cancel hands the slot back
-      // at settleRetake.
-      rec_state_.store((int)RecState::Idle);
-      awaiting_start_at.store(0);
-      map_commit_cycle_.store(0);
-      if (retake_period_.load() > 0) {
-        retake_period_.store(0);
-        retake_cancelled_.store(true);
-      } else {
-        // The clip is empty again, and an empty clip's kind is its
-        // chain's to say (isMidiClip).
-        content_kind_.store((int)ContentKind::Audio);
+    case RecState::Armed: {
+      // Never captured: a CANCEL, one exchange Armed → Idle made before
+      // any other store (claimCapture is its twin). A new take's cancel
+      // hands the slot back at settleRetake.
+      int armed = (int)RecState::Armed;
+      if (rec_state_.compare_exchange_strong(armed, (int)RecState::Idle)) {
+        awaiting_start_at.store(0);
+        map_commit_cycle_.store(0);
+        if (retake_period_.load() > 0) {
+          retake_period_.store(0);
+          retake_cancelled_.store(true);
+        } else {
+          // The clip is empty again, and an empty clip's kind is its
+          // chain's to say (isMidiClip).
+          content_kind_.store((int)ContentKind::Audio);
+        }
+        rootNode()->takeCancelled();
+        juce::Logger::writeToLog("ClipNode: Arm cancelled before capture");
+        break;
       }
-      rootNode()->takeCancelled();
-      juce::Logger::writeToLog("ClipNode: Arm cancelled before capture");
-      break;
+      // The capture began between the read and the exchange: the take
+      // is live, and the stop is a request like any capturing take's.
+      [[fallthrough]];
+    }
 
     case RecState::Capturing:
       // A REQUEST: the take is the audio thread's to end, at a block top
@@ -709,28 +752,14 @@ void ClipNode::commitRecording(const ProcessContext& context,
     RtLog::instance().post(
         "ClipNode: Through-map commit - C=%lld (heard L=%lld)",
         (long long)map_C, (long long)L);
-  } else if (Q > 0 && final_duration <= 0) {
-    const auto snap = timing::snapCommittedDuration(L, Q);
-    duration = snap.duration;
-    // A take stores no map: whole is no window. The one exception is an
-    // unsnapped stop — the take is padded to the boundary but what
-    // sounds is [0, L): the island's provisional definer window, real
-    // geometry (a group take's is lifted onto its stack at settle).
-    if (snap.loop_end < snap.duration) setLoopPoints(0, snap.loop_end);
-    if (snap.snapped) {
-      RtLog::instance().post("ClipNode: Late Snap to B=%lld (L=%lld)",
-                             (long long)snap.duration, (long long)L);
-    } else {
-      RtLog::instance().post(
-          "ClipNode: Instant Stop at L=%lld (Outside tolerance). Loop "
-          "Region set to %lld",
-          (long long)L, (long long)snap.loop_end);
-    }
   } else if (final_duration > 0) {
+    // A stopped take, at the boundary its stop chose.
     duration = final_duration;
     RtLog::instance().post("ClipNode: Anticipatory Snap to B=%lld",
                            (long long)duration);
   }
+  // Else the island's first take (Q 0): it holds what it wrote. A commit
+  // stores no map — every take is its whole content.
 
   // THE END SEAM (vst3.md §8.4): a note still down when the take ends
   // is closed at its last sample, so the content owns every release it
@@ -769,6 +798,7 @@ void ClipNode::commitRecording(const ProcessContext& context,
   // The capture facts end with the take.
   map_commit_cycle_.store(0);
   through_map_capture_ = false;
+  graft_ = false;
   take_map_ = timing::TimeMap::none();
   map_anchor_off_ = 0;
   capture_cap_ = 0;

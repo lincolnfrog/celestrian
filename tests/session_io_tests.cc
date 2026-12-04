@@ -24,6 +24,7 @@
 #include "../src/session_io.h"
 #include "../src/stack_node.h"
 #include "../src/timing.h"
+#include "scenario_utils.h"
 #include "test_utils.h"
 
 namespace celestrian {
@@ -144,8 +145,8 @@ class SessionIoTests : public juce::UnitTest {
       // ghost is an INSTRUMENT, so it heads the chain (makeFromSlots);
       // the effects follow in their saved order, echo first.
       const auto& loaded_slots = c->fxChain()->slots();
-      expectEquals((int)loaded_slots.size(), 5,
-                   juce::String("4 built-ins + the ghost vst3 slot"));
+      expectEquals((int)loaded_slots.size(), 6,
+                   juce::String("5 built-ins + the ghost vst3 slot"));
       expectEquals(juce::String(loaded_slots[1]->typeId()),
                    juce::String("echo"), juce::String("saved order restored"));
       expect(loaded_slots[1]->enabled.load(), "echo enabled restored");
@@ -424,6 +425,31 @@ class SessionIoTests : public juce::UnitTest {
       expectTakes(dynamic_cast<ClipNode*>(again.children[0].get()), "reload");
     }
 
+    beginTest("a comp's offset round-trips: a comp a lock-collapse slid "
+              "reloads where its first cell starts");
+    {
+      StackNode root("CompRoot");
+      root.setQuantum(Q, zero);
+      auto clip = loadedClip("Comped", (double)Q, zero, 2 * Q, 0.25f);
+      juce::AudioBuffer<float> second(1, (int)(2 * Q));
+      second.clear();
+      clip->appendLoadedTake(second);
+      clip->setCompCells({1, 0}, Q, Q / 2 + 7);
+      root.addChild(std::move(clip));
+      auto loaded = roundTrip(root, "comp_offset").loaded;
+      auto* c = loaded.children.empty()
+                    ? nullptr
+                    : dynamic_cast<ClipNode*>(loaded.children[0].get());
+      expect(c != nullptr, "the clip");
+      if (c != nullptr) {
+        expect(c->compCells() == std::vector<int>({1, 0}), "the cells");
+        expectEquals((juce::int64)c->compCellLength(), (juce::int64)Q,
+                     "the cell length");
+        expectEquals((juce::int64)c->compCellOffset(), (juce::int64)(Q / 2 + 7),
+                     "the offset: where cell 0 starts in the take");
+      }
+    }
+
     // One bundle per call: a root whose song is `step_names` (2Q each),
     // none when the list is empty, with a master echo at `echo_mix` when
     // that is positive.
@@ -498,6 +524,83 @@ class SessionIoTests : public juce::UnitTest {
       // The displaced songs went to the reclaimer; blocks after the loads
       // run the live one.
       test_utils::driveEngine(engine, 4096);
+    }
+
+    beginTest("a song kept over an island with no Q is saved as it is held - "
+              "in samples, with the Q it is written in - and loads back to "
+              "follow the next first take");
+    {
+      scenario::Island is;
+      const juce::String root = is.rootId();
+      const juce::String c = is.record(20000);
+      const int64_t Q = is.Q();
+      expect(is.engine.setSequence(root, scenario::seqPayload({{2 * Q}, {3 * Q}})),
+             "a song");
+      expect(is.engine.deleteNode(c), "the last content deleted");
+      expectEquals(is.Q(), (int64_t)0, "no Q");
+      const juce::File dir = freshTempDir("kept_song");
+      expect(is.engine.saveSession(dir.getFullPathName()), "saved");
+      scenario::Island fresh;
+      expect(fresh.engine.loadSession(dir.getFullPathName()), "loaded");
+      const auto song = [&] { return fresh.state().getProperty("sequence", {}); };
+      const auto lens = [&] {
+        juce::Array<int64_t> out;
+        const juce::var steps = song().getProperty("steps", {});
+        if (auto* list = steps.getArray())
+          for (const auto& st : *list) out.add((int64_t)(double)st.getProperty("len", 0));
+        return out;
+      };
+      expect(lens() == juce::Array<int64_t>({2 * Q, 3 * Q}), "the song, as held");
+      expectEquals((int64_t)(double)song().getProperty("grid", 0), Q,
+                   "and the Q it is written in");
+      expect(!fresh.bprop(fresh.rootId(), "anchored"), "the root unanchored");
+      fresh.record(30000);
+      expectEquals(fresh.Q(), (int64_t)30000, "a new first take sets Q2");
+      expect(lens() == juce::Array<int64_t>({60000, 90000}), "the steps follow Q2");
+      dir.deleteRecursively();
+    }
+
+    beginTest("an island with no Q saves what its nodes hold in samples - the "
+              "root's kept map, a group's window, top and re-time - and loads "
+              "them back");
+    {
+      scenario::Island is;
+      const juce::String root = is.rootId();
+      const juce::String c = is.record(20000);
+      const int64_t Q = is.Q();
+      const juce::String g = is.createStack();
+      const juce::String m = is.record(4 * Q, g);
+      expect(is.engine.setLoopPoints(g, Q, 3 * Q), "a group window");
+      expect(is.engine.setTiming(g, Q / 4, 2 * Q), "a group re-time and top");
+      expect(is.engine.setLoopPoints(root, 0, Q), "the root's map");
+      expect(is.engine.deleteNode(m) && is.engine.deleteNode(c),
+             "the content deleted");
+      expectEquals(is.Q(), (int64_t)0, "no Q");
+      const auto facts = [](scenario::Island& island, const juce::String& id) {
+        const juce::var n = island.node(id);
+        return juce::Array<int64_t>(
+            {(int64_t)(double)n.getProperty("loopStart", -1),
+             (int64_t)(double)n.getProperty("loopEnd", -1),
+             (int64_t)(double)n.getProperty("loopTop", -1),
+             (int64_t)(double)n.getProperty("retime", -1)});
+      };
+      const auto root_window = [](scenario::Island& island) {
+        return juce::Array<int64_t>({island.rootProp("loopStart"),
+                                     island.rootProp("loopEnd")});
+      };
+      const juce::Array<int64_t> held = facts(is, g);
+      expect(held == juce::Array<int64_t>({Q, 3 * Q, 2 * Q, Q / 4}),
+             "the group holds its window, top and re-time");
+      expect(root_window(is) == juce::Array<int64_t>({0, Q}),
+             "the root holds its map");
+      const juce::File dir = freshTempDir("no_q_positions");
+      expect(is.engine.saveSession(dir.getFullPathName()), "saved");
+      scenario::Island fresh;
+      expect(fresh.engine.loadSession(dir.getFullPathName()), "loaded");
+      expect(facts(fresh, g) == held, "the group's, back");
+      expect(root_window(fresh) == juce::Array<int64_t>({0, Q}),
+             "the root's kept map, back");
+      dir.deleteRecursively();
     }
 
     beginTest("a bundle whose root has no rack, or a song with no step of "
@@ -1012,7 +1115,8 @@ class SessionIoTests : public juce::UnitTest {
     }
 
     beginTest("Sequence::sameSong compares the authored song: steps, "
-              "successors, gate rows over the song's steps, the seed");
+              "successors, gate rows over the song's steps, the seed, the "
+              "grid its lengths are written in");
     {
       const auto song = [] {
         Sequence s;
@@ -1050,6 +1154,8 @@ class SessionIoTests : public juce::UnitTest {
       expect(Sequence::sameSong(&base, &twin), "the same facts, another object");
 
       expect(differs([](Sequence& s) { s.seed = 8; }), "the seed");
+      expect(differs([](Sequence& s) { s.grid = 44100; }),
+             "the grid: the same counts of another Q");
       expect(differs([](Sequence& s) { s.steps.pop_back(); }), "a step fewer");
       expect(differs([](Sequence& s) { s.steps[0].len += 1; }), "a length");
       expect(differs([](Sequence& s) { s.steps[0].name = "intro"; }), "a name");

@@ -81,6 +81,21 @@ test('an empty group has nothing to re-time: refused, nothing recorded', async (
     assert.equal(pub(g).loopTop, 0, 'its region start as its top');
 });
 
+test('an identity re-time records nothing: the top a take shows, named on ' +
+     'a take whose top was never stored, answers false and stays unstored', async () => {
+    // Engine twin: tests/undo_tests.cc, "an identity re-time records nothing".
+    const { b } = await island();
+    assert.equal(findNode(b).storedTop ?? null, null, 'no top stored yet');
+    const shown = pub(b).loopTop;
+    await armProbe(b);
+    assert.equal(await callNative('setTiming', b, 0, shown), false, 'nothing applied');
+    assert.equal(getState().canRedo, true, 'the redo branch stands');
+    assert.equal(findNode(b).storedTop ?? null, null, 'the top stays unstored');
+    assert.equal(await callNative('setTiming', b, 0, shown + Q), true,
+        'a top it does not show applies');
+    assert.equal(findNode(b).storedTop, shown + Q, '…and is stored');
+});
+
 test('a new take plays as performed and resets the re-time: armed at the ' +
      'shifted slot top, it sounds where it was played, so "timing as ' +
      'played" leaves it there; undo brings back the old take with its ' +

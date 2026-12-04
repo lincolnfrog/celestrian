@@ -18,12 +18,16 @@ import { published as nodeById } from './mock_scene.mjs';
 import { findNode as rawNode } from '../mock/state.js';
 
 // A committed 4Q group (Q = 1000): take A 1Q, take B 4Q (stop mid-Q,
-// settle pads to the 4000 boundary).
+// settle pads to the 4000 boundary). A track beside the group plays
+// while B records — with A the island's only content, B would be
+// grafted onto it — and then goes.
 async function buildGroup() {
     loadScenario('empty');
     const groupId = await callNative('createNode', 'stack');
     const aId = await recordTake(groupId, 1000, { stopEarly: 0, settle: 0 });
+    const kId = await recordTake('', 1000);
     const bId = await recordTake(groupId, 4000, { stopEarly: 100, settle: 200 });
+    await callNative('deleteNode', kId);
     return { groupId, aId, bId };
 }
 

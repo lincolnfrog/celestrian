@@ -13,21 +13,22 @@
 import { posMod } from '../math_utils.js';
 import { nextStopBoundary, armTarget } from '../timeline_model.js';
 import { periodDrifts } from '../period_law.js';
-import { mapPeriod, mapOffset } from '../time_map.js';
+import { mapPeriod, mapOffset, seamDistance } from '../time_map.js';
 import {
     state, transport, nodeOrRoot, findNode, findParent, ancestorsOf, eachNode,
-    activeMapOf, storedMap, setStoredMap, storesGeometry, intrinsicOfNode,
+    activeMapOf, storedMap, setStoredMap, storesGeometry,
     takeLive, takeLength, takesOf, isCommittedClip, islandDefiner,
-    settleAnchors, frameOriginOf, serializeGraph, restoreGraph,
+    holdsAllContent, settleAnchors, frameOriginOf, serializeGraph, restoreGraph,
 } from './state.js';
 import { pushUndoSnapshot, pushTakeStep, onHistoryCleared } from './undo.js';
-import { effectiveCycle, audibleCycle } from './cycles.js';
+import { effectiveCycle, audibleCycle, mapDomainOfNode } from './cycles.js';
 import { setMidiArmed } from './effects.js';
 import {
     activeSeqLen, anyCue, stepCued, stepIndexAt, firstVisitSpan, auditionMapOf,
 } from './seq_query.js';
 import { receivedAt, songPositionAt } from './heard.js';
-import { lockCollapse } from './definer.js';
+import { lockCollapse, hoistOntoGroup } from './definer.js';
+import { relandSongs } from './sequence.js';
 import { MAX_TAKES } from './takes.js';
 
 /** The cursor view under a take (engine view_base_ / view_anchor_t_):
@@ -81,8 +82,55 @@ function autoTargetCuedStep(target) {
     return { stack, step, span: span ? { segs: [span] } : null };
 }
 
+/** Engine graftOf (src/engine/definer.cc): an arm that records new tracks
+ * INTO the group that defines Q is no second thing. A graft when the
+ * definer holds all the content, the group is the definer (or a sole
+ * clip definer's group below the root), it carries no active song, is no
+ * one-shot and holds none, nothing above it remaps time, and every
+ * target is its direct child. Then { group, sole, map, origin, cycle }:
+ * one pass of `map` (the frame's active map, else its whole loop) in the
+ * frame at `origin`, committed `cycle` long — the frame's domain, what it
+ * plays with no map. Null otherwise. */
+function graftOf(targets) {
+    if (!targets.length) return null;
+    const definer = islandDefiner();
+    if (!definer || !holdsAllContent(definer)) return null;
+    const sole = definer.type === 'clip' ? definer : null;
+    const group = sole ? findParent(sole.id) : definer;
+    if (!group || group === state.root) return null;
+    if (activeSeqLen(group) > 0 || group.periodSource === 'context') return null;
+    if ((group.nodes || []).some(c => c.periodSource === 'context')) return null;
+    const remapsTime = a => !!activeMapOf(a) || activeSeqLen(a) > 0 || a.periodSource === 'context';
+    if (ancestorsOf(group).some(remapsTime)) return null;
+    if (targets.some(t => findParent(t.id) !== group)) return null;
+    const frame = sole || group;
+    const cycle = mapDomainOfNode(frame);
+    return { group, sole, cycle, origin: frame.origin || 0,
+             map: activeMapOf(frame) || { segs: [[0, cycle]] } };
+}
+
+/** The inner spans a graft's pass of `len` heard samples writes, from
+ * heard offset `anchor` of `map`: where its content is (silence
+ * elsewhere). */
+function passSpans(map, anchor, len) {
+    const spans = [];
+    let h = anchor;
+    for (let left = Math.min(len, mapPeriod(map)); left > 0;) {
+        const inner = mapOffset(map, h);
+        const run = Math.min(left, seamDistance(map, h));
+        const last = spans[spans.length - 1];
+        if (last && last[1] === inner) last[1] += run;
+        else spans.push([inner, inner + run]);
+        h += run;
+        left -= run;
+    }
+    return spans.sort((a, b) => a[0] - b[0]);
+}
+
 /** Engine throughMapOf: how one target records through the maps above
- * it — { cycle } (0 = a plain take) or { refusal }. */
+ * it — { cycle } (0 = a plain take) or { refusal }. The cycle is the
+ * mapping node's domain (what it plays with no map), or the map period
+ * alone under its active song. */
 function throughMapOf(target, aim) {
     const aimed = a => !!aim && a === aim.stack && !!aim.span;
     const mapOf = a => (aimed(a) ? aim.span : activeMapOf(a));
@@ -97,7 +145,7 @@ function throughMapOf(target, aim) {
         return { refusal: 'an authored window over cued steps' };
     }
     const period = mapPeriod(mapOf(mapping));
-    return { cycle: sequenced ? period : Math.max(intrinsicOfNode(mapping), period) };
+    return { cycle: sequenced ? period : Math.max(mapDomainOfNode(mapping), period) };
 }
 
 /** Freeze the cursor view for the performance being armed. */
@@ -139,7 +187,7 @@ function beginCapture(node, at) {
 }
 
 /** Place a first take (engine clip_node.cc, the Armed block). */
-function armFirstTake(node, cycle) {
+function armFirstTake(node, cycle, graft) {
     if (storedMap(node).segs.length >= 2) setStoredMap(node, []);  // stale cells die
     node.contentKind = hasInstrument(node) ? 'midi' : 'audio';
     node.duration = 0;
@@ -150,6 +198,16 @@ function armFirstTake(node, cycle) {
         // The first take starts now; its arm moment is the provisional zero.
         state.islandZero = raw;
         armAt(node, raw);
+    } else if (graft) {
+        // A graft: one pass of the group's map — or of its whole loop —
+        // from the group's heard top, in the group's frame: its origin is
+        // the group's, whatever inner position the pass starts at.
+        const period = mapPeriod(graft.map);
+        const heardTop = graft.origin + mapOffset(graft.map, 0);
+        const tRel = armTarget(raw - heardTop, Q, period);
+        node._mapArm = { C: graft.cycle, period, innerOrigin: graft.origin,
+                         pass: { map: graft.map, anchor: posMod(tRel, period) } };
+        armAt(node, heardTop + tRel);
     } else if (mapping) {
         // Through a map: the arm runs on the map period's grid from the
         // map's heard top; the take's origin is an inner position, re-based
@@ -180,13 +238,16 @@ export function startRecordingInNode(id) {
     const targets = clipsUnder(node).filter(c => !c.isRecording && !(takeLength(c) > 0));
     if (!targets.length) return false;
 
+    // A graft records no second thing: the arm has no edits of its own,
+    // and every target records one pass in the group's frame.
+    const graft = graftOf(targets);
     // The arm's own edits go in first: the checks judge the graph the
     // take will record against. Any member's refusal refuses the group
     // and puts them back.
     const before = serializeGraph();
-    const armEdits = applyArmEdits(node, null);
+    const armEdits = graft ? [] : applyArmEdits(node, null);
     const aim = autoTargetCuedStep(targets[0]);
-    const through = targets.map(t => throughMapOf(t, aim));
+    const through = targets.map(t => (graft ? { cycle: graft.cycle } : throughMapOf(t, aim)));
     if (through.some(t => t.refusal)) {
         if (armEdits.length) restoreGraph(before);
         return false;
@@ -196,7 +257,7 @@ export function startRecordingInNode(id) {
     if (aim) aim.stack.auditionStep = aim.step;
     const snap = serializeGraph();
     beginPerformance();
-    targets.forEach((t, i) => armFirstTake(t, through[i].cycle));
+    targets.forEach((t, i) => armFirstTake(t, through[i].cycle, graft));
     const midi = targets.find(t => t.contentKind === 'midi');
     if (midi && !midi.midiArmed) setMidiArmed(midi.id, true);
 
@@ -205,7 +266,9 @@ export function startRecordingInNode(id) {
     const gated = targets.map(t => findParent(t.id)).find(p => auditionMapOf(p));
     pendingTakes.push({ ids: targets.map(t => t.id), snap, retake: false,
                         gateStack: gated ? gated.id : null,
-                        gateStep: gated ? gated.auditionStep : -1 });
+                        gateStep: gated ? gated.auditionStep : -1,
+                        hoist: graft && graft.sole
+                            ? { clip: graft.sole.id, group: graft.group.id } : null });
     return true;
 }
 
@@ -295,12 +358,14 @@ function stopClip(node, hadQ) {
     if (node._mapArm) node.awaitingStopAt = Math.min(node.awaitingStopAt, node._mapArm.period);
 }
 
-/** The island's first content establishes (Q, zero) together; geometry
- * authored before Q that the new grid cannot carry is cleared (engine
- * scrubIncoherentGeometry). */
+/** The island's first content establishes (Q, zero) together; every song
+ * written in a grid of its own is re-landed on Q, a map over the song
+ * with it (engine relandSongs), then geometry the new grid cannot carry
+ * is cleared (engine scrubIncoherentGeometry). */
 export function establishIsland(q, zero) {
     state.islandQ = q;
     state.islandZero = zero;
+    relandSongs(q);
     eachNode(n => {
         if (storesGeometry(n) && periodDrifts(mapPeriod(storedMap(n)), q)) setStoredMap(n, []);
     });
@@ -316,6 +381,11 @@ function commitClip(node, duration) {
     node.duration = mapArm ? mapArm.C : duration;
     node.origin = origin;
     setStoredMap(node, []);
+    // A graft holds its pass at the group's inner positions, silence
+    // elsewhere (the mock's waveform draws `spans`).
+    if (mapArm && mapArm.pass) {
+        node.takes = [{ seed: 0, spans: passSpans(mapArm.pass.map, mapArm.pass.anchor, duration) }];
+    }
     if (!(state.islandQ > 0) && node.duration > 0) establishIsland(node.duration, origin);
     settleAnchors();
     reconcileTakes();
@@ -344,6 +414,9 @@ function reconcileTakes() {
         if (!committed.length) continue;
         if (p.retake) committed.forEach(m => { m.retime = 0; });
         if (p.gateStack !== null && p.gateStep >= 0) applyAutoGate(p, committed);
+        // A sole track's graft: its map moves up onto its group, inside
+        // the take's step (the snapshot is the graph before the arm).
+        if (p.hoist) hoistOntoGroup(p.hoist.clip, p.hoist.group);
         pushTakeStep(p.snap);
     }
 }
