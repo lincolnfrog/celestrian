@@ -40,6 +40,10 @@ constexpr double kEchoMinDelay = 3.0;
 constexpr double kEchoGlideMs = 120.0;
 // The repeats' rumble guard: a one-pole high-pass on the feedback.
 constexpr double kEchoHighPassHz = 80.0;
+// The echo's two lines are twins once what is written to them differs by
+// no more than this (−100 dB) for a whole line's length: a mono pass may
+// then take the place of the stereo one unheard (FxEcho::sidesDiffer).
+constexpr float kEchoTwinFloor = 1.0e-5f;
 
 /** A soft clip that is near-transparent at ordinary levels and bends
  * toward ±kEchoSaturation: the echo's feedback warms and saturates
@@ -297,6 +301,8 @@ void FxEcho::prepare(double sampleRate) {
   line_.assign((size_t)line_length, 0.0f);  // message thread only
   line_r_.assign((size_t)line_length, 0.0f);
   write_ = 0;
+  twin_countdown_ = 0;
+  sides_differ_.store(false);
   delay_s_.prepare(sr_, kEchoGlideMs);
   fb_s_.prepare(sr_, kGlideMs);
   mix_s_.prepare(sr_, kGlideMs);
@@ -352,7 +358,7 @@ float FxEcho::readAt(const std::vector<float>& line, double delay) const {
 void FxEcho::run(float* l, float* r, int n) {
   const int line_length = (int)line_.size();
   if (line_length == 0) return;  // enabled before prepare: fail silent
-  if (r != nullptr && (int)line_r_.size() != line_length) return;
+  if ((int)line_r_.size() != line_length) return;
   const double target_delay = targetDelaySamples(quantum_);
   const float fb_target = feedback.load();
   const float mix_target = mix.load();
@@ -361,11 +367,14 @@ void FxEcho::run(float* l, float* r, int n) {
     const int end = std::min(n, start + kChunk);
     // Tone: the repeats' low-pass, ~1.2 kHz (dark) … ~19 kHz (bright),
     // easing fully open at 1 so the brightest setting is unfiltered.
-    const float t = tone_s_.next(tone.load());
+    // Held to 0 … 1 here: past 1 the pole would leave the unit circle.
+    const float t = (float)tone_s_.next(juce::jlimit(0.0f, 1.0f, tone.load()));
     const float lp =
         onePole(1200.0 * std::pow(16.0, t), sr_) * (1.0f - std::pow(t, 8.0f));
-    // Mono (ping-pong is off: the chain promotes when it is on) still
-    // glides the blend, toward 0, so switching it on glides in.
+    // A mono pass has no sides to bounce between. The chain keeps the
+    // pass stereo while the sides differ (sidesDiffer), so by the time a
+    // pass is mono the blend has glided to 0 — and from there switching
+    // ping-pong on glides in.
     const double pp_glide =
         pp_s_.next(r != nullptr && ping_pong.load() >= 0.5f ? 1.0 : 0.0);
     const float pp = r != nullptr ? (float)pp_glide : 0.0f;
@@ -398,11 +407,28 @@ void FxEcho::run(float* l, float* r, int n) {
         z = v + lp * (z - v);
         (ch == 0 ? line_ : line_r_)[(size_t)write_] = z;
       }
+      if (r == nullptr) {
+        // A mono pass: the right line is the left's twin.
+        line_r_[(size_t)write_] = lp_z_[0];
+      } else if (pp > 0.0f ||
+                 std::abs(lp_z_[0] - lp_z_[1]) > kEchoTwinFloor) {
+        twin_countdown_ = line_length;
+      } else if (twin_countdown_ > 0) {
+        --twin_countdown_;
+      }
       l[i] = in_l + wet * dl;
       if (r != nullptr) r[i] = in_r + wet * dr;
       if (++write_ >= line_length) write_ = 0;
     }
   }
+  if (r == nullptr) {
+    // A mono pass leaves the right side's filters as the left's, too.
+    lp_z_[1] = lp_z_[0];
+    hp_x_[1] = hp_x_[0];
+    hp_y_[1] = hp_y_[0];
+    twin_countdown_ = 0;
+  }
+  sides_differ_.store(twin_countdown_ > 0);
 }
 
 // ===== Reverb =====

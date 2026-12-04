@@ -299,7 +299,7 @@ class EffectsTests : public juce::UnitTest {
     }
 
     beginTest("A mono pass promotes to stereo at the reverb, and at the "
-              "echo only while ping-pong is on");
+              "echo once ping-pong is on");
     {
       auto chain = dsp::FxChain::makeDefault();
       chain->prepare(sr);
@@ -325,6 +325,141 @@ class EffectsTests : public juce::UnitTest {
       m[0] = 1.0f;
       expect(!chain->run(m.data(), nullptr, 8192, false), "folded back to mono");
       expectGreaterThan(peakOf(m, 2000, 8192), 1e-3f, "the tail is there");
+    }
+
+    beginTest("Echo: ping-pong switched off on a mono pass rings out on "
+              "both sides and never steps; switched on again, nothing old "
+              "comes back");
+    {
+      const int block = 512;
+      const int burst = 8192;
+      const float two_pi = 6.28318531f;
+      /** A mono track's pass through a chain whose echo bounces, fed
+       * `input` and then silence, block by block. `right` is what the
+       * track's right side hears: the chain's right buffer while the
+       * pass is stereo, the left when it is mono. */
+      struct MonoPass {
+        std::unique_ptr<dsp::FxChain> chain;
+        dsp::FxSlot* echo = nullptr;
+        std::vector<float> input;
+        std::vector<float> left, right;
+        int fed = 0;
+        /** Runs `blocks` blocks; whether the last came back stereo. */
+        bool run(int blocks, int block_samples) {
+          bool stereo = false;
+          for (int k = 0; k < blocks; ++k) {
+            std::vector<float> l((size_t)block_samples, 0.0f);
+            std::vector<float> r((size_t)block_samples, 0.0f);
+            for (int i = 0; i < block_samples; ++i) {
+              if (fed + i < (int)input.size()) l[(size_t)i] = input[(size_t)(fed + i)];
+            }
+            fed += block_samples;
+            stereo = chain->run(l.data(), r.data(), block_samples, false);
+            left.insert(left.end(), l.begin(), l.end());
+            const std::vector<float>& side = stereo ? r : l;
+            right.insert(right.end(), side.begin(), side.end());
+          }
+          return stereo;
+        }
+      };
+      const auto bouncing = [&](std::vector<float> input) {
+        MonoPass pass;
+        pass.chain = dsp::FxChain::makeDefault();
+        pass.chain->prepare(sr);
+        pass.echo = pass.chain->slots()[2].get();
+        pass.echo->enabled.store(true);
+        pass.echo->setParam("time", 0.05);  // 2205 samples
+        pass.echo->setParam("feedback", 0.5);
+        pass.echo->setParam("mix", 1.0);
+        pass.echo->setParam("tone", 1.0);
+        pass.echo->setParam("pingpong", 1.0);
+        pass.input = std::move(input);
+        return pass;
+      };
+      const auto hann = [&](int i) {
+        return 0.5f - 0.5f * std::cos(two_pi * (float)i / (float)burst);
+      };
+
+      // A slow swell, 186 ms long: it steps nowhere, and its first repeat
+      // sounds on the left alone (the rumble guard keeps so slow a swell
+      // out of the feedback, so the right has next to nothing of it).
+      {
+        std::vector<float> swell((size_t)burst);
+        for (int i = 0; i < burst; ++i) swell[(size_t)i] = 0.5f * hann(i);
+        MonoPass pass = bouncing(swell);
+        expect(pass.run(12, block), "ping-pong promotes the mono pass");
+        const size_t switched_at = pass.right.size();
+        expectGreaterThan(
+            std::abs(pass.left[switched_at - 1] - pass.right[switched_at - 1]),
+            0.3f, "the two sides differ when the switch is thrown");
+        pass.echo->setParam("pingpong", 0.0);
+        expect(pass.run(1, block),
+               "switched off, the pass stays stereo while its sides differ");
+        // Until what ping-pong bounced has rung out, and the line it rang
+        // in has played through: then the pass is mono again.
+        int blocks = 1;
+        while (blocks < 600 && pass.run(1, block)) ++blocks;
+        expect(blocks < 600, "...and is mono again once they do not (" +
+                                 juce::String(blocks) + " blocks on)");
+        pass.run(8, block);
+        // The swell's own steepest step is 0.0002; the ping-pong blend
+        // glides in steps of a few thousandths. A side cut over to the
+        // other steps by what they differ by.
+        float worst = 0.0f;
+        for (size_t i = switched_at - 64; i + 1 < pass.right.size(); ++i) {
+          worst = std::max(worst, std::abs(pass.right[i + 1] - pass.right[i]));
+        }
+        expectLessThan(worst, 0.03f,
+                       "the right side never steps, at the switch or after");
+      }
+
+      // Three seconds of 200 Hz, which the feedback carries: its repeats
+      // fill the right line from end to end. Then silence.
+      {
+        const int sounding = 260;  // blocks
+        MonoPass pass =
+            bouncing(makeSine(200.0, sr, sounding * block, 0.5f));
+        pass.run(sounding, block);
+        expectGreaterThan(peakOf(pass.right, (size_t)((sounding - 4) * block),
+                                 (size_t)(sounding * block)),
+                          0.1f, "the repeats ring on the right");
+        pass.echo->setParam("pingpong", 0.0);
+        int blocks = 0;
+        while (blocks < 600 && pass.run(1, block)) ++blocks;
+        expect(blocks < 600, "the pass is mono once the repeats have rung out");
+        // A second of silence on the mono pass, then ping-pong again.
+        pass.run((int)(sr / block), block);
+        const size_t again_at = pass.right.size();
+        pass.echo->setParam("pingpong", 1.0);
+        expect(pass.run(1, block), "ping-pong promotes the pass again");
+        pass.run((int)(3.0 * sr / block), block);
+        expectLessThan(peakOf(pass.right, again_at, pass.right.size()), 1.0e-4f,
+                       "nothing old sounds on the right");
+        expectLessThan(peakOf(pass.left, again_at, pass.left.size()), 1.0e-4f,
+                       "...nor on the left");
+      }
+
+      // A tone past fully open is fully open: the repeats' filter stays
+      // a filter.
+      {
+        const auto repeats = [&](float tone) {
+          dsp::FxEcho echo;
+          echo.time_s.store(0.05f);
+          echo.feedback.store(0.8f);
+          echo.mix.store(1.0f);
+          echo.tone.store(tone);
+          echo.prepare(sr);
+          std::vector<float> x = makeSine(1000.0, sr, 32768, 0.5f);
+          std::fill(x.begin() + 2048, x.end(), 0.0f);
+          echo.process(x.data(), (int)x.size());
+          return x;
+        };
+        const std::vector<float> open = repeats(1.0f);
+        const std::vector<float> past = repeats(5.0f);
+        expect(past == open, "tone 5 sounds as tone 1 does");
+        expect(std::isfinite(peakOf(past)) && peakOf(past) < 2.0f,
+               "...and its repeats stay bounded");
+      }
     }
 
     beginTest("Echo: sync locks the delay to a fraction of the loop");
@@ -531,6 +666,23 @@ class EffectsTests : public juce::UnitTest {
         // so the trim is 6 − 8.1 and the total stays the saved +6.
         expectWithinAbsoluteError(old.compressor.gain_db.load(), 6.0f - 8.1f,
                                   0.001f, "old makeup keeps the level");
+      }
+      {
+        // The trim reaches ±12 dB and no further. The deepest old
+        // setting, −36 dB at 10:1 with no makeup, has an automatic
+        // makeup of 0.5 · 36 · (1 − 1/10) = 16.2 dB: the trim is held at
+        // −12, and the session loads 4.2 dB louder than it was saved.
+        dsp::CompressorSlot deep;
+        expect(deep.setParam("threshold", -36.0));
+        expect(deep.setParam("ratio", 10.0));
+        expect(deep.setParam("makeup", 0.0));
+        expectWithinAbsoluteError(
+            dsp::FxCompressor::autoMakeupDb(-36.0f, 10.0f), 16.2f, 0.001f,
+            "the deepest old setting's automatic makeup");
+        expectWithinAbsoluteError(deep.compressor.gain_db.load(), -12.0f,
+                                  0.001f,
+                                  "a level the trim cannot keep is held at "
+                                  "the trim's edge");
       }
       {
         dsp::CompressorSlot old;
