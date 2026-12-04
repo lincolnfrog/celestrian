@@ -30,7 +30,9 @@ export default class SummaryReporter {
             this.flaky.push(`\`${where}\` ${name}`);
         } else {
             this.counts.failed++;
+            // The message carries the terminal's colour codes: strip them.
             const first = (result.error?.message || '').split('\n')[0]
+                // eslint-disable-next-line no-control-regex
                 .replace(/\x1b\[[0-9;]*m/g, '').slice(0, 200);
             this.failed.push(`\`${where}\` ${name}${first ? ` — ${first}` : ''}`);
         }
