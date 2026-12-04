@@ -1985,6 +1985,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     gap: 6px;
     margin: 3px 0;
 }
+.fx-param.inactive { opacity: 0.4; }  /* e.g. the echo's time while synced */
 .fx-param-name { font-size: 0.62rem; color: var(--text-dim); }
 .fx-param-value { font-size: 0.62rem; color: var(--text); text-align: right; white-space: nowrap; }
 .fx-param input[type="range"] {

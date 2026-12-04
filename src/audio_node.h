@@ -558,11 +558,13 @@ class AudioNode {
    * with the Q-V1 stereo promotion. `stereo_in` says whether (l, r)
    * already carry two live channels; `r` may be null on a pure-mono
    * path (promotion then folds back internally). Returns whether the
-   * caller's buffers now hold stereo. */
+   * caller's buffers now hold stereo. `quantum` is the loop's length
+   * (the context's), for the slots that lock to it. */
   bool fxProcess(float* l, float* r, int n, bool stereo_in,
-                 const juce::MidiBuffer* live_midi = nullptr) const {
+                 const juce::MidiBuffer* live_midi = nullptr,
+                 int64_t quantum = 0) const {
     fx_scope_.capture(l, stereo_in ? r : nullptr, n);
-    return chain_.load()->run(l, r, n, stereo_in, live_midi);
+    return chain_.load()->run(l, r, n, stereo_in, live_midi, quantum);
   }
 
   /** This block's live MIDI for THIS node's fx pass: the context's

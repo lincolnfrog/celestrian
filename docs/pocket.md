@@ -5,7 +5,7 @@
 > `src/dsp/pocket.h`, `src/headless/pocket_rig.cc`,
 > `tests/pocket_tests.cc`. Nothing is in the app. The owner has
 > listened to three files of one run (2026-12-03, §9.1); no pick of the
-> present measurement, v5, has been heard.** "Pocket" is a working name
+> present measurement, v6, has been heard.** "Pocket" is a working name
 > (Q-P8). §12
 > records each question, the recommendation and the ruling; a section
 > whose question is ruled states law, and one that is not says so and
@@ -268,7 +268,14 @@ listening. What a cell holds — in 4/4, in 7/4, swung — is never named.
   rings stand clearly apart — a cell on the one and a cell on the other
   have nothing in common in that band, however alike their strokes.
   Where they do not part, the ring has no say: a take played on one
-  sound is measured by its strokes alone.
+  sound is measured by its strokes alone. The two sounds are read among
+  the cells that stand in a place by their strokes: an odd cell — a
+  crash at the end, a fill, a bar of near silence — has no say in what
+  they are. And **a cell is on one sound or the other, wholly**: two
+  bars on the hi-hat are exactly as alike as their strokes, however much
+  tighter the hi-hat was held in one than in the other. Only a cell
+  whose ring falls in the narrow middle between the two is between
+  them, and alike to each in part.
 - **Alike is the take's own measure.** How alike two cells are is
   judged against how alike cells ever are in that take (§3.8): a steady
   player and a loose one are each held to their own best.
@@ -441,7 +448,7 @@ re-times unless you do (loop_selection.md §9), and the ↺ is yours.
 ### 3.8 Starting values
 
 To be tuned by ear. None is law. The values are those of **measurement
-v5** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
+v6** — the fields of `pocket::Tuning` (`src/dsp/pocket.h`), the one place
 they live; a change to any, or to the method, raises
 `kMeasurementVersion`, and a scoreboard row (§9.1) names the version it
 was measured with. A value given out of range is brought into it before
@@ -455,9 +462,10 @@ toll no less than nothing, a share between 0 and 1.
 | a hit | a rise of 0.5 or more **over the band's held level**, in the level compressed about a knee 30 dB under the band's loud level; two hits of a band at least 30 ms apart, peak from peak and start from start |
 | the held level falls | 40 dB a second in the low band, 100 in the mid, 150 in the high |
 | fingerprint blur (so a few ms do not break a likeness) | ±20 ms — half the lean's reach |
-| a stroke's ring | the least the band's level falls to, read in 20 ms stretches from the end of the stroke's first 20 ms to the band's next hit, in dB against the level of those first 20 ms; never read under −30 dB (below that it tells the room, not the drum); a stroke followed sooner than 40 ms is not read |
+| a stroke's ring | the least the band's level falls to, read in 20 ms stretches from the end of the stroke's first 20 ms to the band's next hit, the last stretch ending at that hit, in dB against the level of those first 20 ms; never read under −30 dB (below that it tells the room, not the drum); a stroke followed sooner than 40 ms is not read |
 | a cell's ring, in a band | the mean over the shorter-ringing half of its strokes, each counted by how hard it is |
-| one sound or two, in a band | the cells' rings parted in the two lots that lie closest about their own means, three cells or more in each: lots under 5 dB apart are one sound, and the ring is left out; 10 dB or more are two, and a cell on the one shares nothing in that band with a cell on the other; between, in proportion |
+| one sound or two, in a band | the rings of the cells that stand in a place by their strokes alone, parted in the two lots that lie closest about their own means, three cells or more in each: lots under 5 dB apart are one sound, and the ring is left out; 10 dB or more are two, and a cell on the one shares nothing in that band with a cell on the other; between, in proportion |
+| which sound a cell is on | the nearer, wholly — unless its ring lies in the middle fifth of the way from the one sound's mean to the other's, where it is between them by its share of that fifth. A cell may so ring four tenths of the way towards the other sound and be wholly on its own: 4 dB where the two are 10 apart. A cell with no stroke to read stands half way |
 | how alike cells ever are, in one take | the 90th percentile of its likenesses |
 | alike, for one groove | 0.75 or more **of how alike cells ever are in that take** |
 | two places that are one | usual cells 0.85 alike |
@@ -664,6 +672,88 @@ the eleven kits, by the numbers:
 **The ring's five numbers, and the half way that puts two places on
 different sounds, are new at this pass**: set on the made takes and the
 eleven kits, heard by nobody. What the ring cannot do is in §11.
+
+**What v6 changed (2026-12-03): a third review.** A third adversarial
+review, of v5's ring, made six points on the measurement and three on
+the rig, the survey and this folder's index. Each was reproduced on a
+made take, on v5 as it stood, before anything was touched. Three move
+the measurement:
+
+- **Cells on one sound stood apart by their rings.** v5 laid a cell
+  between the two lanes by how far its ring stood from the short
+  sound's mean to the long one's, in a straight line. A hi-hat held
+  tighter in one bar than the next, beside a ride — its bars ringing
+  −26.9 to −19.9 dB — put bars with the same strokes at different turns,
+  and they read up to 0.053 less alike than with the ring left out. A
+  cell is now on the nearer sound wholly, and only the middle fifth of
+  the way is between the two (the table above). Every pair of cells on
+  one sound in that take is as alike as its strokes, to 0.0001.
+- **Odd cells had a say in what the sounds are.** The two lots were
+  parted among every cell with a stroke to read. Three unlike bars of
+  crashes at the end of forty bars on one hi-hat made a second sound of
+  themselves: a full turn in the mid band and the top. The lots are now
+  parted among the cells that stand in a place by their strokes alone.
+  The places are formed; the sounds are read among their cells; each
+  cell is turned to its sound; and the places are formed once more. A
+  take that reads one sound is done at the first forming, and is v4's
+  take as before. The take with the crashes reads one sound in every
+  band and the likenesses it has with the ring left out.
+- **The last stretch before the next stroke was not read.** A ring was
+  read in whole 20 ms stretches counted from the stroke, and what was
+  left before the next one — up to 19 ms — was dropped. The same open
+  hi-hat with its strokes 99 ms apart and 101 ms apart read −14.7 and
+  −16.3 dB. The last stretch now ends at the next stroke, and the two
+  read within 0.8 dB.
+
+Three are left as they are, with what was measured, as limits (§11):
+
+- **No test that two lots are really two sounds.** A hi-hat opened
+  little by little over forty bars is cut in two. The review asked for
+  the lots to be held against their own spreads. On that made take they
+  stand 2.4 times their summed spreads apart; two true sounds 10 dB
+  apart stand 2.0 to 2.5. No such test tells the one from the other.
+- **A ring is read up to the next stroke**, so the same cymbal struck
+  twice as fast reads longer. A level at a fixed time after the stroke
+  was tried under v5 and tells 20260910-01's ride from its hi-hat by 2
+  or 3 dB; a rate of fall is untried.
+- **A cell with no stroke to read stands half way.** The other choices
+  — the short sound, or the take's commoner one — each say something of
+  the cell that was not measured.
+
+With the ring left out the ten kits still read as under v4, to the last
+hit, place, cost and candidate.
+
+**It did not do what the review expected of two kits.** The review took
+the first point to be why 20260915-01's and 20261107-01's picks moved
+under v5 without crossing sounds, and expected v4's picks back once it
+was mended. Neither came back, and the cause in each is the parting
+itself, not the straight line (§9.1, the v6 row). What the second point
+did is plainer: no kit reads two sounds in the mid band any more, where
+all five did — the longer-ringing lot there was odd cells, three of
+them in 20260910-01 — and 20261018-01, whose shorter-ringing lot on
+top was three odd cells, reads one sound and is v4's take again to the
+last cost.
+
+Three are not the measurement:
+
+- **The owner's region began on the Q line**, in the rig's file, with
+  the file's fade-in over its first downbeat. It begins a lead before
+  the line, as a pick's file does (§9.1).
+- **The rig's seam fade was held to half the shortest piece** of a
+  loop, so a region whose edge fell a few ms past a Q line would have
+  had every seam of its file cut nearly hard. It is shortened only by
+  how close two seams lie. No corpus region has so short a piece; the
+  files of the ten kits are smoothed as before.
+- **The survey's `isOneTakeStack` read a clip's origin and length as
+  Q-counts whether or not its project has a Q.** They are read as every
+  other position is (`positionSamples`). The corpus reads the same,
+  byte for byte: the 50 units are the same 50.
+
+And docs/README.md said of this document "unbuilt"; it names Phase P0.
+
+**The fifth of the way that is between two sounds is new at this
+pass**: set on the made take above — a third was too wide for it — and
+heard by nobody.
 
 ---
 
@@ -917,9 +1007,14 @@ looped twice — the owner's region and Pocket's best of that length as
 place: from the Q line inside it and round, wherever its edges lie (a
 region from 16.6Q to 17.6Q is heard from 17Q). Until the run of
 2026-12-03 16:01 it was written from its left edge, so four of the ten
-began part-way through the phrase. Each seam in them is smoothed as the engine's seam fade
-would smooth it (kernel.md §2), and each file fades in and out over the
-same 4 ms. Which of A and B is whose is in
+began part-way through the phrase. Its file begins 30 ms before that
+line — the longest lead, and what the loop plays there — so it has
+faded in before its first downbeat, as a pick's file has, which is cut
+a lead before its line; until v6's run it began on the line, and the
+fade-in lay over the downbeat. Each seam in them is smoothed as the
+engine's seam fade would smooth it (kernel.md §2), and each file fades
+in and out over the same 4 ms — shortened only where two seams, or a
+seam and an edge of the file, lie closer than two fades. Which of A and B is whose is in
 `blind_key_v<version>_<stamp>.txt`, beside that folder and not in it,
 and is thrown afresh for every run: a key read once gives nothing away
 about the next. Every file carries the version and the stamp, so no run
@@ -1031,6 +1126,28 @@ what v5 changed). Run `20261203-164249`, held against v4's run
 | time to measure | 64 to 101 ms of processor time per six minutes of take (v4's run: 53 to 75, on the same machine, not a quiet one — how much of the rise is the ring was not separated); scaled to eight mics, 83 to 157 ms — within 250 ms for 10 of 10. Choosing: 1 ms at most |
 | judged by ear | **no** — not the new picks, and not whether the two sounds Pocket reads in five kits are two sounds to him |
 
+**v6** reads the two sounds among the cells that stand in a place, and
+puts a cell on one sound wholly (§3.8, what v6 changed). Run
+`20261203-194331`, held against v4's run `20261203-160101` and v5's
+above. v5's row stands as a record: its picks are not this
+measurement's.
+
+| | v6 · 2026-12-03 |
+|---|---|
+| a groove at all | 10 of 11, as v5; 20260922-04 is still left as played |
+| one sound or two | **six kits read one sound in every band** and are v4's to the last hit, place, cost and candidate: v5's five and **20261018-01**, whose top band's two lots now stand 4 dB apart (−21.5 and −17.5). **Four read two, in the top band only**: 20260910-01 (−29.6 and −18.4 dB), 20260915-01 (−30.0 and −19.2), 20261024-01 (−29.9 and −19.5) — each a full turn — and 20261107-01 (−30.0 and −23.6: 6.4 dB apart, 0.29 of a turn). No kit reads two in the mid band, where v5 read all five so |
+| 20260910-01, the take he named | still two grooves: 27 cells on the short sound and **9 on the long** (21–23, 26–30, 32; 25 and 31 are odd). Cell 24 rings −24.4 dB, in the middle fifth, and stands a third of the way to the long sound; it is held with the short one's groove and no pick takes it. The 15–20 s pick is **18–19 + 42–44**, as v5's, every cell on the short sound; the 8Q pick is 10–11 + 14–15 + 18–19 + 42–43, as v5's. Another steps to the long sound's groove (Q-P2): **23 + 26–29**, at 30.2 a Q with a 17 ms lean step — where v5's, from seven cells, cost 44 with an 18 dB ringing step |
+| 20260915-01 | **v4's pick did not come back.** Grooves of 5 and 3, as v5; the pick is 19–21 (30.5 a Q, a 13 dB ringing step at the wrap), as v5's, where v4's was 18–19 + 21, clean at 26.0. The cause is the parting, not how a cell was laid between the sounds: under v4 cell 24, on the short sound, stood in one place with 18–22, on the long. Cell 24 is odd now; without it that place has five cells and other usual places; cell 18's head leans 39 ms ahead where it leaned none (38 of its hits are laid, of 45 before), and v4's wrap from 21 to 18 now carries that step. Cells 19, 20 and 21 cost less than under v4 (12.9, 50.3 and 13.4, from 14.9, 58.0 and 16.8) and 18 more (40.7 from 37.7) |
+| 20261107-01 | **nor did this one.** One groove of 23 (v4: 22; v5: 20), 12 odd. The pick is 29–30 (26.5 a Q, seams clean) where v4's was 21–22 (22.1, clean) and v5's 7–8. The take's last seven cells, 28–34, ring longer on top than the 28 before them, which all read −30 dB. Every pair among those 28 is exactly as alike as under v4; the seven are a tenth less like them in the top band. That is enough to form this take's places elsewhere — its cells a pattern apart are 0.29 alike — and five cells of v4's groove are odd now (19, 21, 22, 24, 28), 21–22 among them, and six that were odd are in it (2, 11, 12, 20, 25, 26). The places hold as v4's at a turn of 0.11 and have moved by 0.29 (tried by the gap under which two lots are one sound: 6.0 dB and 5) |
+| 20261024-01 | grooves of 60, 7 and 4, as v5. The pick is 70–73 + 81 + 83–85 + 94–96 + 104, with an 11 dB ringing step from 85 to 94, where v5's ended 104–107 with clean seams. Both cost 18.6 a Q; every one of those cells is in the same place and on the same sound in both, and their costs moved by 2 or 3 |
+| the 15–20 s pick | the same cells as v4 for 6, as v5 for 8. 2Q to 12Q, 15.2 s to 20.3 s; 7 unbroken runs, 3 spliced (two, two and five pieces); spread ±8 to ±14 ms, ±10 in the middle; 5 with every seam clean, 1 clean by §3.7's whole rule; the rest name a ringing step (4) or a lean step (1) |
+| odd cells | 8 to 45 a take, 213 in all (v4: 209; v5: 217) |
+| the owner's region, as whole cells | Pocket's own best loop of that length for none of the ten; among the first three for 2; it holds a cell Pocket never chooses for 4; it costs 1.1 to 7.7 times Pocket's best per Q, 2.2 in the middle |
+| …among the unbroken runs, and the loops, Pocket may choose | among the runs: the cheapest quarter for 4 kits of the ten, and no more in the cheapest half; among the loops: 3 and 4 |
+| time to measure | 68 to 130 ms of processor time per six minutes of take, on a machine other work was using; scaled to eight mics, 90 to 149 ms — within 250 ms for 10 of 10. A take of two sounds forms its places twice. Choosing: 1 ms at most |
+| the WAVs | his region's file begins 30 ms before its Q line (above); A and B are thrown afresh |
+| judged by ear | **no**. The first things to listen for: whether 20260915-01's and 20261107-01's picks are worse than v4's, which are in v4's run; and whether the last bars of 20261107-01 are another sound to him at all |
+
 **20260922-04 has a groove, and it is not on the Q's lines.** The owner
 listened to the take (2026-12-03): its first half is experiments that
 settle on nothing, and about its last half is one clear groove — which
@@ -1083,7 +1200,11 @@ The first three are pinned for the case with Q by
   now and then (still two), and bar about (one groove, a figure of
   two); and what is no second sound — a take on one sound, read to the
   last cost as with the ring left out; a room that hisses louder in
-  half the take; a crash on every fourth one; bars that drop hats.
+  half the take; a crash on every fourth one; bars that drop hats;
+  three unlike bars of crashes at the end. A hi-hat held tighter in some
+  bars than in others beside a ride: every pair of cells on one sound is
+  as alike as with the ring left out. The same open hi-hat with its
+  strokes 99 ms and 101 ms apart rings the same.
 - **Every candidate is a legal region**: rising and disjoint pieces, at
   most eight, inside the take; every jump a whole number of Q; the
   period a whole multiple of Q — judged by `commitMap` itself.
@@ -1144,10 +1265,39 @@ The first three are pinned for the case with Q by
   - **Three sounds in one band** are read as two: the rings are parted
     in two lots, and the third falls in with the nearer.
   - **Strokes closer than their own dying away.** A ring is read up to
-    the band's next stroke, so fast strokes on a closed hi-hat have less
-    time to fall and read longer than slow ones on the same hi-hat. A
-    take that doubles its right hand half way through may read as two
-    sounds. No made take or corpus kit was built to show how far.
+    the band's next stroke, so fast strokes have less time to fall and
+    read longer than slow ones on the same cymbal. A made take on one
+    half-open hi-hat (35 ms to fall to 1/e), twenty bars in eighths and
+    twenty in sixteenths at a 1 s Q, reads −25.8 and −10.1 dB: two
+    sounds, two grooves of twenty. By their strokes alone the forty bars
+    are one place, 0.93 alike, and a pick splices eighths with
+    sixteenths. So the misreading parts what a pick should arguably not
+    mix; it is a misreading all the same, and a take whose right hand
+    doubles for a bar now and then may lose those bars. The level at a
+    fixed time after the stroke does not mend it — tried on
+    20260910-01, it tells its ride from its hi-hat by 2 or 3 dB
+    (§3.8). A rate of fall, dB a second over the gap, is untried.
+  - **One sound that changes little by little** is cut in two where its
+    cells part best. A made hi-hat opened evenly over forty bars, from
+    12 ms to 75 ms, reads lots at −28.7 and −16.3 dB, fully two sounds,
+    and grooves of 22 and 18 with the cut between bars 17 and 18. No
+    test for "really two" is built. The ring's floor piles the closed
+    bars at −30 dB (twelve of the forty), which draws the lower lot
+    tight: the two lots stand 2.4 times their summed spreads apart,
+    where two true sounds 10 dB apart read 2.5 if each scatters by 2 dB
+    and 2.0 if by 2.5. A test strict enough to refuse this take would
+    refuse a ride beside a loosely held hi-hat, which is the complaint
+    v5 was built for. The cut costs a pick little — it keeps to bars
+    that ring alike — and each groove has fewer cells to choose from.
+  - **A cell none of whose strokes can be read** — every one followed
+    within 40 ms, a roll that fills the cell — stands half way between
+    the two sounds, and is alike to each in part.
+  - **A groove by its strokes that is none once its sounds count.** The
+    places are formed by the strokes alone, and again with each cell
+    turned to its sound; a take that clears the groove floor the first
+    time and not the second is left as played. No made take or corpus
+    kit does. Whether such a take should be picked from by its strokes
+    alone has not been put to the owner.
   - **A fill you play the same way, on another sound,** is a place of
     its groove only when it comes often enough: places on different
     sounds need a quarter of each one's successions between them, which
@@ -1160,11 +1310,27 @@ The first three are pinned for the case with Q by
     20260910-01 stand further apart than in the sum; reading a mic by
     itself is not built.
   - **A cell between the two** — half its strokes on each, or a few
-    ride strokes in a hi-hat bar — stands part of the way and is alike
-    to both in part. In 20260910-01 cell 24, inside the stretch that
-    rings on, reads 6 dB off the one sound and 7 off the other and is
-    held with the short one's groove; no pick takes it. Nobody has
-    listened to what it is.
+    ride strokes in a hi-hat bar — is on the nearer sound wholly unless
+    its ring falls in the middle fifth of the way, and there it is
+    alike to both in part. In 20260910-01 cell 24, inside the stretch
+    that rings on, reads 5 dB off the one sound and 6 off the other,
+    stands a third of the way to the long one and is held with the
+    short one's groove; no pick takes it. Nobody has listened to what
+    it is. A cell a hair to either side of that fifth is on one sound
+    as wholly as any other: the edge is as sharp as the fifth is
+    narrow.
+  - **Two sounds a little apart move a loose take's places.** Lots 5 to
+    10 dB apart turn the cells in part. In 20261107-01 a turn of 0.29
+    — its last seven cells a tenth less like the rest in the top band
+    — formed the take's places elsewhere and moved its pick (§9.1). At
+    0.11 nothing moved. Whether those bars are another sound to the ear
+    is unheard; where the gap that counts as one sound should stand
+    (5 dB) is that question.
+  - **A place parted by sound is a smaller place.** Its usual places
+    are found among fewer cells, and a cell's lean and cost with them.
+    In 20260915-01 the long sound's place lost one short-sound cell and
+    v4's clean pick became a dearer one with a seam the verdict names
+    (§9.1).
 - **A take with no low drum** still shows low hits where its loud
   strokes land: the low band is read from a thinned signal, and what is
   far above it leaks in. They sit on real strokes, so they do no harm

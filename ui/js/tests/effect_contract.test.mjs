@@ -17,7 +17,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { EFFECT_SCHEMA } from '../effect_schema.js';
+import {
+    EFFECT_SCHEMA, eqMidFreqHz, eqLowCutHz, COMP_CHARACTERS, COMP_RATIOS,
+    COMP_AMOUNT_RANGE_DB, ECHO_SYNC,
+} from '../effect_schema.js';
 import { EQ_BANDS } from '../fx_viz.js';
 import { repoRoot } from './helpers.mjs';
 
@@ -63,7 +66,7 @@ test('the parser finds every built-in and its clamps', () => {
     }
     assert.deepEqual(clamps.finish, { amount: [0, 1], target: [-18, -9] });
     // One known value, so a regex that matched the wrong numbers fails here.
-    assert.deepEqual(clamps.compressor.makeup, [-12, 24]);
+    assert.deepEqual(clamps.compressor.gain, [-12, 12]);
 });
 
 test('every schema slider spans exactly the engine\'s clamp', () => {
@@ -108,8 +111,40 @@ test('the EQ curve is drawn from the engine\'s band placement', () => {
     assert.deepEqual({ ...EQ_BANDS }, {
         lowShelfHz: constant('kLowShelfHz'),
         midPeakHz: constant('kMidPeakHz'),
+        midFreqLowHz: constant('kMidFreqLowHz'),
+        midFreqHighHz: constant('kMidFreqHighHz'),
         midQ: constant('kMidQ'),
         highShelfHz: constant('kHighShelfHz'),
         shelfSlope: constant('kShelfSlope'),
+        lowCutLowHz: constant('kLowCutLowHz'),
+        lowCutHighHz: constant('kLowCutHighHz'),
     });
+    // The schema's dial readouts use the same mapping.
+    assert.equal(eqMidFreqHz(0), EQ_BANDS.midFreqLowHz);
+    assert.ok(Math.abs(eqMidFreqHz(0.5) - EQ_BANDS.midPeakHz) < 1e-9);
+    assert.ok(Math.abs(eqMidFreqHz(1) - EQ_BANDS.midFreqHighHz) < 1e-9);
+    assert.equal(eqLowCutHz(0), 0);
+    assert.ok(Math.abs(eqLowCutHz(1) - EQ_BANDS.lowCutHighHz) < 1e-9);
+});
+
+test('the compressor\'s characters and amount range are the engine\'s', () => {
+    const src = source('src/dsp/effects.cc');
+    const table = src.match(/kCharacterTable = \{\{([\s\S]*?)\}\};/);
+    assert.ok(table, 'kCharacterTable not found in effects.cc — parser broken?');
+    const ratios = [...table[1].matchAll(/\{\s*([\d.]+)f,/g)].map(m => Number(m[1]));
+    assert.deepEqual(ratios, COMP_RATIOS);
+    assert.equal(COMP_CHARACTERS.length, COMP_RATIOS.length);
+    const header = source('src/dsp/effects.h');
+    const range = header.match(/kAmountRangeDb = ([\d.]+)f/);
+    assert.ok(range, 'kAmountRangeDb not found — parser broken?');
+    assert.equal(Number(range[1]), COMP_AMOUNT_RANGE_DB);
+});
+
+test('the echo\'s sync choices are the engine\'s fractions of the loop', () => {
+    const header = source('src/dsp/effects.h');
+    const list = header.match(/kSyncFractions = \{([\s\S]*?)\};/);
+    assert.ok(list, 'kSyncFractions not found — parser broken?');
+    const fractions = list[1].split(',').map(t => t.trim()).filter(Boolean)
+        .map(t => Function(`return (${t})`)());
+    assert.deepEqual(fractions, ECHO_SYNC.map(s => s.fraction));
 });

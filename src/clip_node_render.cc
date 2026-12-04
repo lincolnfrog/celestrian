@@ -243,7 +243,7 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
       bool out_stereo = stereo;
       if (fxIsLive()) {
         out_stereo = fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n,
-                               stereo, liveMidiFor(context));
+                               stereo, liveMidiFor(context), context.quantum);
       }
       content_rendered = true;
       sumOutputStage(output_channels, num_output_channels, out_stereo, n);
@@ -300,7 +300,8 @@ void ClipNode::renderLiveTail(float* const* output_channels,
       live = &render_midi_;
     }
     out_stereo =
-        fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, stereo, live);
+        fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, stereo, live,
+                  context.quantum);
   }
   sumOutputStage(output_channels, num_output_channels, out_stereo, n);
 }
@@ -664,7 +665,7 @@ void ClipNode::renderMidi(float* const* output_channels,
   // Mono silence in; the chain promotes at the instrument slot and the
   // synth overwrites: stereo out.
   fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, /*stereo_in=*/false,
-            &render_midi_);
+            &render_midi_, context.quantum);
 
   // A MIDI clip's gate sits on the instrument's OUTPUT: a silenced clip
   // still feeds its instrument, so nothing hangs.

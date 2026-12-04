@@ -151,6 +151,7 @@ class Vst3SlotTests : public juce::UnitTest {
       echo_slot->setParam("time", 0.05);
       echo_slot->setParam("mix", 0.8);
       echo_slot->setParam("feedback", 0.0);
+      echo_slot->setParam("tone", 1.0);  // undarkened: exact taps
       echo_slot->enabled.store(true);
       slot->enabled.store(true);
 

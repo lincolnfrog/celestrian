@@ -719,7 +719,7 @@ test.describe('Effects rack', () => {
         const comp = row.locator('.fx-card[data-fx="compressor"]');
 
         // The compressor on, the transport somewhere loud (the mock's
-        // scope peak there is well above the threshold).
+        // scope peak there is well above the default amount's threshold).
         await comp.locator('.fx-power').click();
         await page.evaluate(() => {
             window.__celestrianTest.setIsPlaying(true);
@@ -780,7 +780,7 @@ test.describe('Effects rack', () => {
         await laneOf(page, 'clip-1').locator('.fx-btn').click();
         const card = page.locator('.fx-card[data-fx="echo"]');
         const slider = card.locator('input[data-key="mix"]');
-        const label = card.locator('.fx-param-value').nth(2);
+        const label = slider.locator('..').locator('.fx-param-value');
         const feedback = card.locator('input[data-key="feedback"]');
         const echo = async () => (await chainOf(page, 'clip-1')).echo;
         const box = await slider.boundingBox();

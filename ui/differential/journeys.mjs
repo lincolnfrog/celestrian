@@ -1753,8 +1753,10 @@ journey('fx/chain', async s => {
 journey('fx/parameter-range', async s => {
     await s.create('@A');
     await s.callLive('setSlotParam', '@A', s.slot('@A', 'eq'), 'low', 300);
-    await s.callLive('setSlotParam', '@A', s.slot('@A', 'compressor'), 'ratio', 0);
+    await s.callLive('setSlotParam', '@A', s.slot('@A', 'compressor'), 'character', -3);
     await s.callLive('setSlotParam', '@A', s.slot('@A', 'echo'), 'time', 9);
+    await s.callLive('setSlotParam', '@A', s.slot('@A', 'echo'), 'sync', 12);
+    await s.callLive('setSlotParam', '@A', s.slot('@A', 'eq'), 'lowcut', 2);
     await s.callLive('setSlotParam', '@A', s.slot('@A', 'reverb'), 'mix', -1);
 });
 
@@ -1764,7 +1766,7 @@ journey('fx/root-and-group', async s => {
     await s.call('moveChainSlot', '@ROOT', s.slot('@ROOT', 'echo'), 0);
     await s.call('moveChainSlot', '@G', s.slot('@G', 'reverb'), 1);
     await s.callLive('setSlotEnabled', '@ROOT', s.slot('@ROOT', 'compressor'), true);
-    await s.callLive('setSlotParam', '@ROOT', s.slot('@ROOT', 'compressor'), 'threshold', -30);
+    await s.callLive('setSlotParam', '@ROOT', s.slot('@ROOT', 'compressor'), 'amount', 0.8);
     await s.callLive('setSlotEnabled', '@G', s.slot('@G', 'reverb'), true);
 });
 
