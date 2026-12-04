@@ -176,6 +176,25 @@ chain shapes the summed group, so stack reverb wets the whole kit. A
 held slider is never overwritten by the 50 ms tick (display law 2,
 applied to inputs).
 
+**The four built-ins** (`src/dsp/effects.h`, rebuilt 2026-12-03) aim
+for simple and great-sounding over feature lists:
+
+| Card | Dials | What it does |
+|---|---|---|
+| EQ | cut · low · mid · freq · high | 12 dB/oct low-cut (0 = off, else 20–400 Hz), shelves at 120 Hz / 6 kHz, a mid bell swept 200 Hz–5 kHz on a log dial |
+| Compressor | amount · feel · gain | one dial sets the threshold (0 … −36 dB); feel picks Gentle (2:1, RMS, slow) / Punch (4:1, lets the attack through) / Squash (10:1, fast); soft knee; auto makeup gives back half the full-scale reduction, `gain` trims ±12 dB on top |
+| Echo | time · sync · fdbk · tone · pong · mix | `sync` locks the delay to 1/2 … 1/16 of Q (Q is one bar; halved until it fits the 2 s line), else `time`; each repeat passes a low-pass (`tone`) and the feedback a rumble guard and soft saturation; ping-pong bounces the repeats L→R; a new time GLIDES like tape |
+| Reverb | size · tone · mix | an 8-line modulated feedback delay network after four diffusers; size sets the decay (≈0.4–8 s) and a 5–40 ms pre-delay; tone sets the tail's brightness; the wet signal is cut below 150 Hz |
+
+**No dial clicks.** Every parameter glides (~30 ms) into the DSP, so a
+drag, an undo or a jump never steps the signal. On a mono track the
+reverb, and the echo while ping-pong is on, promote the pass to stereo
+(vst3.md §3.3). Old sessions load at their saved level: a compressor's
+`threshold` becomes the amount that puts it there, its `ratio` the
+nearest feel (split at 2.8:1 and 6.3:1), and its `makeup` the trim minus
+the automatic makeup the new curve adds; attack and release are
+dropped. A reverb's `damp` becomes `1 − tone`.
+
 **Visualizations.** Every card carries a live canvas fed by the chain's
 SCOPE. The audio thread only copies the pre-chain signal into a
 2048-sample ring; the 24-bin Goertzel spectrum, peak, and compressor GR
@@ -186,9 +205,9 @@ picture.
 | Card | Drawing |
 |---|---|
 | EQ | spectrum bars under the bands' analytic response curve — `fx_viz.js` ports the SAME RBJ math as the DSP, so the drawn curve IS the biquads (unit-pinned) |
-| Compressor | scrolling peak envelope in dB space, threshold as a red dashed line, top-down GR meter + readout |
-| Echo | tap timeline (dry pulse, then repeats at k·time with mix·fb^(k−1) heights), breathing with the live peak |
-| Reverb | exponential tail scaled by mix, length from size/damp |
+| Compressor | scrolling peak envelope in dB space, the amount's threshold as a red dashed line, top-down GR meter + readout |
+| Echo | tap timeline (dry pulse, then repeats at k·delay — the synced delay when sync is on — with mix·fb^(k−1) heights, alternating colour with ping-pong), breathing with the live peak |
+| Reverb | exponential tail scaled by mix, length from the engine's decay for the size, a little shorter when dark |
 
 **Scope gating.** Capture is gated on the panel being OPEN
 (`setEffectScope`, called by the fx chip toggle) — no watcher, no copy,
@@ -197,7 +216,8 @@ zero audio-thread cost for closed panels. An open panel's chain is
 the spectrum and threshold-vs-peaks display work BEFORE committing to an
 effect. The ring exists solely for the spectrum — every other display
 consumes block peaks, and a spectrum cannot be derived from peaks.
-Compressor makeup is an output trim, −12..+24 dB.
+The compressor's `gain` is an output trim, −12..+12 dB, on top of its
+automatic makeup.
 
 **Durable spectrum.** The EQ card draws a cream line over the live bars:
 a weighted HIGH-WATER MARK, not an average. `holdSpectrum` in

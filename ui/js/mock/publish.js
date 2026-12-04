@@ -20,6 +20,7 @@ import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
 import { ensureEffects } from './effects.js';
+import { COMP_RATIOS, compThresholdDb } from '../effect_schema.js';
 import { getCalibrationSamples } from './devices.js';
 import { getSampleRate, toSeconds } from './rate.js';
 
@@ -95,8 +96,11 @@ function publishedEffects(node) {
     const peak = live * (0.35 + 0.3 * Math.abs(Math.sin(t * 2.1 + 0.4)));
     const comp = chain.find(s => s.type === 'compressor');
     const peakDb = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
-    const gr = comp && comp.enabled && peakDb > comp.threshold
-        ? (peakDb - comp.threshold) * (1 - 1 / comp.ratio) : 0;
+    // The compressor's static curve, hard-kneed (engine FxCompressor).
+    const thr = comp ? compThresholdDb(comp.amount) : 0;
+    const ratio = comp ? COMP_RATIOS[Math.round(comp.character)] || 4 : 4;
+    const gr = comp && comp.enabled && peakDb > thr
+        ? (peakDb - thr) * (1 - 1 / ratio) : 0;
     const spectrum = Array.from({ length: 24 }, (_, i) =>
         Math.max(0, Math.min(1, 0.72 - i * 0.022 + 0.2 * Math.sin(t * 3 + i * 0.7))) * live);
     return { chain, scope: { spectrum, peak, gr } };

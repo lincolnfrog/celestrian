@@ -295,9 +295,9 @@ test('effects: fx rows from view state, fxCount on lanes', () => {
     const effects = {
         chain: [
             { slot: 's-eq', type: 'eq', enabled: true, low: 3, mid: 0, high: 0 },
-            { slot: 's-comp', type: 'compressor', enabled: false, threshold: -18, ratio: 4, attack: 10, release: 100, makeup: 0 },
-            { slot: 's-echo', type: 'echo', enabled: true, time: 0.35, feedback: 0.35, mix: 0.35 },
-            { slot: 's-verb', type: 'reverb', enabled: false, size: 0.5, damp: 0.5, mix: 0.3 },
+            { slot: 's-comp', type: 'compressor', enabled: false, amount: 0.5, character: 1, gain: 0 },
+            { slot: 's-echo', type: 'echo', enabled: true, time: 0.35, sync: 0, feedback: 0.35, tone: 0.5, pingpong: 0, mix: 0.35 },
+            { slot: 's-verb', type: 'reverb', enabled: false, size: 0.5, tone: 0.5, mix: 0.3 },
         ],
     };
     const c = clip(2, { effects });
