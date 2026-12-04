@@ -296,8 +296,8 @@ jobs:
         run: |
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
           if (-not (Test-Path $cdb)) { Write-Host "cdb not installed"; exit 0 }
-          $dump = '.lastevent; .ecxr; kb 60; q'
-          & $cdb -g -G -lines -y build -c "sxi bpe; sxi 80000003; sxe -c `"$dump`" av; sxe -c `"$dump`" sov; sxe -c `"$dump`" c0000409; sxe -c `"$dump`" 40000015; sxd -c2 `"$dump`" eh; g" ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+          $dump = '.lastevent; kn 80; q'
+          & $cdb -G -lines -y build -c "sxi bpe; sxi 80000003; sxe -c `"$dump`" av; sxe -c `"$dump`" sov; sxe -c `"$dump`" c0000409; sxe -c `"$dump`" 40000015; sxd -c2 `"$dump`" eh; g" ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
           exit 0
 
       - name: Check the contract captures were written
