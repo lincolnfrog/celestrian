@@ -26,10 +26,19 @@ export default defineConfig({
     workers: 1,
     forbidOnly: !!process.env.CI,
     retries: 0,
-    reporter: 'list',
+    // CI adds an annotation on the PR per failure and an HTML report
+    // (traces, screenshots) uploaded as an artifact; its own
+    // folder, so it never overwrites the mock suite's.
+    reporter: process.env.CI
+        ? [['list'], ['github'],
+           ['html', { open: 'never', outputFolder: 'playwright-report-engine' }],
+           ['./summary_reporter.js', { title: 'Browser tests (real engine)' }]]
+        : 'list',
+    outputDir: 'test-results-engine',
     use: {
         baseURL: `http://localhost:${PORT}`,
         trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
     },
     projects: [
         { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
