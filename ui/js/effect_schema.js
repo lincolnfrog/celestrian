@@ -7,7 +7,6 @@
  */
 
 const db = v => (v > 0 ? '+' : '') + Number(v).toFixed(1) + ' dB';
-const ms = v => Number(v).toFixed(v < 10 ? 1 : 0) + ' ms';
 const sec = v => Number(v).toFixed(2) + ' s';
 const pct = v => Math.round(v * 100) + '%';
 const lufs = v => '−' + Math.abs(Math.round(v)) + ' LUFS';

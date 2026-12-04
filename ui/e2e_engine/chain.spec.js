@@ -13,8 +13,8 @@ import { openEngine, engine, call, state, rec, verifyHeard, expectCaptureClocksS
 test('1Q, 5Q, 3Q → window → 12Q → window: heard == law == lanes at every stage', async ({ page }) => {
     await openEngine(page);
     const Q = 44100;
-    const c1 = await rec(page, Q);
-    const c2 = await rec(page, 5 * Q);
+    await rec(page, Q);
+    await rec(page, 5 * Q);
     const c3 = await rec(page, 3 * Q);
     expect((await engine(page, 'status')).cycle).toBe(15 * Q);
     await expect(page.locator('.lane[data-kind="clip"]')).toHaveCount(3);
