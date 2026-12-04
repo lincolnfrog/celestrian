@@ -1,0 +1,224 @@
+# CI: builds the engine and runs every test suite on each pull request
+# and on each push to main.
+#
+#   ui-mock   the browser e2e specs against the mock page (ui/e2e). Needs
+#             no C++ build, so it runs beside the engine job.
+#   engine    Linux (Debug) build of CelestrianTests, CelestrianHeadless and
+#             CelestrianPocketRig, then in order: the C++ unit tests
+#             (which write shared/*_capture.json), the node unit tests
+#             (which read those captures), the mock-vs-engine
+#             differential run, and the engine e2e specs (ui/e2e_engine).
+#   macos     builds the app itself (WebView, AU hosting: code no Linux
+#             target compiles) and runs the C++ unit tests.
+#
+# Cost: Linux carries the tests. JUCE is fetched once into a cached CPM
+# source cache, and ccache keeps rebuilds of unchanged sources cheap.
+# A newer push to the same PR cancels the run still going.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+  CCACHE_COMPRESS: "true"
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  # Hands Playwright's CI settings to the configs (forbidOnly, retries).
+  CI: "true"
+
+jobs:
+  ui-mock:
+    name: Browser tests (mock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - run: npm ci
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
+
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Browser e2e (mock page)
+        run: npx playwright test --reporter=list,html
+
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-mock-report
+          path: |
+            ui/playwright-report/
+            ui/test-results/
+          retention-days: 7
+
+  engine:
+    name: Engine build and tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            ninja-build ccache \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+            libfreetype-dev libfontconfig1-dev libasound2-dev libcurl4-openssl-dev
+
+      - name: Cache JUCE sources (CPM)
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: |
+          ccache -z
+          cmake --build build --parallel --target CelestrianTests CelestrianHeadless CelestrianPocketRig
+          ccache -s
+
+      - name: C++ unit tests
+        run: ./build/CelestrianTests_artefacts/Debug/CelestrianTests
+
+      - name: Check the contract captures were written
+        run: |
+          test -s shared/ui_contract_capture.json
+          test -s shared/display_contract_capture.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: npm ci
+        working-directory: ui
+        run: npm ci
+
+      - name: JS unit and contract tests
+        working-directory: ui
+        run: npm test
+
+      - name: Mock vs engine differential
+        working-directory: ui
+        run: npm run test:diff
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
+
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        working-directory: ui
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        working-directory: ui
+        run: npx playwright install-deps chromium
+
+      - name: Browser e2e (real engine)
+        working-directory: ui
+        run: npm run test:engine
+
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-test-output
+          path: |
+            ui/test-results/
+          retention-days: 7
+
+  macos:
+    name: App build and C++ tests (macOS)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: brew install ninja ccache
+
+      - name: Cache JUCE sources (CPM)
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+          restore-keys: ccache-macos-
+
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+
+      - name: Build
+        run: |
+          ccache -z
+          cmake --build build --parallel --target Celestrian CelestrianTests
+          ccache -s
+
+      - name: C++ unit tests
+        run: ./build/CelestrianTests_artefacts/Debug/CelestrianTests

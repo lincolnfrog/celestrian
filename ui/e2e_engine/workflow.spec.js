@@ -61,7 +61,10 @@ function gateLaw(st, seq, stepQ) {
 }
 
 test('drums template → trim both sides → bass, guitar, keys → a long drum take, cut and trimmed → sequences', async ({ page }) => {
-    test.setTimeout(240000);
+    // The longest journey: ~6 min on a 4-core Linux CI runner (the
+    // listener's analysis is the cost, not the engine — a Release engine
+    // saves next to nothing), well past the 4 min it was given.
+    test.setTimeout(600000);
     await openEngine(page);
 
     // --- 1. The drum kit, saved as a template, then created from it ---
