@@ -45,6 +45,8 @@ shared/display_contract_capture.json
 
 # Test logs
 ui/playwright-report/
+ui/playwright-report-engine/
+ui/test-results-engine/
 ui/test-results/
 test-results/
 
