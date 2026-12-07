@@ -52,7 +52,8 @@ float ramp(int64_t j, int64_t len) {
 
 class SeamFadeTests : public juce::UnitTest {
  public:
-  SeamFadeTests() : juce::UnitTest("Seam fade (kernel section 2)", "SeamFade") {}
+  SeamFadeTests()
+      : juce::UnitTest("Seam fade (kernel section 2)", "SeamFade") {}
 
   static constexpr int N = 4000;
   // The default ProcessContext rate (44.1 kHz): 176 samples.

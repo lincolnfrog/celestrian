@@ -74,7 +74,8 @@ std::vector<float> renderRange(AudioNode& root, int64_t t0, int n, int block) {
 
 class StackSeamFadeTests : public juce::UnitTest {
  public:
-  StackSeamFadeTests() : juce::UnitTest("Stack seam fade (kernel section 2)", "SeamFade") {}
+  StackSeamFadeTests()
+      : juce::UnitTest("Stack seam fade (kernel section 2)", "SeamFade") {}
 
   static constexpr int N = 4000;  // the take: every member's length
   const int64_t F = ClipNode::seamFadeSamples(ProcessContext{}.sample_rate);
@@ -98,8 +99,8 @@ class StackSeamFadeTests : public juce::UnitTest {
       const float e = std::abs(got[i] - want[i]);
       if (e > worst) worst = e, at = i;
     }
-    expect(worst < 1e-5f, what + " (worst " + juce::String(worst) + " at t=" +
-                              juce::String((int64_t)at) + ")");
+    expect(worst < 1e-5f, what + " (worst " + juce::String(worst) +
+                              " at t=" + juce::String((int64_t)at) + ")");
   }
 
   /** What a member plays at inner position p with no group seam: the
@@ -117,8 +118,9 @@ class StackSeamFadeTests : public juce::UnitTest {
 
   /** The oracle: the map's plain read, then `fadeAt(h, plain)` where a
    * window applies. */
-  std::vector<float> oracle(const timing::TimeMap& m, int n,
-                            const std::function<float(int64_t, float)>& fadeAt) {
+  std::vector<float> oracle(
+      const timing::TimeMap& m, int n,
+      const std::function<float(int64_t, float)>& fadeAt) {
     const int64_t P = m.period(), a0 = m.mapOffset(0);
     std::vector<float> want((size_t)n);
     for (int64_t t = 0; t < n; ++t) {
@@ -149,7 +151,8 @@ class StackSeamFadeTests : public juce::UnitTest {
     {
       auto kit = group();
       kit->setMap(spliced);
-      expectMatches(renderRange(*kit, 0, T, 64), oracle(spliced, T, splicedFade),
+      expectMatches(renderRange(*kit, 0, T, 64),
+                    oracle(spliced, T, splicedFade),
                     "both seams faded after the cut, the law elsewhere");
     }
 
@@ -159,23 +162,22 @@ class StackSeamFadeTests : public juce::UnitTest {
       const int64_t P = m.period();
       auto kit = group();
       kit->setMap(m);
-      expectMatches(
-          renderRange(*kit, 0, T, 64),
-          oracle(m, T,
-                 [&](int64_t h, float v) {
-                   if (h >= P - F) {  // no tail past N: the lead-in
-                     const int64_t j = h - (P - F);
-                     return (1.0f - ramp(j, F)) * v +
-                            ramp(j, F) * rampAt(1000 - F + j);
-                   }
-                   if (h >= 1000 && h < 1000 + F) {
-                     const int64_t j = h - 1000;
-                     return ramp(j, F) * v +
-                            (1.0f - ramp(j, F)) * rampAt(2000 + j);
-                   }
-                   return v;
-                 }),
-          "the wrap leads in, the splice tails");
+      expectMatches(renderRange(*kit, 0, T, 64),
+                    oracle(m, T,
+                           [&](int64_t h, float v) {
+                             if (h >= P - F) {  // no tail past N: the lead-in
+                               const int64_t j = h - (P - F);
+                               return (1.0f - ramp(j, F)) * v +
+                                      ramp(j, F) * rampAt(1000 - F + j);
+                             }
+                             if (h >= 1000 && h < 1000 + F) {
+                               const int64_t j = h - 1000;
+                               return ramp(j, F) * v +
+                                      (1.0f - ramp(j, F)) * rampAt(2000 + j);
+                             }
+                             return v;
+                           }),
+                    "the wrap leads in, the splice tails");
     }
 
     // (The member's own wrap dips over the same samples as the group's
@@ -226,8 +228,9 @@ class StackSeamFadeTests : public juce::UnitTest {
       }
     }
 
-    beginTest("every member of the group fades, and through a plain inner "
-              "stack");
+    beginTest(
+        "every member of the group fades, and through a plain inner "
+        "stack");
     {
       auto kit = group();
       kit->addChild(test_utils::committedClip(
@@ -277,15 +280,18 @@ class StackSeamFadeTests : public juce::UnitTest {
       ClipNode::seam_fades_enabled.store(false);
       const float popped = worstStep(renderRange(*kit, 0, T, 64));
       ClipNode::seam_fades_enabled.store(true);
-      expect(popped > 0.4f, "the bare seams step (" + juce::String(popped) + ")");
+      expect(popped > 0.4f,
+             "the bare seams step (" + juce::String(popped) + ")");
       expect(faded < 1.5f * swing, "the faded seams step " +
-                                       juce::String(faded) + " - within the "
-                                       "sine's own " + juce::String(swing) +
-                                       " (x1.5)");
+                                       juce::String(faded) +
+                                       " - within the "
+                                       "sine's own " +
+                                       juce::String(swing) + " (x1.5)");
     }
 
-    beginTest("through a mapped inner stack the ghost is re-mapped: no pop, "
-              "pure in t");
+    beginTest(
+        "through a mapped inner stack the ghost is re-mapped: no pop, "
+        "pure in t");
     {
       const double w = 2.0 * 3.14159265358979323846 / 89.0;
       auto sine = [w](int64_t i) { return (float)std::sin(w * (double)i); };

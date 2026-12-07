@@ -187,9 +187,9 @@ StackNode::ScopeFacts StackNode::scopeFacts(
       facts.seam_wrap = !facts.fold.one_shot;
       // What the stack plays with no map (period_law::mapDomainOf), over
       // the snapshot: the take a pick selects from.
-      facts.seam_domain = period_law::ownPeriodWith(
-          SnapProvider{*context.snap, 0}, context.self,
-          timing::TimeMap::none(), 0);
+      facts.seam_domain =
+          period_law::ownPeriodWith(SnapProvider{*context.snap, 0},
+                                    context.self, timing::TimeMap::none(), 0);
     }
   }
   return facts;
@@ -314,9 +314,8 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
           if (facts.seq != nullptr && facts.seq->any_cue) {
             seam.ghost = false;  // a cue re-bases the clock: not followed
           } else {
-            const timing::InnerAt g =
-                timing::innerAt(t + above.delta, facts.origin, facts.fold.eff,
-                                facts.fold.fold);
+            const timing::InnerAt g = timing::innerAt(
+                t + above.delta, facts.origin, facts.fold.eff, facts.fold.fold);
             if (g.rest || at.rest) {
               seam.ghost = false;
             } else {

@@ -232,11 +232,10 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
       const bool stack_seam = fade > 0 &&
                               seam.kind != timing::SeamWindow::None &&
                               seam.len > 0 && seam.pos + n <= seam.len;
-      const bool ghost_read =
-          stack_seam && context.seam_ghost &&
-          (seam.kind == timing::SeamWindow::Tail ||
-           seam.kind == timing::SeamWindow::Lead) &&
-          n <= (int)fx_ghost_.size();
+      const bool ghost_read = stack_seam && context.seam_ghost &&
+                              (seam.kind == timing::SeamWindow::Tail ||
+                               seam.kind == timing::SeamWindow::Lead) &&
+                              n <= (int)fx_ghost_.size();
       for (int c = 0; c < (stereo_content ? 2 : 1); ++c) {
         float* scratch = c == 0 ? fx_scratch_.data() : fx_scratch2_.data();
         if (content_off) {
@@ -253,11 +252,20 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
             const float g = ghost_read ? ghost[i] : 0.0f;
             float& y = scratch[(size_t)i];
             switch (seam.kind) {
-              case timing::SeamWindow::Tail: y = w * y + (1.0f - w) * g; break;
-              case timing::SeamWindow::Lead: y = (1.0f - w) * y + w * g; break;
-              case timing::SeamWindow::DipOut: y = (1.0f - w) * y; break;
-              case timing::SeamWindow::DipIn: y = w * y; break;
-              default: break;
+              case timing::SeamWindow::Tail:
+                y = w * y + (1.0f - w) * g;
+                break;
+              case timing::SeamWindow::Lead:
+                y = (1.0f - w) * y + w * g;
+                break;
+              case timing::SeamWindow::DipOut:
+                y = (1.0f - w) * y;
+                break;
+              case timing::SeamWindow::DipIn:
+                y = w * y;
+                break;
+              default:
+                break;
             }
           }
         }
