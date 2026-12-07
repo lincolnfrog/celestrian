@@ -83,6 +83,7 @@ void AudioEngine::retireNode(std::unique_ptr<celestrian::AudioNode> node) {
 }
 
 AudioEngine::~AudioEngine() {
+  alive_.reset();
   device_manager.removeAudioCallback(this);
   // No callback can be in flight anymore.
   flushGraveyard();

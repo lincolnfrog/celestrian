@@ -252,6 +252,54 @@ class TakeCapacityTests : public juce::UnitTest {
           EngineRig::rampAt(dur0 - 1), 1e-7f,
           "with the material the trim had cut");
     }
+
+    beginTest(
+        "restoreTake and installImportedTake return cancelled-arm TakeStorage "
+        "for deferred retirement");
+    {
+      // 1. restoreTake: arm an empty clip (allocating TakeStorage), cancel,
+      // then restoreTake — displaced.storage must come back for retirement
+      // rather than being unmapped inline.
+      ClipNode clip("RestoreStorage");
+      {
+        auto prev = clip.prepareRecording(1);
+        juce::ignoreUnused(prev);
+        clip.publishArm();
+        clip.stopRecording();
+        expect(clip.reservedStorage() != nullptr,
+               "cancelled arm leaves TakeStorage attached");
+        ClipNode::TakeState incoming;
+        incoming.buffer = std::make_unique<juce::AudioBuffer<float>>(1, 512);
+        incoming.buffer->clear();
+        incoming.recorded = 512;
+        incoming.duration = 512;
+        ClipNode::TakeState displaced = clip.restoreTake(std::move(incoming));
+        expect(displaced.storage != nullptr,
+               "restoreTake returns displaced TakeStorage to retire");
+        expect(clip.reservedStorage() == nullptr,
+               "restored heap take holds no stale reservation");
+      }
+
+      // 2. installImportedTake: importing onto a clip that holds a cancelled
+      // arm's TakeStorage releases and returns it instead of leaving it behind.
+      ClipNode import_clip("ImportStorage");
+      {
+        auto prev = import_clip.prepareRecording(1);
+        juce::ignoreUnused(prev);
+        import_clip.publishArm();
+        import_clip.stopRecording();
+        expect(import_clip.reservedStorage() != nullptr,
+               "cancelled arm leaves TakeStorage attached before import");
+        auto imported = std::make_unique<juce::AudioBuffer<float>>(1, 1024);
+        imported->clear();
+        ClipNode::TakeState displaced = import_clip.installImportedTake(
+            std::move(imported), 0, 1024, 1024, 0);
+        expect(displaced.storage != nullptr,
+               "installImportedTake returns displaced TakeStorage to retire");
+        expect(import_clip.reservedStorage() == nullptr,
+               "imported clip holds no leftover arm reservation");
+      }
+    }
   }
 };
 

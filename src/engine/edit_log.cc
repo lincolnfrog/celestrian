@@ -187,6 +187,7 @@ void AudioEngine::retireEdit(Edit&& e) {
   using celestrian::engine_internal::retireTake;
   if (e.then != nullptr) retireEdit(std::move(*e.then));
   retireOwned(std::move(e.buffer));
+  retireOwned(std::move(e.midi));
   retireOwned(std::move(e.node));
   for (auto& payload : e.takes) retireTake(*this, std::move(payload.state));
   for (auto& other : e.other_takes) retireTake(*this, std::move(other.second));

@@ -10,6 +10,7 @@
 #include "../dsp/vst3_slot.h"
 #include "../stack_node.h"
 #include "edit_internal.h"
+#include "engine_internal.h"
 
 namespace {
 using celestrian::ClipNode;
@@ -98,9 +99,8 @@ Edit AudioEngine::applyTake(Edit e) {
     } else if (strip) {
       out.state = clip.stripTake();
     } else {
-      auto displaced = clip.restoreTake(std::move(in.state));
-      retireOwned(displaced.first.release());
-      retireOwned(displaced.second.release());
+      celestrian::engine_internal::retireTake(
+          *this, clip.restoreTake(std::move(in.state)));
     }
     // A MIDI take's instrument (vst3.md §8.4): the inverse takes the
     // state current now, the payload's goes live. A slot no longer on the

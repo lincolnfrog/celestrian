@@ -148,9 +148,6 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
     renderMidi(output_channels, num_output_channels, context);
     return;
   }
-  // One content load per render: compaction may swap the pointer under
-  // a playing clip.
-  const juce::AudioBuffer<float>& buffer = *content_.load();
   const int n = context.num_samples;
 
   // The gate (AudioNode::gateEndpoints), resolved ONCE per block whatever
@@ -177,6 +174,11 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
     const bool content_off = gate_shut || context.content_silent;
     const bool monitoring = !gate_shut && monitorLive(context);
     if (frame.map.period() > 0 && !(content_off && !fxIsLive())) {
+      // Loaded AFTER checking is_playing (and once per render):
+      // restoreTake / installImportedTake store content_ before setting
+      // is_playing, so a newly live clip never pairs with a pre-swap
+      // placeholder or cancelled reservation.
+      const juce::AudioBuffer<float>& buffer = *content_.load();
       const int64_t cap = buffer.getNumSamples();
       if (cap <= 0) return;  // nothing to index: `% cap` below
       const bool stereo_content = buffer.getNumChannels() >= 2;

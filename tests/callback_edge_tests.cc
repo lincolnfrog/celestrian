@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "../src/audio_engine.h"
@@ -436,6 +437,83 @@ class CallbackEdgeTests : public juce::UnitTest {
       test_utils::driveEngine(engine, kBlockSize);
       expectEquals(xrunCount(engine), at_start,
                    "the first block after a start is no xrun");
+    }
+
+    beginTest(
+        "lifetimeToken expires on teardown and off-thread audioDeviceStopped "
+        "marshals safely");
+    {
+      std::weak_ptr<bool> token;
+      {
+        auto owned = std::make_unique<AudioEngine>();
+        token = owned->lifetimeToken();
+        expect(!token.expired(), "token is live while AudioEngine exists");
+        owned->retire([] {});
+        expectGreaterThan((int)owned->pendingReclamationsForTest(), 0,
+                          "item queued in graveyard");
+        // Off-message-thread stop must not run flushGraveyard inline, and
+        // destroying the engine before the queued async runs must be safe.
+        std::thread worker([&owned] { owned->audioDeviceStopped(); });
+        worker.join();
+        expectGreaterThan((int)owned->pendingReclamationsForTest(), 0,
+                          "off-thread audioDeviceStopped does not flush "
+                          "graveyard inline");
+        // Message-thread stop flushes synchronously.
+        owned->audioDeviceStopped();
+        expectEquals((int)owned->pendingReclamationsForTest(), 0,
+                     "message-thread audioDeviceStopped flushes synchronously");
+      }
+      expect(token.expired(), "token expires when AudioEngine is destroyed");
+    }
+
+    beginTest("retireEdit defers e.midi through the reclaimer");
+    {
+      // Lock-collapse a MIDI clip with a two-segment cut map (splicing midi
+      // into the Collapse inverse's e.midi), undo so that inverse moves onto
+      // the redo stack, then record a new edit to drop redo via retireEdit.
+      auto owned = std::make_unique<AudioEngine>();
+      AudioEngine& engine = *owned;
+      const juce::String clip_id = test_utils::addNode(engine, "clip");
+      auto* clip = test_utils::clipOf(engine, clip_id);
+      std::vector<MidiEvent> notes = {{0, {0x90, 60, 100}, 3},
+                                      {2048, {0x80, 60, 0}, 3}};
+      clip->loadCommittedMidi(std::move(notes), 0);
+      clip->origin_samples.store(0);
+      clip->duration_samples.store(4096);
+      auto* root = dynamic_cast<StackNode*>(
+          engine.findNodeByUuidForTest(test_utils::rootId(engine)));
+      root->setQuantum(4096, 0);
+
+      timing::TimeMap cut;
+      cut.segs[0] = {0, 1024};
+      cut.segs[1] = {2048, 3072};
+      cut.n = 2;
+      expect(engine.setSegments(clip_id, cut), "cut map accepted");
+
+      // Arm and commit a sibling clip so the lock-collapse (spliceAtLock)
+      // stays on the undo stack (cancelling an arm reverts its collapse).
+      const juce::String sibling = test_utils::addNode(engine, "clip");
+      expect(engine.startRecordingInNode(sibling), "sibling armed");
+      test_utils::driveEngine(engine, 4096);
+      engine.stopRecordingInNode(sibling);
+      test_utils::driveEngine(engine, 4096);
+      engine.getGraphState();  // reconcile the committed sibling take
+      expectEquals(clip->getIntrinsicDuration(), (int64_t)2048,
+                   "MIDI clip was spliced to the cut map's period by sibling");
+      // Undo sibling take, then undo the collapse: the redo Collapse edit now
+      // owns both the spliced AudioBuffer (e.buffer) and MidiSequence (e.midi).
+      expect(engine.undo(), "sibling take undone");
+      expect(engine.undo(), "collapse undone");
+      // Drive past the 2-callback grace so any items from undo are reaped on
+      // the next retire(), isolating exactly what clearRedo queues.
+      test_utils::driveEngine(engine, 2 * kBlockSize);
+      engine.retire([] {});  // reap prior items; leaves 1 fresh sentinel
+      const size_t before = engine.pendingReclamationsForTest();
+      engine.renameNode(clip_id, "DropRedo");  // clearRedo -> retireEdit
+      const size_t after = engine.pendingReclamationsForTest();
+      // Both e.buffer and e.midi from the dropped Collapse edit must be queued.
+      expectGreaterOrEqual((int)(after - before), 2,
+                           "retireEdit queues both e.buffer and e.midi");
     }
   }
 };

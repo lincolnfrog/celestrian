@@ -59,11 +59,14 @@ struct Method {
 };
 
 /** What the handlers reach: the engine and its two message-thread
- * services. Held by reference — the host outlives every call. */
+ * services. Held by reference — the host outlives every synchronous call;
+ * deferred callbacks guard on `engine.lifetimeToken()` and, when provided,
+ * `host_alive` (which expires when the host / WebView tears down). */
 struct Services {
   AudioEngine& engine;
   ProjectManager& projects;
   PluginHostService& plugins;
+  std::optional<std::weak_ptr<bool>> host_alive = std::nullopt;
 };
 
 /** Traces a bridge invocation, DEBUG builds only (the polls are exempt —
