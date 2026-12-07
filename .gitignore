@@ -48,6 +48,8 @@ ui/playwright-report/
 ui/playwright-report-engine/
 ui/test-results-engine/
 ui/test-results/
+ui/coverage/
+/coverage/
 test-results/
 
 # Derived / runtime artifacts (never source)

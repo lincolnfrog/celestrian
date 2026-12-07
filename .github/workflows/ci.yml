@@ -14,6 +14,10 @@
 #             (which write shared/*_capture.json), the node unit tests
 #             (which read those captures), the mock-vs-engine
 #             differential run, and the engine e2e specs (ui/e2e_engine).
+#   coverage  a --coverage build of the C++ unit tests, plus the node
+#             tests under V8 coverage. Totals and the least-covered files
+#             go to the run's summary page; HTML reports are an artifact.
+#             Reports only: no threshold fails the build.
 #   macos     builds the app itself (WebView, AU hosting: code no Linux
 #             target compiles) and runs the C++ unit tests.
 #   windows   MSVC build of the app (WebView2, ASIO), the test binary and
@@ -229,6 +233,98 @@ jobs:
           path: ui/playwright-report-engine/
           retention-days: 14
           if-no-files-found: ignore
+
+  coverage:
+    name: Coverage (C++ and JS)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            ninja-build ccache lcov \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+            libfreetype-dev libfontconfig1-dev libasound2-dev libcurl4-openssl-dev
+          pipx install gcovr
+
+      - name: Cache JUCE sources (CPM)
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-coverage-${{ github.sha }}
+          restore-keys: ccache-coverage-
+
+      - name: Configure (--coverage)
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage
+          -DCMAKE_EXE_LINKER_FLAGS=--coverage
+          -DCMAKE_SHARED_LINKER_FLAGS=--coverage
+          -DCMAKE_MODULE_LINKER_FLAGS=--coverage
+
+      - name: Build the unit tests
+        run: |
+          ccache -z
+          cmake --build build --parallel --target CelestrianTests
+          ccache -s
+
+      - name: C++ unit tests
+        run: ./build/CelestrianTests_artefacts/Debug/CelestrianTests
+
+      - name: C++ coverage report
+        run: |
+          mkdir -p coverage/cpp
+          gcovr --root . --filter 'src/' --exclude 'src/headless/' \
+            --gcov-ignore-errors=source_not_found \
+            --gcov-ignore-errors=no_working_dir_found \
+            --lcov coverage/cpp.lcov \
+            --html-details coverage/cpp/index.html \
+            -j "$(nproc)" build/CMakeFiles/CelestrianTests.dir
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: npm ci
+        working-directory: ui
+        run: npm ci
+
+      - name: JS unit tests under coverage
+        working-directory: ui
+        run: |
+          mkdir -p coverage
+          npm run test:coverage
+          genhtml -q coverage/js.lcov -o ../coverage/js
+
+      - name: Summary
+        run: >
+          python3 scripts/coverage_summary.py
+          "C++ engine (unit tests)" coverage/cpp.lcov
+          "UI JavaScript (node tests)" ui/coverage/js.lcov
+          >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the HTML reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage/
+            ui/coverage/js.lcov
+          retention-days: 14
 
   macos:
     name: App build and C++ tests (macOS)
