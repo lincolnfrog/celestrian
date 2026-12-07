@@ -12,6 +12,10 @@
 #             differential run, and the engine e2e specs (ui/e2e_engine).
 #   macos     builds the app itself (WebView, AU hosting: code no Linux
 #             target compiles) and runs the C++ unit tests.
+#   windows   MSVC build of the app (WebView2, ASIO), the test binary and
+#             the headless engine; then the C++ unit tests, the node
+#             tests against the Windows captures, and the mock-vs-engine
+#             differential, so the Windows engine is exercised too.
 #
 # Cost: Linux carries the tests. JUCE is fetched once into a cached CPM
 # source cache, and ccache keeps rebuilds of unchanged sources cheap.
@@ -263,3 +267,101 @@ jobs:
 
       - name: C++ unit tests
         run: ./build/CelestrianTests_artefacts/Debug/CelestrianTests
+
+  windows:
+    name: App build and tests (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 75
+    env:
+      # scripts/build.cmd's pinned WebView2 SDK, at the path it expects.
+      WEBVIEW2_VERSION: 1.0.1901.177
+      WEBVIEW2_DIR: C:/tools/webview2
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache JUCE and ASIO sources (CPM)
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
+
+      - name: Cache WebView2 SDK
+        id: webview2-cache
+        uses: actions/cache@v4
+        with:
+          path: C:/tools/webview2
+          key: webview2-${{ env.WEBVIEW2_VERSION }}
+
+      - name: Fetch WebView2 SDK
+        if: steps.webview2-cache.outputs.cache-hit != 'true'
+        run: |
+          $dest = "$env:WEBVIEW2_DIR/Microsoft.Web.WebView2.$env:WEBVIEW2_VERSION"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$env:WEBVIEW2_VERSION" -OutFile webview2.zip
+          Expand-Archive webview2.zip -DestinationPath $dest
+          Remove-Item webview2.zip
+
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:WEBVIEW2_DIR"
+
+      - name: Build
+        run: cmake --build build --parallel --target Celestrian CelestrianTests CelestrianHeadless CelestrianPocketRig
+
+      - name: C++ unit tests
+        id: cpp-tests
+        run: |
+          ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host ("CelestrianTests exited with {0} (0x{0:X8})" -f $code)
+            exit 1
+          }
+
+      # A crash on Windows prints nothing: rerun the suite under cdb so
+      # the log shows the faulting stack. JUCE's own assertion breaks
+      # (int 3) are let through, as when no debugger is attached.
+      - name: Stack trace of a crashed C++ test
+        if: failure() && steps.cpp-tests.outcome == 'failure'
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb)) { Write-Host "cdb not installed"; exit 0 }
+          $dump = '.lastevent; kn 80; q'
+          & $cdb -G -lines -y build -c "sxi bpe; sxi 80000003; sxe -c `"$dump`" av; sxe -c `"$dump`" sov; sxe -c `"$dump`" c0000409; sxe -c `"$dump`" 40000015; sxd -c2 `"$dump`" eh; g" ./build/CelestrianTests_artefacts/Debug/CelestrianTests.exe
+          exit 0
+
+      - name: Check the contract captures were written
+        run: |
+          if (-not (Test-Path shared/ui_contract_capture.json)) { throw 'ui_contract_capture.json missing' }
+          if (-not (Test-Path shared/display_contract_capture.json)) { throw 'display_contract_capture.json missing' }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: npm ci
+        working-directory: ui
+        run: npm ci
+
+      - name: JS unit and contract tests
+        working-directory: ui
+        run: npm test
+
+      - name: Mock vs engine differential
+        working-directory: ui
+        env:
+          CELESTRIAN_HEADLESS: ${{ github.workspace }}/build/CelestrianHeadless_artefacts/Debug/CelestrianHeadless.exe
+        run: npm run test:diff
