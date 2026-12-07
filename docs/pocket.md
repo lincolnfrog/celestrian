@@ -418,11 +418,11 @@ a splice.
    "awkward timing transition".
 
 **The click itself is the engine's.** A clip's own seams are crossfaded
-over 4 ms (`ClipNode::applySeamFades`, kernel.md §2). **A group's are
-not**: that section's scope is a clip's own seams, and a stack's map
-re-times its children's clocks without smoothing them
-(`StackNode::forEachSeamRun`). The brief's kit is a group, so the
-group's seam fade is part of Phase P1 (§7, the first wall).
+over 4 ms (`ClipNode::applySeamFades`, kernel.md §2), and so, since
+P1, are a group's: every member blends its dry content across the
+group's splice or wrap by the same rule (kernel.md §2, "A stack's
+seams"). The rig's loop files (`pocket_loop_file.h`) fade by the
+same rule, so what was heard there is what the app plays.
 
 ### 3.7 The verdict
 
@@ -935,10 +935,10 @@ differently; a region already set never changes by itself.
 
 **Walls the build will meet:**
 
-- **A group's seams are hard cuts today** (§3.6). Without the fade a
-  pick on a kit clicks wherever a cymbal rings through a seam, however
-  well the lead is placed. It is audio-thread work in the render path
-  and is to be designed against performance.md §1 before P1.
+- ~~**A group's seams are hard cuts today**~~ — built (P1, the first
+  piece): kernel.md §2, "A stack's seams". On the audio thread it costs
+  one window lookup per run, and in a window (4 ms a seam) each leaf
+  reads its content twice; nothing allocates.
 - **A new take is refused under the group's region** (`newTake`: an
   active map above a slot refuses it, takes.md §2). After a pick, ● on
   the kit does nothing but say so. Playing it again is Q-P5.
