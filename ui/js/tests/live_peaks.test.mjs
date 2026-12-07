@@ -41,7 +41,7 @@ test('a transient stays put under any poll cadence (no drift)', () => {
 
     // Jittery: same 4s of audio, but 60% of polls dropped and irregular
     const rnd = makeLcg(42);
-    const jittery = steady.filter((t, i) =>
+    const jittery = steady.filter(t =>
         Math.abs(t - transientAt) < 0.026 || rnd() > 0.6);
 
     const a = simulate(steady, transientAt);

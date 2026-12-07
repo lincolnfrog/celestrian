@@ -1,6 +1,8 @@
 # CI: builds the engine and runs every test suite on each pull request
 # and on each push to main.
 #
+#   lint      ESLint over ui/, and clang-format on the C++ lines this
+#             change touches (scripts/check_format.sh). A minute or so.
 #   ui-mock   the browser e2e specs against the mock page (ui/e2e). Needs
 #             no C++ build, so it runs beside the engine job.
 #   engine    Linux (Debug) build of CelestrianTests, CelestrianHeadless and
@@ -40,6 +42,45 @@ env:
   CI: "true"
 
 jobs:
+  lint:
+    name: Lint (ESLint, clang-format)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: npm ci
+        working-directory: ui
+        run: npm ci
+
+      - name: ESLint
+        working-directory: ui
+        run: npx eslint . --format stylish
+
+      - name: Install clang-format 18
+        run: sudo apt-get install -y -q --no-install-recommends clang-format-18
+
+      - name: clang-format (changed lines)
+        env:
+          GIT_CLANG_FORMAT: git-clang-format-18
+          CLANG_FORMAT: clang-format-18
+          # PRs: against the base they merge into. Pushes to main:
+          # against the commit before the push.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=HEAD~1
+          fi
+          scripts/check_format.sh "$BASE"
+
   ui-mock:
     name: Browser tests (mock)
     runs-on: ubuntu-24.04

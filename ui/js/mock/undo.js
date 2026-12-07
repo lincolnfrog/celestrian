@@ -12,7 +12,7 @@
  */
 
 import {
-    state, serializeGraph, restoreGraph, eachNode, shiftIsland, takeLive,
+    serializeGraph, restoreGraph, eachNode, shiftIsland, takeLive,
 } from './state.js';
 
 const UNDOABLE = new Set([
