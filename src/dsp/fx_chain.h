@@ -189,8 +189,10 @@ class EchoSlot : public FxSlot {
   FxEcho echo;
   const char* typeId() const override { return "echo"; }
   void setQuantum(int64_t samples) override { echo.setQuantum(samples); }
-  /** Ping-pong needs two sides: a mono pass promotes here while on. */
-  bool wantsStereo() const override { return echo.ping_pong.load() >= 0.5f; }
+  /** Ping-pong needs two sides: a mono pass promotes here while it is
+   * on, and stays stereo after it is switched off until what it bounced
+   * has rung out (FxEcho::sidesDiffer). */
+  bool wantsStereo() const override { return echo.sidesDiffer(); }
   bool mayWantStereo() const override { return true; }
   void process(float* x, int n) override { echo.process(x, n); }
   void processStereo(float* l, float* r, int n) override {

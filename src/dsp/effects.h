@@ -18,7 +18,10 @@ namespace celestrian::dsp {
  * A parameter is a public atomic, read by a mono path (process) and a
  * stereo path (processStereo) that keeps its own DSP state per channel.
  * The DSP trusts it to be in range: every writer goes through the
- * slot's parameter table (fx_chain.cc), which clamps. process /
+ * slot's parameter table (fx_chain.cc), which clamps. Where a value out
+ * of range would break the DSP and not only sound wrong — a reverb size
+ * past its pre-delay line, an echo tone past fully open — the DSP holds
+ * it to its range as well. process /
  * processStereo run on the audio thread (no allocation, no locks);
  * prepare runs on the MESSAGE thread and must precede the first enable.
  *
@@ -211,6 +214,17 @@ class FxEcho {
   void process(float* x, int n) { run(x, nullptr, n); }
   void processStereo(float* l, float* r, int n) { run(l, r, n); }
 
+  /** True while the echo's two sides differ: ping-pong is on, or is
+   * gliding off, or the two lines still hold repeats that are not each
+   * other's. A mono pass stays stereo for as long (EchoSlot::
+   * wantsStereo), so what ping-pong bounced rings out on the side it was
+   * on and the switch never clicks. A mono pass writes the right line as
+   * the left's twin, so the next stereo pass finds nothing old in it.
+   * Audio-thread safe. */
+  bool sidesDiffer() const {
+    return ping_pong.load() >= 0.5f || sides_differ_.load();
+  }
+
   /** The delay the echo is heading for, in samples, for `quantum` —
    * the synced time when sync is on and the loop exists, else the free
    * time; always inside the line. */
@@ -225,6 +239,11 @@ class FxEcho {
   std::vector<float> line_;    // sized in prepare; empty = not ready
   std::vector<float> line_r_;  // right-channel twin line
   int write_ = 0;
+  // The stereo samples still to run before the two lines count as
+  // twins: a whole line's length from the last sample written to them
+  // that differed (run).
+  int twin_countdown_ = 0;
+  std::atomic<bool> sides_differ_{false};
   Smoothed delay_s_, fb_s_, mix_s_;  // per sample (delay: the tape glide)
   Smoothed tone_s_, pp_s_;           // per chunk
   // Per channel: the repeats' tone (one-pole low-pass, on the write
