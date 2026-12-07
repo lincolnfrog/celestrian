@@ -18,6 +18,7 @@ namespace celestrian::test_utils {
  */
 class StubInstanceBase : public juce::AudioPluginInstance {
  public:
+  int state_saves = 0;
   int state_restores = 0;
 
   void releaseResources() override {}
@@ -31,6 +32,7 @@ class StubInstanceBase : public juce::AudioPluginInstance {
   const juce::String getProgramName(int) override { return {}; }
   void changeProgramName(int, const juce::String&) override {}
   void getStateInformation(juce::MemoryBlock& dest) override {
+    ++state_saves;
     dest.replaceAll(&stateValue(), sizeof(float));
   }
   void setStateInformation(const void* data, int size) override {

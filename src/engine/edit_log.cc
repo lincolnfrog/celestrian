@@ -167,6 +167,7 @@ Edit AudioEngine::applyEdit(Edit e) {
   anchor_riders.anchors = std::move(e.anchors);
   Edit inv = (this->*traits.apply)(std::move(e));
   if (inv.kind == Edit::Kind::Nop) return inv;
+  markSessionDirty();
   using Touches = KindTraits::Touches;
   if (traits.touches != Touches::FACTS) {
     if (!anchor_riders.anchors.empty()) applyAnchorRiders(anchor_riders, inv);
@@ -209,6 +210,7 @@ void AudioEngine::clearHistory() {
 }
 
 void AudioEngine::pushUndo(Edit&& inverse) {
+  markSessionDirty();
   undo_.push_back(std::move(inverse));
   while (undo_.size() > kUndoDepth) {
     retireEdit(std::move(undo_.front()));

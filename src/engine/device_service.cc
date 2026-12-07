@@ -459,7 +459,8 @@ void AudioEngine::persistCalibration(int64_t samples) {
   root.getDynamicObject()->setProperty(current_device_key_, (double)samples);
 
   file.getParentDirectory().createDirectory();
-  file.replaceWithText(juce::JSON::toString(root, true));
+  celestrian::session_io::writeTextAtomically(file,
+                                              juce::JSON::toString(root, true));
 
   juce::Logger::writeToLog("AudioEngine: Calibration persisted for '" +
                            current_device_key_ + "' (" + juce::String(samples) +

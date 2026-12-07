@@ -58,21 +58,28 @@ std::vector<celestrian::dsp::FinishSlot*> finishesUnder(
   return found;
 }
 
-/** `length` samples of `audio` from `start`, as a stereo float WAV. */
+/** `length` samples of `audio` from `start`, as a stereo float WAV. Writes
+ * through a sibling TemporaryFile so a failed/full-disk write never destroys
+ * an existing file at `file`. */
 bool writeStereoWav(const juce::File& file, double sample_rate,
                     const juce::AudioBuffer<float>& audio, int start,
                     int length) {
   file.getParentDirectory().createDirectory();
-  file.deleteFile();
-  juce::WavAudioFormat fmt;
-  std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
-  if (stream == nullptr || !stream->openedOk()) return false;
-  // 32-bit float: the render, losslessly.
-  std::unique_ptr<juce::AudioFormatWriter> writer(
-      fmt.createWriterFor(stream.get(), sample_rate, 2, 32, {}, 0));
-  if (writer == nullptr) return false;
-  stream.release();  // the writer owns the stream now
-  return writer->writeFromAudioSampleBuffer(audio, start, length);
+  juce::TemporaryFile tmp(file);
+  {
+    juce::WavAudioFormat fmt;
+    std::unique_ptr<juce::FileOutputStream> stream(
+        tmp.getFile().createOutputStream());
+    if (stream == nullptr || !stream->openedOk()) return false;
+    // 32-bit float: the render, losslessly.
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        fmt.createWriterFor(stream.get(), sample_rate, 2, 32, {}, 0));
+    if (writer == nullptr) return false;
+    stream.release();  // the writer owns the stream now
+    if (!writer->writeFromAudioSampleBuffer(audio, start, length)) return false;
+    if (!writer->flush()) return false;
+  }
+  return tmp.overwriteTargetFileWithTemporary();
 }
 
 }  // namespace

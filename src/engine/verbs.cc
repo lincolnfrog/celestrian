@@ -177,6 +177,7 @@ bool AudioEngine::setPeriodSource(const juce::String& uuid,
 void AudioEngine::setNodePan(const juce::String& uuid, double pan) {
   if (auto* node = findNodeByUuid(uuid)) {
     node->pan.store((float)juce::jlimit(-1.0, 1.0, pan));
+    markSessionDirty();
   }
 }
 
@@ -184,6 +185,7 @@ void AudioEngine::setNodeGain(const juce::String& uuid, double gain) {
   // Unity is the ceiling (the no-boost law).
   if (auto* node = findNodeByUuid(uuid)) {
     node->gain.store((float)juce::jlimit(0.0, 1.0, gain));
+    markSessionDirty();
   }
 }
 
@@ -192,6 +194,7 @@ void AudioEngine::toggleSolo(const juce::String& uuid) {
   // nothing to republish.
   if (auto* node = findNodeByUuid(uuid)) {
     node->is_soloed.store(!node->is_soloed.load());
+    markSessionDirty();
   }
 }
 
@@ -199,6 +202,7 @@ bool AudioEngine::setMonitor(const juce::String& uuid, bool on) {
   auto* clip = dynamic_cast<celestrian::ClipNode*>(findNodeByUuid(uuid));
   if (clip == nullptr) return false;
   clip->setMonitoring(on);
+  markSessionDirty();
   return true;
 }
 
@@ -207,12 +211,16 @@ void AudioEngine::setMidiArmed(const juce::String& uuid, bool on) {
   celestrian::engine_internal::forEachNode(
       *root_node,
       [](celestrian::AudioNode& node) { node.midi_armed.store(false); });
-  if (!on) return;
+  if (!on) {
+    markSessionDirty();
+    return;
+  }
   if (auto* node = findNodeByUuid(uuid)) {
     // Prepared first: the armed chain runs every block from the next
     // callback on, instrument included.
     prepareEffects(*node);
     node->midi_armed.store(true);
+    markSessionDirty();
   }
 }
 
@@ -234,6 +242,7 @@ bool AudioEngine::setSlotEnabled(const juce::String& uuid,
   auto* slot = node->fxChain()->findSlot(slot_uuid);
   if (slot == nullptr) return false;
   slot->enabled.store(enabled);
+  markSessionDirty();
   return true;
 }
 
@@ -242,7 +251,7 @@ void AudioEngine::setSlotParam(const juce::String& uuid,
                                const juce::String& key, double value) {
   if (auto* node = findNodeByUuid(uuid)) {
     if (auto* slot = node->fxChain()->findSlot(slot_uuid)) {
-      slot->setParam(key, value);
+      if (slot->setParam(key, value)) markSessionDirty();
     }
   }
 }

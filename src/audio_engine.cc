@@ -127,7 +127,31 @@ void AudioEngine::flushGraveyard() {
   for (auto& item : pending) item.free();
 }
 
+bool AudioEngine::hasDirtySession(uint64_t since_revision) const {
+  if (persistence_revision_ != since_revision) return true;
+  bool dirty = false;
+  celestrian::engine_internal::forEachNode(
+      *root_node, [&dirty](const celestrian::AudioNode& node) {
+        if (dirty) return;
+        if (auto* clip = dynamic_cast<const celestrian::ClipNode*>(&node);
+            clip != nullptr && clip->takeFilesDirty()) {
+          dirty = true;
+          return;
+        }
+        for (const auto& slot : node.fxChain()->slots()) {
+          if (auto* plugin =
+                  dynamic_cast<const celestrian::dsp::Vst3Slot*>(slot.get());
+              plugin != nullptr && plugin->stateDirty()) {
+            dirty = true;
+            return;
+          }
+        }
+      });
+  return dirty;
+}
+
 bool AudioEngine::saveSession(const juce::String& path) {
+  if (hasActiveTake()) return false;
   return celestrian::session_io::save(*root_node, cached_sample_rate_.load(),
                                       juce::File(path));
 }
@@ -180,6 +204,7 @@ bool AudioEngine::loadSession(const juce::String& path) {
   publishGraph();
 
   clearHistory();
+  markSessionDirty();
   // A loaded island is not a move: the drift log starts over.
   origin_marks_.clear();
   noteOriginDrift("load");

@@ -57,8 +57,11 @@ class ProjectManager {
   juce::String id() const { return born() ? folder_.getFileName() : ""; }
   juce::String displayName() const { return display_name_; }
 
-  /** Heartbeat: returns idle takes' storage to exact size, then
-   * flush(). Skips while a take is in flight. */
+  /** Heartbeat: returns idle takes' storage to exact size, births a
+   * newly-committed session, and mirrors when anything changed since the
+   * last mirror. Skips while a take is in flight or when the session is
+   * clean (so idle ticks never poll VST3 getStateInformation or rewrite
+   * session.json). */
   void tick();
 
   /** Put the session on disk NOW: births the project if a take has
@@ -168,6 +171,8 @@ class ProjectManager {
   juce::File folder_;  // empty = unborn
   juce::String display_name_;
   juce::String created_;
+  uint64_t mirrored_revision_ = 0;
+  bool dirty_ = false;
 };
 
 }  // namespace celestrian

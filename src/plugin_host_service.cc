@@ -5,6 +5,7 @@
 
 #include "dsp/vst3_slot.h"
 #include "plugin_scan_worker.h"
+#include "session_io.h"
 
 namespace celestrian {
 
@@ -185,8 +186,11 @@ class PluginHostService::ScanThread : public juce::Thread {
           work_dir.getChildFile("list_" + juce::String(spawn) + ".txt");
       const auto results_file =
           work_dir.getChildFile("results_" + juce::String(spawn) + ".txt");
-      list_file.replaceWithText(pending_.joinIntoString("\n") + "\n", false,
-                                false, "\n");
+      if (!session_io::writeTextAtomically(
+              list_file, pending_.joinIntoString("\n") + "\n", "\n")) {
+        setError("could not write scan worker list file");
+        return;
+      }
       results_file.deleteFile();
       results_file.create();
 
