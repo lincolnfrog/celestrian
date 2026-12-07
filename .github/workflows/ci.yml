@@ -5,6 +5,10 @@
 #             change touches (scripts/check_format.sh). A minute or so.
 #   ui-mock   the browser e2e specs against the mock page (ui/e2e). Needs
 #             no C++ build, so it runs beside the engine job.
+#
+# Playwright runs (both suites) annotate each failure on the PR, write
+# their totals and failures to the run's summary page, and upload the
+# HTML report, with traces and screenshots of failures, as an artifact.
 #   engine    Linux (Debug) build of CelestrianTests, CelestrianHeadless and
 #             CelestrianPocketRig, then in order: the C++ unit tests
 #             (which write shared/*_capture.json), the node unit tests
@@ -119,17 +123,15 @@ jobs:
         run: npx playwright install-deps chromium
 
       - name: Browser e2e (mock page)
-        run: npx playwright test --reporter=list,html
+        run: npx playwright test
 
-      - name: Upload report on failure
-        if: failure()
+      - name: Upload the HTML report
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-mock-report
-          path: |
-            ui/playwright-report/
-            ui/test-results/
-          retention-days: 7
+          name: playwright-report-mock
+          path: ui/playwright-report/
+          retention-days: 14
 
   engine:
     name: Engine build and tests (Linux)
@@ -219,14 +221,14 @@ jobs:
         working-directory: ui
         run: npm run test:engine
 
-      - name: Upload report on failure
-        if: failure()
+      - name: Upload the HTML report
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: engine-test-output
-          path: |
-            ui/test-results/
-          retention-days: 7
+          name: playwright-report-engine
+          path: ui/playwright-report-engine/
+          retention-days: 14
+          if-no-files-found: ignore
 
   macos:
     name: App build and C++ tests (macOS)
