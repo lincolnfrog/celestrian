@@ -23,6 +23,17 @@ import { ensureEffects } from './effects.js';
 import { COMP_RATIOS, compThresholdDb } from '../effect_schema.js';
 import { getCalibrationSamples } from './devices.js';
 import { getSampleRate, toSeconds } from './rate.js';
+import { pocketVerdictOf } from './pocket.js';
+
+/** A node's published `pocket` (engine AudioNode::getMetadata):
+ * additive — absent with the chip off, the default length and nothing
+ * picked. */
+function pocketFacts(node) {
+    const p = node.pocket || {};
+    const verdict = pocketVerdictOf(node.id);
+    if (!p.auto && !(p.length > 0) && !verdict) return {};
+    return { pocket: { auto: !!p.auto, length: p.length || 0, ...(verdict ? { verdict } : {}) } };
+}
 
 function publishedSequence(holder) {
     const seq = holder.sequence;
@@ -152,6 +163,8 @@ function publishNode(node, parent = null) {
         gain: typeof node.gain === 'number' ? node.gain : 1,
         origin: node.origin || 0,
         anchored: isStack ? !!node.anchored : true,
+        // Pocket (docs/pocket.md §2.1): additive, as the engine's.
+        ...pocketFacts(node),
         qSamples: Q,
         originQ: fromSamples((node.origin || 0) - (state.islandZero || 0), Q),
         periodQ: fromSamples(committed, Q),

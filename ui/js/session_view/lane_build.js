@@ -15,6 +15,7 @@ import { buildRegionPanel } from './region_panel.js';
 import { toggleInputMenu } from './input_menu.js';
 import { toggleTakeMenu } from './take_menu.js';
 import { toggleAlignPanel } from './align_panel.js';
+import { togglePocketPanel } from './pocket_panel.js';
 import { openCreationMenu } from './creation_menu.js';
 import { buildFxRow } from './fx_row.js';
 import { buildSeqGrid } from './seq_grid.js';
@@ -253,6 +254,19 @@ export function buildLane(lane) {
             if (l) ctx.cb.onMonitor(l.id, !l.monitor);
         });
         foot.appendChild(mon);
+    }
+
+    // THE POCKET CHIP (docs/pocket.md §5): any group or track. Lit = pick
+    // the best loop by itself when a long take lands; click for the menu
+    // (Pick now, the Length). State in patchRail.
+    if (lane.kind === 'group' || lane.kind === 'clip') {
+        // A glyph, at a plain chip's width: a group's rail has no room
+        // for a word beside seq, align and its ＋.
+        const pocket = el('button', 'rail-btn pocket-btn', {
+            textContent: '◎',
+            title: 'Pocket: pick the best loop out of a long take' });
+        pocket.addEventListener('click', () => togglePocketPanel(row));
+        foot.appendChild(pocket);
     }
 
     if (lane.kind === 'group') {

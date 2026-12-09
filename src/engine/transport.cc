@@ -106,6 +106,7 @@ void AudioEngine::shiftHistoryAbsolutes(int64_t delta) {
 void AudioEngine::tick() {
   celestrian::RtLog::instance().drain();  // lines the audio thread queued
   reconcileTakes();
+  drainPocketJobs();  // auto-picks the worker has finished land here
   growLiveTakes();
   // The drift log's catch-all: a relative move no named step reported
   // (an arm, the audio thread's commit, a path outside the edit log)

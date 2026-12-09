@@ -43,6 +43,7 @@ import { createEditVerdict } from './edit_verdict.js';
 import { createStructureVerbs } from './structure_verbs.js';
 import { createRecordVerbs } from './record_verbs.js';
 import { createLaneVerbs } from './lane_verbs.js';
+import { notePocketVerdicts } from './pocket_notice.js';
 import { createProjectMenu } from './project_menu.js';
 import { createReportPanel } from './report_panel.js';
 
@@ -281,6 +282,7 @@ function poll(state) {
     verdict.noteGraph(nodesById);
     content.noteGraph(lastNodesById, nodesById);
     notePoll(state, nodesById);
+    notePocketVerdicts(nodesById, setLogLine);
     const vm = deriveFrame(state);
     content.refresh(state, vm);
     notePlayStartTransport(state.isPlaying, vm.qEstablished, lastFrame);
@@ -432,6 +434,10 @@ function initApp() {
         onSetAlign: lane.onSetAlign,
         onToggleAlign: lane.onToggleAlign,
         onResetAlign: lane.onResetAlign,
+
+        // Pocket (docs/pocket.md §5).
+        onSetPocket: lane.onSetPocket,
+        onPocketPick: lane.onPocketPick,
 
         // Import (docs/import.md): the + menu's chooser and the lane drop.
         onImportAudio: project.importWithDialog,

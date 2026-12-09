@@ -104,6 +104,14 @@ juce_add_gui_app(Celestrian
     CAMERA_PERMISSION_ENABLED TRUE
 )
 
+# The Pocket measurement (docs/pocket.md): the pure module, free of engine
+# types — the engine's verbs (src/engine/pocket.cc) and the offline rig
+# (CelestrianPocketRig, below) both compile it.
+set(CELESTRIAN_POCKET_SOURCES
+    src/dsp/pocket.cc
+    src/dsp/pocket_choice.cc
+)
+
 # The engine: everything the app, the headless server and the unit tests
 # all compile. A new engine translation unit is added HERE, once.
 set(CELESTRIAN_ENGINE_SOURCES
@@ -126,6 +134,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/bounce.cc
     src/engine/import.cc
     src/engine/align.cc
+    src/engine/pocket.cc
     src/clip_node.cc
     src/clip_node_capture.cc
     src/clip_node_takes.cc
@@ -143,6 +152,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/dsp/fx_chain.cc
     src/dsp/vst3_slot.cc
     src/dsp/mic_align.cc
+    ${CELESTRIAN_POCKET_SOURCES}
 )
 
 # Add source files
@@ -254,15 +264,10 @@ celestrian_enable_au_hosting(CelestrianHeadless)
 # --- Pocket rig (docs/pocket.md §9, Phase P0) ----------------------------
 # The Pocket measurement run offline over real kit takes: the pure module
 # (CELESTRIAN_POCKET_SOURCES), a WAV reader and the survey's JSON — no
-# engine. The module joins CELESTRIAN_ENGINE_SOURCES when Phase P1 gives
-# it a verb; until then only this rig and the unit tests compile it.
+# engine.
 #   ./build/CelestrianPocketRig_artefacts/Debug/CelestrianPocketRig \
 #       --survey mastering/corpus/pocket_survey.json --out mastering/corpus/pocket_rig
 # The time-to-measure budget (pocket.md §3.8) is judged on a Release build.
-set(CELESTRIAN_POCKET_SOURCES
-    src/dsp/pocket.cc
-    src/dsp/pocket_choice.cc
-)
 
 juce_add_console_app(CelestrianPocketRig
     PRODUCT_NAME "CelestrianPocketRig"
@@ -354,7 +359,7 @@ target_sources(CelestrianTests PRIVATE
     tests/import_tests.cc
     tests/mic_align_tests.cc
     tests/pocket_tests.cc
-    ${CELESTRIAN_POCKET_SOURCES}
+    tests/pocket_engine_tests.cc
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 

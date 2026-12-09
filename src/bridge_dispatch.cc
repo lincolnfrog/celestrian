@@ -150,6 +150,19 @@ juce::String mimeFor(const juce::File& file) {
   return "text/plain";
 }
 
+namespace {
+/** Argument `i` as a whole number: 0 when absent, not a number, or out
+ * of range. */
+int intArg(const juce::Array<juce::var>& args, int i) {
+  if (i >= args.size()) return 0;
+  const juce::var& v = args[i];
+  if (!(v.isInt() || v.isInt64() || v.isDouble())) return 0;
+  const double d = (double)v;
+  if (!std::isfinite(d) || d < 0 || d > 1e6) return 0;
+  return (int)std::llround(d);
+}
+}  // namespace
+
 std::vector<Method> engineMethods(Services s) {
   AudioEngine& engine = s.engine;
   ProjectManager& projects = s.projects;
@@ -192,7 +205,8 @@ std::vector<Method> engineMethods(Services s) {
                    return e->stopRecordingInNode(args[0].toString());
                  }),
       // State
-      valueMethod("getGraphState", 0, [e](const auto&) { return e->getGraphState(); }),
+      valueMethod("getGraphState", 0,
+                  [e](const auto&) { return e->getGraphState(); }),
       valueMethod(
           "getWaveform", 2,
           [e](const auto& args) {
@@ -200,8 +214,9 @@ std::vector<Method> engineMethods(Services s) {
           },
           juce::var(juce::Array<juce::var>())),
       // Takes and comping (docs/takes.md).
-      boolMethod("newTake", 1,
-                 [e](const auto& args) { return e->newTake(args[0].toString()); }),
+      boolMethod(
+          "newTake", 1,
+          [e](const auto& args) { return e->newTake(args[0].toString()); }),
       boolMethod("selectTake", 2,
                  [e](const auto& args) {
                    return e->selectTake(args[0].toString(), (int)args[1]);
@@ -249,8 +264,9 @@ std::vector<Method> engineMethods(Services s) {
             return created;
           },
           juce::var(juce::String())),
-      boolMethod("deleteNode", 1,
-                 [e](const auto& args) { return e->deleteNode(args[0].toString()); }),
+      boolMethod(
+          "deleteNode", 1,
+          [e](const auto& args) { return e->deleteNode(args[0].toString()); }),
       boolMethod("renameNode", 2,
                  [e](const auto& args) {
                    return e->renameNode(args[0].toString(), args[1].toString());
@@ -353,11 +369,14 @@ std::vector<Method> engineMethods(Services s) {
                  }),
       voidMethod("renameProject", 0,
                  [p](const auto& args) { p->rename(strArg(args, 0)); }),
-      boolMethod("saveProjectNow", 0, [p](const auto&) { return p->saveNow(); }),
-      valueMethod("listTemplates", 0,
-                  [p](const auto&) { return projectInfosVar(p->listTemplates()); }),
-      valueMethod("listRecentProjects", 0,
-                  [p](const auto&) { return projectInfosVar(p->listRecents(10)); }),
+      boolMethod("saveProjectNow", 0,
+                 [p](const auto&) { return p->saveNow(); }),
+      valueMethod(
+          "listTemplates", 0,
+          [p](const auto&) { return projectInfosVar(p->listTemplates()); }),
+      valueMethod(
+          "listRecentProjects", 0,
+          [p](const auto&) { return projectInfosVar(p->listRecents(10)); }),
       boolMethod("newProjectFromTemplate", 0,
                  [p](const auto& args) {
                    return p->newFromTemplate(strArg(args, 0));
@@ -366,10 +385,9 @@ std::vector<Method> engineMethods(Services s) {
                  [p](const auto& args) {
                    return p->openProject(juce::File(strArg(args, 0)));
                  }),
-      boolMethod("saveAsTemplate", 0,
-                 [p](const auto& args) {
-                   return p->saveAsTemplate(strArg(args, 0));
-                 }),
+      boolMethod(
+          "saveAsTemplate", 0,
+          [p](const auto& args) { return p->saveAsTemplate(strArg(args, 0)); }),
       valueMethod("duplicateProject", 0,
                   [p](const auto&) {
                     const auto dest = p->duplicateProject();
@@ -391,7 +409,8 @@ std::vector<Method> engineMethods(Services s) {
                                                      strArg(args, 1));
                  }),
       // Inputs and devices
-      valueMethod("getInputList", 0, [e](const auto&) { return e->getInputList(); }),
+      valueMethod("getInputList", 0,
+                  [e](const auto&) { return e->getInputList(); }),
       valueMethod("getAudioDeviceState", 0,
                   [e](const auto&) { return e->getAudioDeviceState(); }),
       valueMethod("setAudioDevice", 0,
@@ -420,7 +439,8 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    return e->setMonitor(args[0].toString(), (bool)args[1]);
                  }),
-      valueMethod("getMidiInputs", 0, [e](const auto&) { return e->getMidiInputs(); }),
+      valueMethod("getMidiInputs", 0,
+                  [e](const auto&) { return e->getMidiInputs(); }),
       // Mixer
       voidMethod("setNodePan", 2,
                  [e](const auto& args) {
@@ -430,9 +450,11 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    e->setNodeGain(args[0].toString(), (double)args[1]);
                  }),
-      voidMethod("toggleSolo", 1, [e](const auto& args) { e->toggleSolo(args[0].toString()); }),
-      boolMethod("toggleMute", 1,
-                 [e](const auto& args) { return e->toggleMute(args[0].toString()); }),
+      voidMethod("toggleSolo", 1,
+                 [e](const auto& args) { e->toggleSolo(args[0].toString()); }),
+      boolMethod(
+          "toggleMute", 1,
+          [e](const auto& args) { return e->toggleMute(args[0].toString()); }),
       boolMethod("setPeriodSource", 2,
                  [e](const auto& args) {
                    return e->setPeriodSource(args[0].toString(),
@@ -475,7 +497,8 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    e->setEffectScope(args[0].toString(), (bool)args[1]);
                  }),
-      valueMethod("getKnownPlugins", 0, [h](const auto&) { return h->getKnownPluginsVar(); }),
+      valueMethod("getKnownPlugins", 0,
+                  [h](const auto&) { return h->getKnownPluginsVar(); }),
       voidMethod("scanPlugins", 0,
                  [h](const auto& args) { h->startScan(strArg(args, 0)); }),
       valueMethod("getPluginScanStatus", 0,
@@ -580,14 +603,32 @@ std::vector<Method> engineMethods(Services s) {
                    return e->setAlign(args[0].toString(), std::llround(a),
                                       (bool)args[2], flagArg(args, 3));
                  }),
-      boolMethod("toggleAlign", 1,
+      boolMethod(
+          "toggleAlign", 1,
+          [e](const auto& args) { return e->toggleAlign(args[0].toString()); }),
+      // POCKET (docs/pocket.md §7): the fact, a pick, the report. A
+      // length that is no whole number reads as 0 (by default).
+      boolMethod("setPocket", 3,
                  [e](const auto& args) {
-                   return e->toggleAlign(args[0].toString());
+                   return e->setPocket(args[0].toString(), (bool)args[1],
+                                       intArg(args, 2));
                  }),
+      boolMethod("pocketPick", 1,
+                 [e](const auto& args) {
+                   return e->pocketPick(args[0].toString(), intArg(args, 1),
+                                        intArg(args, 2));
+                 }),
+      valueMethod(
+          "getPocketReport", 1,
+          [e](const auto& args) -> juce::var {
+            return e->getPocketReport(args[0].toString(), intArg(args, 1));
+          },
+          juce::var()),
       // The Q hand-off (Q22): (uuid) — that node becomes the island's
       // Q-definer.
-      boolMethod("setDefiner", 1,
-                 [e](const auto& args) { return e->setDefiner(args[0].toString()); }),
+      boolMethod(
+          "setDefiner", 1,
+          [e](const auto& args) { return e->setDefiner(args[0].toString()); }),
       boolMethod("toggleLoopWindow", 1,
                  [e](const auto& args) {
                    return e->toggleLoopWindow(args[0].toString());

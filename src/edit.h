@@ -35,20 +35,20 @@ struct Edit {
   // Each kind names the fields it reads. An inverse is the kind named, or
   // the same kind holding the old values.
   enum class Kind {
-    Nop,     // nothing applied; never logged
-    Insert,  // `node` under parentUuid at index. Undoing a Remove it may
-             // carry setsIsland (the grid the delete reverted), seq_riders
-             // (the songs as they were before the revert wrote them in the
-             // Q it left, the root's anchor with its own), uuid2 (a
-             // definer to collapse again). Inverse: Remove.
-    Remove,  // detach uuid. Inverse: the Insert owning the subtree.
-    Move,    // uuid to (parentUuid, index)
-    Combine,  // a new stack from uuid (dragged) and uuid2 (target) at the
-              // target's slot; `node` = the emptied stack a redo reuses.
-              // Inverse: Explode.
-    Explode,  // dissolve stack uuid: its first child back to (parentUuid,
-              // index), its second to (parentUuid2, index2). Inverse: the
-              // Combine owning the stack.
+    Nop,         // nothing applied; never logged
+    Insert,      // `node` under parentUuid at index. Undoing a Remove it may
+                 // carry setsIsland (the grid the delete reverted), seq_riders
+                 // (the songs as they were before the revert wrote them in the
+                 // Q it left, the root's anchor with its own), uuid2 (a
+                 // definer to collapse again). Inverse: Remove.
+    Remove,      // detach uuid. Inverse: the Insert owning the subtree.
+    Move,        // uuid to (parentUuid, index)
+    Combine,     // a new stack from uuid (dragged) and uuid2 (target) at the
+                 // target's slot; `node` = the emptied stack a redo reuses.
+                 // Inverse: Explode.
+    Explode,     // dissolve stack uuid: its first child back to (parentUuid,
+                 // index), its second to (parentUuid2, index2). Inverse: the
+                 // Combine owning the stack.
     Rename,      // s1 = the name
     Mute,        // b1 = muted
     LoopPoints,  // the map as ONE window: i1 = start, i2 = end, in samples
@@ -59,56 +59,58 @@ struct Edit {
     PeriodSource,  // b1 = period from context (a one-shot, Q5)
     Input,         // i1 = the input channel (left / mono)
     InputR,        // i1 = the right input channel (−1 = mono)
-    Collapse,  // the lock-collapse of definer uuid (AudioEngine::
-               // collapseNode). The forward carries nothing: it derives
-               // from the node's map. Inverse (b1): shift, old_duration,
-               // win_start, win_end — or, for a clip's cell-map SPLICE,
-               // setsMap/tmap, iorg, old_duration, i1/i2 = content base /
-               // recorded length, collapsed_from, itop, cells, buffer,
-               // midi, other_takes.
-    MoveSlot,    // s1 = the slot's uuid, index = its destination
-    AddSlot,     // `slot` into the chain at index (< 0 appends)
-    RemoveSlot,  // s1 = the slot's uuid. Inverse: the AddSlot owning the
-                 // slot, and its plugin instance, at its old index.
-    Sequence,  // seq = the stack's whole sequence (null = none); anchors =
-               // the root's anchor riding its song (docs/frame.md §4)
+    Collapse,      // the lock-collapse of definer uuid (AudioEngine::
+                   // collapseNode). The forward carries nothing: it derives
+                   // from the node's map. Inverse (b1): shift, old_duration,
+                   // win_start, win_end — or, for a clip's cell-map SPLICE,
+                   // setsMap/tmap, iorg, old_duration, i1/i2 = content base /
+                   // recorded length, collapsed_from, itop, cells, buffer,
+                   // midi, other_takes.
+    MoveSlot,      // s1 = the slot's uuid, index = its destination
+    AddSlot,       // `slot` into the chain at index (< 0 appends)
+    RemoveSlot,    // s1 = the slot's uuid. Inverse: the AddSlot owning the
+                   // slot, and its plugin instance, at its old index.
+    Sequence,      // seq = the stack's whole sequence (null = none); anchors =
+                   // the root's anchor riding its song (docs/frame.md §4)
     SequenceBypass,  // b1 = bypassed
-    Take,    // reinstall the content `takes` holds, one payload per clip
-             // of the performance. Inverse: Untake.
-    Untake,  // strip the clips `takes` names. Inverse: the Take owning
-             // their content. Both carry what rides a performance:
-             // setsIsland (a first take's establishment), windows (the
-             // maps its settle re-landed or scrubbed), anchors,
-             // seq_riders (the songs a first take re-landed on its Q,
-             // AudioEngine::relandSongs), and the step-record
-             // auto-gate — uuid + seq under b1 (the stack whose sequence
-             // swaps with it).
-    SelectTake,  // index = the take to make active
-    DeleteTake,  // index = the take to remove. Inverse: takes[0] = its
-                 // record, to reinsert.
-    Comp,        // cells, cell_len, cell_off = the comp (no cells = none)
-    Timing,   // the re-time (AudioEngine::setTiming), clip or group:
-              // setsOrigin/iorg, setsRetime/iretime and optionally
-              // setsTop/itop — all absolute values
-    Definer,  // the Q hand-off (AudioEngine::setDefiner): s1 = the
-              // designation to store (empty = none), setsIsland = the
-              // grid. With uuid: the node to re-open (b1: to collapse
-              // again), setsTop/itop = a clip's top.
-    Align,  // MIC ALIGNMENT (docs/mic_align.md §5): `aligns` = one rider
-            // per clip, {uuid, align, polarity}, ABSOLUTE values; the
-            // inverse is the same kind holding the old ones. uuid = the
-            // group it was run on, or the one clip. A rider equal to the
-            // stored facts changes nothing; none left = Nop.
+    Take,         // reinstall the content `takes` holds, one payload per clip
+                  // of the performance. Inverse: Untake.
+    Untake,       // strip the clips `takes` names. Inverse: the Take owning
+                  // their content. Both carry what rides a performance:
+                  // setsIsland (a first take's establishment), windows (the
+                  // maps its settle re-landed or scrubbed), anchors,
+                  // seq_riders (the songs a first take re-landed on its Q,
+                  // AudioEngine::relandSongs), and the step-record
+                  // auto-gate — uuid + seq under b1 (the stack whose sequence
+                  // swaps with it).
+    SelectTake,   // index = the take to make active
+    DeleteTake,   // index = the take to remove. Inverse: takes[0] = its
+                  // record, to reinsert.
+    Comp,         // cells, cell_len, cell_off = the comp (no cells = none)
+    Timing,       // the re-time (AudioEngine::setTiming), clip or group:
+                  // setsOrigin/iorg, setsRetime/iretime and optionally
+                  // setsTop/itop — all absolute values
+    Definer,      // the Q hand-off (AudioEngine::setDefiner): s1 = the
+                  // designation to store (empty = none), setsIsland = the
+                  // grid. With uuid: the node to re-open (b1: to collapse
+                  // again), setsTop/itop = a clip's top.
+    Align,        // MIC ALIGNMENT (docs/mic_align.md §5): `aligns` = one rider
+                  // per clip, {uuid, align, polarity}, ABSOLUTE values; the
+                  // inverse is the same kind holding the old ones. uuid = the
+                  // group it was run on, or the one clip. A rider equal to the
+                  // stored facts changes nothing; none left = Nop.
     AlignBypass,  // b1 = the group's alignment is bypassed (uuid = the
                   // stack): "hear it unaligned"; the members' facts stay.
-    Hoist,  // a graft's HOIST (AudioEngine::applyHoist): clip uuid's map,
-            // top and bypass move onto its group uuid2, the group
-            // anchored at the clip's origin, a hand-off to the clip
-            // handed to the group. The forward carries nothing: it
-            // derives from the clip. Inverse (b1): windows[0] / [1] = the
-            // clip's and the group's raw map, top and bypass, window_domain
-            // = the group's domain, setsOrigin/iorg = the GROUP's own
-            // origin (its subtree stays), s1 = the designation.
+    Pocket,       // b1 = auto, i1 = the length in Qs (docs/pocket.md)
+    Hoist,        // a graft's HOIST (AudioEngine::applyHoist): clip uuid's map,
+                  // top and bypass move onto its group uuid2, the group
+                  // anchored at the clip's origin, a hand-off to the clip
+                  // handed to the group. The forward carries nothing: it
+                  // derives from the clip. Inverse (b1): windows[0] / [1] = the
+                  // clip's and the group's raw map, top and bypass,
+                  // window_domain = the group's domain, setsOrigin/iorg = the
+                  // GROUP's own origin (its subtree stays), s1 = the
+                  // designation.
   };
 
   Kind kind = Kind::Nop;

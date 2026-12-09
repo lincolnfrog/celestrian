@@ -462,6 +462,30 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * under a live take. */
   bool toggleAlign(const juce::String& uuid);
 
+  // --- POCKET (docs/pocket.md §7): the verbs ---
+  /** Set node `uuid`'s pocket fact: `on` = pick by itself when a long
+   * first take lands; `length` = the loop in whole Qs, 0 = by default
+   * (Q-P11). One undoable edit; false for an identity, the root or an
+   * unknown node. Allowed under a live take (it decides that take's
+   * pick). */
+  bool setPocket(const juce::String& uuid, bool on, int length);
+  /** Pick candidate `index` (0 = the pick) of `length` Qs (0 = the
+   * node's own length, else by default) from node `uuid`'s take and
+   * set it as the node's region: one undoable map edit, the ↺ on the
+   * pick's longest run. The verdict is published on the node. False
+   * (logged) when refused — not one take with Q, too short, no groove,
+   * no such candidate, a live take — or when the region already is that
+   * candidate. */
+  bool pocketPick(const juce::String& uuid, int index, int length);
+  /** The report on node `uuid`'s take (pocket.md §7): per cell, the
+   * candidates of `length` Qs (0 = the node's own, else by default) with
+   * their pieces, spread, seams and verdict, and which one the stored
+   * region is (−1 none). Void when the node is unknown; `{refusal}` when
+   * nothing can be measured. Derived and cached, never saved. */
+  juce::var getPocketReport(const juce::String& uuid, int length);
+  /** TEST-ONLY: wait for every auto-pick in flight, then land them. */
+  void finishPocketJobsForTest();
+
   /**
    * THE Q HAND-OFF (Q22): make node `uuid` the island's Q-definer — the
    * designated one engine_internal::definer answers first. One undoable
@@ -741,6 +765,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // Mic alignment (docs/mic_align.md §5): engine/edit_facts.cc.
   celestrian::Edit applyAlign(celestrian::Edit e);
   celestrian::Edit applyAlignBypass(celestrian::Edit e);
+  celestrian::Edit applyPocket(celestrian::Edit e);
   // Node facts, the sequence and the rack: engine/edit_facts.cc.
   celestrian::Edit applyRename(celestrian::Edit e);
   celestrian::Edit applyMute(celestrian::Edit e);
@@ -1092,7 +1117,30 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * recorded edit. False when it was an identity, incoherent with Q, a
    * map for the root of an empty island, or refused by the log. */
   bool commitMap(celestrian::AudioNode& target,
-                 const celestrian::timing::TimeMap& map, bool live);
+                 const celestrian::timing::TimeMap& map, bool live,
+                 std::optional<int64_t> top = std::nullopt);
+
+  // --- POCKET (docs/pocket.md; engine/pocket.cc) ---
+  struct PocketState;  // a node's measurement and its candidates, cached
+  struct PocketJob;    // an auto-pick measured off the message thread
+  /** The measurement of `node`'s take, from the cache when the take is
+   * the one it was measured from; null = `why` says why not. */
+  std::shared_ptr<PocketState> pocketStateOf(celestrian::AudioNode& node,
+                                             juce::String& why);
+  /** Apply candidate `index` of `length` cells from `state` to `node`
+   * as one region edit (its pieces and its top), and publish the
+   * verdict. */
+  bool applyPocketPick(celestrian::AudioNode& node, PocketState& state,
+                       int index, int length);
+  /** After a first take settles: start the auto-pick of every lit node
+   * the take is the whole of (pocket.md §2.3). */
+  void startAutoPocket(const std::vector<celestrian::ClipNode*>& clips);
+  /** Message thread: land the auto-picks the worker has finished. */
+  void drainPocketJobs();
+  std::map<juce::String, std::shared_ptr<PocketState>> pocket_cache_;
+  std::mutex pocket_jobs_mutex_;
+  std::vector<std::shared_ptr<PocketJob>> pocket_jobs_;  // in flight + done
+  std::unique_ptr<juce::ThreadPool> pocket_pool_;
 
   // --- Origins, anchoring and the island facts (Q18, composition.md §5) ---
   /** The ancestors anchored ON `node` — each one, nearest first, while

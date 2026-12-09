@@ -715,6 +715,9 @@ void AudioEngine::reconcileTakes() {
     if (done.gate_stack.isNotEmpty() && done.gate_step >= 0) {
       applyAutoGate(done.gate_stack, done.gate_step, take.clips);
     }
+    // POCKET (docs/pocket.md §2.3): a lit node this first take is the
+    // whole of starts its pick; it lands at a later tick.
+    startAutoPocket(take.clips);
   }
 }
 

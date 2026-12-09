@@ -356,6 +356,14 @@ juce::var serializeNode(const AudioNode& node, int64_t q, int64_t zero,
   o->setProperty("name", node.getName());
   o->setProperty("type", node.getNodeTypeString());
   o->setProperty("muted", (bool)node.is_muted.load());
+  // Pocket (docs/pocket.md §2.1): additive, absent = off and the
+  // default length. The verdict is derived, never saved.
+  if (node.pocketAuto() || node.pocketLength() > 0) {
+    auto* po = new juce::DynamicObject();
+    po->setProperty("auto", node.pocketAuto());
+    po->setProperty("length", node.pocketLength());
+    o->setProperty("pocket", juce::var(po));
+  }
   o->setProperty("pan", (double)node.pan.load());
   o->setProperty("gain", (double)node.gain.load());
   // The Q5 period source: absent = "own" (a loop).
@@ -633,6 +641,11 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
     node.setUuid(uuid);
   }
   node.is_muted.store((bool)o->getProperty("muted"));
+  {
+    const juce::var po = o->getProperty("pocket");
+    node.setPocket((bool)po.getProperty("auto", false),
+                   (int)po.getProperty("length", 0));
+  }
   node.pan.store((float)(double)o->getProperty("pan"));
   // An absent key reads as 0.0, which would load the node silent: unity.
   node.gain.store(

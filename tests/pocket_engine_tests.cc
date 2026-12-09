@@ -1,0 +1,280 @@
+/**
+ * POCKET IN THE ENGINE (docs/pocket.md §10, "the engine end to end"): a
+ * made long take lands on a lit track over an existing Q, the pick lands
+ * as its region by itself, the verdict is published, and undo gives the
+ * whole take back. Also: the fact is one undoable edit, saved and
+ * carried by templates; a pick by hand on a group of mics; the report;
+ * and the refusals (no Q, too short, a take off the grid).
+ */
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_core/juce_core.h>
+
+#include "../src/audio_engine.h"
+#include "../src/session_io.h"
+#include "../src/track_template.h"
+#include "pocket_made_takes.h"
+#include "test_utils.h"
+
+namespace celestrian {
+
+using test_utils::addNode;
+using test_utils::EngineRig;
+using test_utils::findVar;
+
+namespace {
+
+constexpr int64_t Q = 44100;  // one second at the engine's rate
+
+/** A first take of silence that sets Q exactly. */
+void establishQ(AudioEngine& engine) {
+  test_utils::recordSilentTake(engine, Q - 100);
+}
+
+/** `cells` bars of a straight four, every stroke a little loose but
+ * cells [tight, tight + 4) played dead on the line. */
+std::vector<float> looseTake(int cells, int tight) {
+  made_takes::Program p;
+  p.sample_rate = (double)Q;
+  p.quantum = Q;
+  p.cells = cells;
+  p.bar = [](int) { return made_takes::straightFour(); };
+  p.late_ms = [tight](int cell, int stroke) {
+    if (cell >= tight && cell < tight + 4) return 0.0;
+    return 9.0 * made_takes::chanceOf(cell, stroke, 3);
+  };
+  return made_takes::render(p);
+}
+
+juce::File wavOf(const juce::String& name, const std::vector<float>& samples) {
+  const juce::File file =
+      test_utils::freshTempDir("pocket_engine").getChildFile(name);
+  juce::AudioBuffer<float> audio(1, (int)samples.size());
+  audio.copyFrom(0, 0, samples.data(), (int)samples.size());
+  juce::WavAudioFormat fmt;
+  std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
+  std::unique_ptr<juce::AudioFormatWriter> writer(
+      fmt.createWriterFor(stream.get(), (double)Q, 1, 32, {}, 0));
+  stream.release();
+  writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples());
+  return file;
+}
+
+juce::var nodeVar(AudioEngine& engine, const juce::String& id) {
+  return findVar(engine.getGraphState(), id);
+}
+
+/** The stored region as pieces: one window, or the segments. */
+std::vector<std::pair<int64_t, int64_t>> regionOf(AudioEngine& engine,
+                                                  const juce::String& id) {
+  const juce::var n = nodeVar(engine, id);
+  std::vector<std::pair<int64_t, int64_t>> out;
+  if (auto* segs = n.getProperty("segments", {}).getArray()) {
+    for (int i = 0; i + 1 < segs->size(); i += 2)
+      out.push_back(
+          {(int64_t)(double)(*segs)[i], (int64_t)(double)(*segs)[i + 1]});
+  } else if ((int64_t)(double)n.getProperty("loopEnd", 0.0) > 0) {
+    out.push_back({(int64_t)(double)n.getProperty("loopStart", 0.0),
+                   (int64_t)(double)n.getProperty("loopEnd", 0.0)});
+  }
+  return out;
+}
+
+juce::String verdictOf(AudioEngine& engine, const juce::String& id) {
+  return nodeVar(engine, id)
+      .getProperty("pocket", {})
+      .getProperty("verdict", "")
+      .toString();
+}
+
+}  // namespace
+
+class PocketEngineTests : public juce::UnitTest {
+ public:
+  PocketEngineTests() : juce::UnitTest("Pocket in the engine", "Pocket") {}
+
+  void runTest() override {
+    const std::vector<float> take = looseTake(30, 12);
+
+    beginTest(
+        "a long take recorded on a lit track lands its pick by "
+        "itself; undo gives the whole take back");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      rig.recordClip(Q);  // the first loop: Q = 1 s
+      expectEquals(test_utils::rootProp(engine, "quantum"), Q, "Q");
+      const int64_t zero = test_utils::rootProp(engine, "islandZero");
+      const int64_t L = (int64_t)take.size();
+      // The kit plays the made take round and round on the Q grid.
+      rig.source = [&take, zero, L](int64_t t) {
+        return take[(size_t)(((t - zero) % L + L) % L)];
+      };
+      const juce::String id = addNode(engine, "clip");
+      expect(engine.setPocket(id, true, 4), "the chip lit, Length 4");
+      expect(!engine.setPocket(id, true, 4), "an identity records nothing");
+      rig.record(id, 30 * Q);
+      const int64_t origin =
+          (int64_t)(double)nodeVar(engine, id).getProperty("origin", 0.0);
+      expectEquals(
+          (int64_t)(double)nodeVar(engine, id).getProperty("duration", 0.0),
+          30 * Q, "the take is 30Q");
+      // Where the tight bars fell in the take as recorded.
+      const int64_t shift = (((origin - zero) / Q) % 30 + 30) % 30;
+      const int64_t tight = ((12 - shift) % 30 + 30) % 30;
+      expect(tight >= 1 && tight + 4 <= 29,
+             "the tight stretch is inside the take (cell " +
+                 juce::String(tight) + ")");
+      engine.finishPocketJobsForTest();
+
+      const auto region = regionOf(engine, id);
+      expect(!region.empty(), "a region landed");
+      int64_t total = 0, previous = 0;
+      for (const auto& [a, b] : region) {
+        expect(a >= previous && b > a, "rising, disjoint pieces");
+        previous = b;
+        total += b - a;
+      }
+      expectEquals(total, 4 * Q, "4Q of loop");
+      expect(region.front().first > Q && region.back().second < 29 * Q,
+             "never the take's first or last cell");
+      expect(region.front().first >= tight * Q - Q / 20 &&
+                 region.front().first < tight * Q,
+             "the tight stretch, cut a little before its line (" +
+                 juce::String(region.front().first) + ")");
+      const juce::String verdict = verdictOf(engine, id);
+      expect(verdict.startsWith("Pocket: " + juce::String(tight)),
+             "the verdict names the cells: " + verdict);
+      expectEquals(
+          (int64_t)(double)nodeVar(engine, id).getProperty("origin", 0.0),
+          origin, "with Q the origin stays");
+
+      // The report holds the pick as the region that plays.
+      const juce::var report = engine.getPocketReport(id, 0);
+      expectEquals((int)report.getProperty("cellCount", 0), 30, "30 cells");
+      expectEquals((int)report.getProperty("playing", -1), 0,
+                   "the stored region is candidate 0");
+      expect(report.getProperty("candidates", {}).size() >= 1, "candidates");
+
+      // Undo: the whole take, looping; then no take.
+      engine.undo();
+      expect(regionOf(engine, id).empty(), "undo: the whole take back");
+      expectEquals((int)engine.getPocketReport(id, 0).getProperty("playing", 0),
+                   -1, "no candidate plays");
+      // Pick now: the same pick, one press.
+      expect(engine.pocketPick(id, 0, 0), "Pick now");
+      expectEquals(regionOf(engine, id).front().first, region.front().first,
+                   "the same pick");
+      expect(!engine.pocketPick(id, 0, 0), "already that candidate");
+      expect(engine.pocketPick(id, 1, 0), "Another");
+      expectEquals(
+          (int)engine.getPocketReport(id, 0).getProperty("playing", -1), 1,
+          "candidate 1 plays");
+    }
+
+    beginTest(
+        "the fact: undoable, saved and in templates; an import is picked by "
+        "hand");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String id = addNode(engine, "clip");
+      expect(engine.setPocket(id, true, 8), "lit");
+      const juce::var po = nodeVar(engine, id).getProperty("pocket", {});
+      expect((bool)po.getProperty("auto", false), "published: auto");
+      expectEquals((int)po.getProperty("length", 0), 8, "published: length");
+      engine.undo();
+      expect(!nodeVar(engine, id).hasProperty("pocket"),
+             "undo: absent again (off, default)");
+      engine.redo();
+      auto* node = engine.findNodeByUuidForTest(id);
+      const juce::var captured = track_templates::capture(*node);
+      auto built = track_templates::build(captured, (double)Q);
+      expect(built->pocketAuto() && built->pocketLength() == 8,
+             "a template carries it");
+      {
+        StackNode root("root", true);
+        auto clip = test_utils::loadedClip("kit", (double)Q, 0, Q, 0.1f);
+        clip->setPocket(true, 8);
+        auto group = std::make_unique<StackNode>("drums");
+        group->setPocket(false, 16);
+        root.addChild(std::move(clip));
+        root.addChild(std::move(group));
+        root.setQuantum(Q, 0);
+        const auto trip = test_utils::roundTrip(root, (double)Q, "pocket_rt");
+        expect(trip.loaded.ok && trip.loaded.children.size() == 2, "loaded");
+        if (trip.loaded.children.size() == 2) {
+          expect(trip.loaded.children[0]->pocketAuto() &&
+                     trip.loaded.children[0]->pocketLength() == 8,
+                 "a session saves it");
+          expect(!trip.loaded.children[1]->pocketAuto() &&
+                     trip.loaded.children[1]->pocketLength() == 16,
+                 "a length alone too");
+        }
+      }
+      expect(!engine.setPocket(
+                 engine.findNodeByUuidForTest(id)->parent.load()->getUuid(),
+                 true, 0),
+             "the root has no pocket");
+
+      const juce::String off = addNode(engine, "clip");
+      expect(engine.setPocket(off, true, 4), "lit");
+      expect(engine.importAudio(off,
+                                wavOf("loose2.wav", take).getFullPathName(), 0),
+             "imported");
+      engine.finishPocketJobsForTest();
+      expect(regionOf(engine, off).empty(),
+             "an import is picked by hand, not by itself (pocket.md §2.3)");
+    }
+
+    beginTest("a group of mics, picked by hand, every mic under one region");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String kit = addNode(engine, "stack");
+      const juce::String a = addNode(engine, "clip", kit);
+      const juce::String b = addNode(engine, "clip", kit);
+      const juce::File wav = wavOf("kit.wav", take);
+      expect(engine.importAudio(a, wav.getFullPathName(), 0), "mic a");
+      expect(engine.importAudio(b, wav.getFullPathName(), 0), "mic b");
+      expect(engine.pocketPick(kit, 0, 4), "Pick now on the kit");
+      const auto region = regionOf(engine, kit);
+      expect(!region.empty(), "the kit's region");
+      expect(regionOf(engine, a).empty() && regionOf(engine, b).empty(),
+             "the mics keep their whole takes");
+      expect(verdictOf(engine, kit).startsWith("Pocket: "), "a verdict");
+    }
+
+    beginTest("refusals: too short, and not one take");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String id = addNode(engine, "clip");
+      const std::vector<float> short_take = looseTake(5, 1);
+      expect(engine.importAudio(
+                 id, wavOf("short.wav", short_take).getFullPathName(), 0),
+             "imported");
+      expect(!engine.pocketPick(id, 0, 4), "5Q is too short for 4Q");
+      expect(verdictOf(engine, id).contains("left as played"),
+             "and says so: " + verdictOf(engine, id));
+      const juce::String kit = addNode(engine, "stack");
+      const juce::String a = addNode(engine, "clip", kit);
+      expect(engine.importAudio(a, wavOf("k1.wav", take).getFullPathName(), 0),
+             "one mic");
+      const juce::String b = addNode(engine, "clip", kit);
+      expect(engine.importAudio(
+                 b, wavOf("k2.wav", short_take).getFullPathName(), 0),
+             "a mic of another length");
+      expect(!engine.pocketPick(kit, 0, 4), "not one take: refused");
+      expect(engine.getPocketReport(kit, 0).hasProperty("refusal"),
+             "the report says why");
+    }
+  }
+};
+
+static PocketEngineTests pocketEngineTests;
+
+}  // namespace celestrian

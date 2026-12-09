@@ -56,6 +56,9 @@ export const state = {
     // The lags the mock "measures" for alignMics (mock/align.js): a
     // scenario's id → {lag, polarity, skipped}; null = the default pattern.
     mockAlignLags: null,
+    // The candidates the mock "measures" for Pocket (mock/pocket.js): a
+    // scenario's id → {candidates: [{cells}]}; null = the default runs.
+    mockPocket: null,
     lastImport: null,
     lastBounce: null,
     carCheck: false,         // the Car listening mode (mock/report.js)
