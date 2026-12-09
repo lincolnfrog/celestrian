@@ -58,6 +58,8 @@ class Vst3Slot : public FxSlot {
            bool is_instrument = false,
            const juce::String& format = kDefaultFormat);
 
+  ~Vst3Slot() override;
+
   /** The format name a slot carries when none is given —
    * `juce::PluginDescription::pluginFormatName` for VST3. */
   static constexpr const char* kDefaultFormat = "VST3";
@@ -106,8 +108,15 @@ class Vst3Slot : public FxSlot {
    * blob verbatim when a placeholder. */
   void fillPersistentExtras(juce::DynamicObject& out) const override;
 
-  /** The current state blob (fresh snapshot when live). */
+  /** The current state blob (fresh snapshot when live). Clears stateDirty(). */
   juce::MemoryBlock stateBlob() const;
+
+  /** True when the hosted plugin has reported a parameter or state change
+   * since the last stateBlob() snapshot (used by ProjectManager::tick to
+   * avoid polling getStateInformation on idle plugins every 3 s). */
+  bool stateDirty() const {
+    return state_dirty_.load(std::memory_order_relaxed);
+  }
 
   /** Restore plugin state (message thread, after prepare). Keeps the
    * blob for placeholder round-trips either way. */
@@ -119,8 +128,26 @@ class Vst3Slot : public FxSlot {
   /** The width of every block a slot hands its plugin (Q-V1). */
   static constexpr int kChannels = 2;
 
+  class StateListener : public juce::AudioProcessorListener {
+   public:
+    explicit StateListener(std::atomic<bool>& dirty) : dirty_(dirty) {}
+    void audioProcessorParameterChanged(juce::AudioProcessor*, int,
+                                        float) override {
+      dirty_.store(true, std::memory_order_relaxed);
+    }
+    void audioProcessorChanged(juce::AudioProcessor*,
+                               const ChangeDetails&) override {
+      dirty_.store(true, std::memory_order_relaxed);
+    }
+
+   private:
+    std::atomic<bool>& dirty_;
+  };
+
   void doPrepare(double sample_rate) override;
 
+  mutable std::atomic<bool> state_dirty_{false};
+  StateListener state_listener_{state_dirty_};
   std::unique_ptr<juce::AudioPluginInstance> instance_;
   // Set by doPrepare (message thread), read by the audio path.
   std::atomic<bool> unsupported_{false};

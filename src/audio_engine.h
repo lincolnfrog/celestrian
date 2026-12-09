@@ -220,12 +220,24 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool saveSession(const juce::String& path);
   bool loadSession(const juce::String& path);
   /** Project-model save (docs/projects.md): the options carry the display
-   * name, the template strip and the incremental mirror. */
+   * name, the template strip and the incremental mirror. Refused (false)
+   * while a take is armed or capturing so serialization never races with
+   * audio-thread writes to live TakeStorage or MidiSequence::append. */
   bool saveSessionTo(const juce::File& dir,
                      const celestrian::session_io::SaveOptions& opts) {
+    if (hasActiveTake()) return false;
     return celestrian::session_io::save(*root_node, cached_sample_rate_.load(),
                                         dir, opts);
   }
+  /** Monotonic counter bumped on every persisted engine mutation (edits,
+   * mixer/fx knobs, seeks, loads). Used by ProjectManager::tick() so idle
+   * sessions do not poll getStateInformation() or rewrite session.json
+   * every 3 s. */
+  uint64_t persistenceRevision() const { return persistence_revision_; }
+  /** True when persisted session state has changed since `since_revision`:
+   * the revision moved, a clip has unwritten take files, or any live hosted
+   * plugin reported a parameter/state change. Message thread. */
+  bool hasDirtySession(uint64_t since_revision) const;
 
   /**
    * BOUNCE (Q19, docs/bounce.md): render node `uuid` offline, through the
@@ -1217,6 +1229,9 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // Detached nodes awaiting the publish that makes them unreachable
   // (retireNode → publishGraph). Message thread only.
   std::vector<std::unique_ptr<celestrian::AudioNode>> parked_nodes_;
+
+  void markSessionDirty() { ++persistence_revision_; }
+  uint64_t persistence_revision_ = 1;
 
   // Lifetime token for deferred callbacks (cleared first in ~AudioEngine).
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

@@ -6,12 +6,19 @@ Vst3Slot::Vst3Slot(std::unique_ptr<juce::AudioPluginInstance> instance,
                    const juce::String& uid, const juce::String& display_name,
                    const juce::String& file, bool is_instrument,
                    const juce::String& format)
-    : instance_(std::move(instance)),
+    : state_dirty_(instance != nullptr),
+      instance_(std::move(instance)),
       is_instrument_(is_instrument),
       uid_(uid),
       display_name_(display_name),
       file_(file),
-      format_(format.isNotEmpty() ? format : juce::String(kDefaultFormat)) {}
+      format_(format.isNotEmpty() ? format : juce::String(kDefaultFormat)) {
+  if (instance_ != nullptr) instance_->addListener(&state_listener_);
+}
+
+Vst3Slot::~Vst3Slot() {
+  if (instance_ != nullptr) instance_->removeListener(&state_listener_);
+}
 
 Vst3Slot::Vst3Slot(const juce::String& uid, const juce::String& display_name,
                    const juce::String& file, const juce::MemoryBlock& state,
@@ -123,6 +130,7 @@ juce::MemoryBlock Vst3Slot::stateBlob() const {
   if (instance_ == nullptr) return state_;  // placeholder: kept verbatim
   juce::MemoryBlock fresh;
   instance_->getStateInformation(fresh);
+  state_dirty_.store(false, std::memory_order_relaxed);
   return fresh;
 }
 

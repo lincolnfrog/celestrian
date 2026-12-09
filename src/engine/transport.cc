@@ -65,6 +65,7 @@ bool AudioEngine::seekTransport(double delta_samples,
   shiftOriginsGated(*root_node, delta, gen);
   root_node->seekZeroTo(root_node->getZero() + delta, gen);
   shiftHistoryAbsolutes(delta);
+  markSessionDirty();
   return true;
 }
 

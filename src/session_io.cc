@@ -724,8 +724,23 @@ bool save(const StackNode& root, double device_sample_rate,
   // it carries are current, and the unwritten take stays dirty on its
   // clip for the next mirror.
   const auto json = juce::JSON::toString(juce::var(top), true);
-  return dir.getChildFile("session.json").replaceWithText(json) &&
+  return writeTextAtomically(dir.getChildFile("session.json"), json) &&
          wavs_written;
+}
+
+bool writeTextAtomically(const juce::File& file, const juce::String& text,
+                         const char* line_endings) {
+  if (file.isDirectory()) return false;
+  file.getParentDirectory().createDirectory();
+  juce::TemporaryFile tmp(file);
+  {
+    juce::FileOutputStream out(tmp.getFile());
+    if (!out.openedOk()) return false;
+    if (!out.writeText(text, false, false, line_endings)) return false;
+    out.flush();
+    if (!out.getStatus().wasOk()) return false;
+  }
+  return tmp.overwriteTargetFileWithTemporary();
 }
 
 LoadedSession load(const juce::File& dir, double device_sample_rate,

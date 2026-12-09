@@ -230,8 +230,8 @@ std::vector<Method> engineMethods(Services s) {
                    auto stateFile =
                        juce::File::getCurrentWorkingDirectory().getChildFile(
                            "celestrian_state.json");
-                   const bool written =
-                       stateFile.replaceWithText(args[0].toString());
+                   const bool written = session_io::writeTextAtomically(
+                       stateFile, args[0].toString());
                    // Functional logging (kept in release): records where
                    // the state landed.
                    juce::Logger::writeToLog(

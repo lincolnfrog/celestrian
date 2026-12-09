@@ -58,7 +58,8 @@ bool ProjectManager::setBase(const juce::File& dir) {
   o->setProperty("base", dir.getFullPathName());
   const juce::File f = baseChoiceFile();
   f.getParentDirectory().createDirectory();
-  const bool ok = f.replaceWithText(juce::JSON::toString(juce::var(o), true));
+  const bool ok = session_io::writeTextAtomically(
+      f, juce::JSON::toString(juce::var(o), true));
   juce::Logger::writeToLog("ProjectManager: base folder -> " +
                            dir.getFullPathName() + (ok ? "" : " (not persisted)"));
   return true;
@@ -97,18 +98,27 @@ juce::File ProjectManager::nextSerialFolder() const {
 // mirror retries it. saveNow hands the answer to the user; flush (the
 // heartbeat) drops it.
 bool ProjectManager::mirror(MirrorMode mode) {
-  if (!born()) return false;
+  if (!born() || engine_.hasActiveTake()) return false;
   session_io::SaveOptions opts;
   opts.display_name = display_name_;
   opts.created = created_;
   opts.incremental = mode == MirrorMode::INCREMENTAL;
-  return engine_.saveSessionTo(folder_, opts);
+  const uint64_t rev = engine_.persistenceRevision();
+  const bool ok = engine_.saveSessionTo(folder_, opts);
+  if (ok) {
+    mirrored_revision_ = rev;
+    dirty_ = false;
+  } else {
+    dirty_ = true;
+  }
+  return ok;
 }
 
 void ProjectManager::birth() {
   folder_ = nextSerialFolder();
   display_name_ = folder_.getFileName();
   created_ = juce::Time::getCurrentTime().toISO8601(true);
+  dirty_ = true;
   juce::Logger::writeToLog("ProjectManager: project born - " +
                            folder_.getFullPathName());
 }
@@ -121,7 +131,18 @@ void ProjectManager::tick() {
   // takes only; cheap no-op when there is nothing to do).
   engine_.compactIdleTakes();
 
-  flush();
+  if (!born()) {
+    if (engine_.islandCommittedClipCount() == 0) return;
+    birth();
+    mirror(MirrorMode::INCREMENTAL);
+    return;
+  }
+  // Idle heartbeat: only mirror when persisted state actually changed, so
+  // an idle session never polls VST3 getStateInformation() or rewrites
+  // session.json every 3 s.
+  if (dirty_ || engine_.hasDirtySession(mirrored_revision_)) {
+    mirror(MirrorMode::INCREMENTAL);
+  }
 }
 
 void ProjectManager::flush() {
@@ -138,6 +159,9 @@ void ProjectManager::flush() {
 }
 
 bool ProjectManager::saveNow() {
+  // Transient capture state is never saved (avoids racing with audio-thread
+  // writes to live TakeStorage / MidiSequence::append during a retake).
+  if (engine_.hasActiveTake()) return false;
   // Explicit save before the first take: intent enough to birth.
   if (!born()) birth();
   return mirror(MirrorMode::INCREMENTAL);
@@ -145,7 +169,9 @@ bool ProjectManager::saveNow() {
 
 void ProjectManager::rename(const juce::String& name) {
   display_name_ = name.trim().isEmpty() ? id() : name.trim();
-  if (born()) mirror(MirrorMode::INCREMENTAL);  // persist the name only
+  dirty_ = true;
+  // Defer mirroring while a take is in flight; the next tick writes it.
+  if (born() && !engine_.hasActiveTake()) mirror(MirrorMode::INCREMENTAL);
 }
 
 bool ProjectManager::openProject(const juce::File& dir) {
@@ -155,6 +181,8 @@ bool ProjectManager::openProject(const juce::File& dir) {
   const auto info = session_io::readBundleInfo(dir);
   display_name_ = info.name.isNotEmpty() ? info.name : dir.getFileName();
   created_ = info.created;
+  mirrored_revision_ = engine_.persistenceRevision();
+  dirty_ = false;
   return true;
 }
 
@@ -168,6 +196,8 @@ bool ProjectManager::newFromTemplate(const juce::String& template_id) {
 }
 
 void ProjectManager::closeProject() {
+  // Never detach a live project unsaved while a take is in flight.
+  if (engine_.hasActiveTake()) return;
   flush();  // the session being let go reaches its folder first
   forgetIdentity();
 }
@@ -176,9 +206,12 @@ void ProjectManager::forgetIdentity() {
   folder_ = juce::File();
   display_name_ = "";
   created_ = "";
+  mirrored_revision_ = 0;
+  dirty_ = false;
 }
 
 bool ProjectManager::saveAsTemplate(const juce::String& template_name) {
+  if (engine_.hasActiveTake()) return false;
   // The folder is an ID, never the name (rule 1): the typed name lives
   // inside session.json, the folder is its legal-file-name form. A name
   // with nothing legal in it, or one that is only a path step ("."
@@ -212,9 +245,9 @@ bool ProjectManager::saveTrackTemplate(const juce::String& name,
   o->setProperty("version", 1);  // additive format: absent keys = defaults
   o->setProperty("name", trimmed);
   o->setProperty("node", node);
-  return trackTemplatesRoot()
-      .getChildFile(legal + ".json")
-      .replaceWithText(juce::JSON::toString(juce::var(o), false));
+  return session_io::writeTextAtomically(
+      trackTemplatesRoot().getChildFile(legal + ".json"),
+      juce::JSON::toString(juce::var(o), false));
 }
 
 std::vector<ProjectManager::TrackTemplateInfo>
@@ -251,7 +284,7 @@ bool ProjectManager::createFromTrackTemplate(const juce::String& name,
 }
 
 juce::File ProjectManager::duplicateProject() {
-  if (!born()) return {};
+  if (!born() || engine_.hasActiveTake()) return {};
   mirror(MirrorMode::INCREMENTAL);  // copy must include the latest state
   const auto dest = nextSerialFolder();
   if (!folder_.copyDirectoryTo(dest)) return {};

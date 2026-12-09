@@ -11,8 +11,10 @@
 #include <memory>
 
 #include "../src/audio_engine.h"
+#include "../src/dsp/vst3_slot.h"
 #include "../src/project_manager.h"
 #include "../src/session_io.h"
+#include "stub_plugin_instance.h"
 #include "test_utils.h"
 
 namespace celestrian {
@@ -211,6 +213,118 @@ class ProjectManagerTests : public juce::UnitTest {
       expect(!empty.pm.born(), "still unborn");
       expectEquals((int)empty.pm.listRecents(10).size(), 0,
                    "and nothing was written");
+    }
+
+    beginTest(
+        "idle heartbeat skips redundant mirrors and VST3 getStateInformation; "
+        "plugin and mixer changes re-arm it");
+    {
+      App app(freshTempDir("pm_dirty_tick"));
+      const juce::String clip = recordSilentTake(app.engine, Q);
+      auto stub_owned = std::make_unique<test_utils::StubPluginInstance>(0.5f);
+      auto* stub = stub_owned.get();
+      auto slot = std::make_shared<dsp::Vst3Slot>(
+          std::move(stub_owned), "stub-uid", "Stub Gain", "/stub.vst3");
+      expect(app.engine.addPluginSlotToChain(clip, slot, -1), "plugin added");
+
+      // First tick births and mirrors (1 getStateInformation call).
+      app.pm.tick();
+      expect(app.pm.born(), "project born");
+      expectEquals(stub->state_saves, 1, "initial mirror snapshots plugin");
+
+      // Repeated idle ticks must not call getStateInformation again.
+      app.pm.tick();
+      app.pm.tick();
+      app.pm.tick();
+      expectEquals(stub->state_saves, 1,
+                   "idle ticks skip getStateInformation on clean session");
+
+      // A non-undoable mixer knob change dirties the session.
+      app.engine.setNodeGain(clip, 0.75);
+      app.pm.tick();
+      expectEquals(stub->state_saves, 2, "mixer edit triggers next mirror");
+      app.pm.tick();
+      expectEquals(stub->state_saves, 2, "clean again after mirror");
+
+      // A plugin notifying the host of an internal change dirties the session.
+      stub->gain = 0.25f;
+      stub->updateHostDisplay();
+      app.pm.tick();
+      expectEquals(stub->state_saves, 3,
+                   "plugin state notification triggers next mirror");
+      app.pm.tick();
+      expectEquals(stub->state_saves, 3, "clean again after plugin mirror");
+
+      // Explicit saveNow() always snapshots fresh state.
+      expect(app.pm.saveNow(), "saveNow succeeds");
+      expectEquals(stub->state_saves, 4, "saveNow always mirrors fresh state");
+    }
+
+    beginTest(
+        "mid-take save/export/close guards prevent racing live capture state");
+    {
+      App app(freshTempDir("pm_midtake_guards"));
+      const juce::String clip = recordSilentTake(app.engine, Q);
+      app.pm.tick();
+      expect(app.pm.born(), "project born");
+      const auto folder = app.pm.folder();
+
+      // Start a retake on the committed clip so hasActiveTake() is true.
+      expect(app.engine.newTake(clip), "retake armed");
+      driveEngine(app.engine, 512);
+      expect(app.engine.hasActiveTake(), "retake is live");
+
+      expect(!app.pm.saveNow(), "saveNow refused mid-take");
+      expect(!app.pm.saveAsTemplate("MidTakeTpl"),
+             "saveAsTemplate refused mid-take");
+      expect(app.pm.duplicateProject() == juce::File(),
+             "duplicateProject refused mid-take");
+      expect(!app.engine.saveSession(
+                 freshTempDir("pm_midtake_direct").getFullPathName()),
+             "AudioEngine::saveSession refused mid-take");
+
+      // closeProject must not drop identity unsaved mid-take.
+      app.pm.closeProject();
+      expect(app.pm.born() && app.pm.folder() == folder,
+             "closeProject keeps project attached mid-take");
+
+      // rename updates displayName in memory and defers mirroring until idle.
+      app.pm.rename("Renamed Mid-Take");
+      expectEquals(app.pm.displayName(), juce::String("Renamed Mid-Take"),
+                   "rename updates in-memory name mid-take");
+      expectEquals(session_io::readBundleInfo(folder).name, app.pm.id(),
+                   "rename did not write session.json mid-take");
+
+      // Cancel the retake; next tick mirrors the deferred rename safely.
+      app.engine.stopRecordingInNode(clip);
+      for (int i = 0; i < 400 && app.engine.hasActiveTake(); ++i)
+        driveEngine(app.engine, 512);
+      expect(!app.engine.hasActiveTake(), "retake ended");
+      app.pm.tick();
+      expectEquals(session_io::readBundleInfo(folder).name,
+                   juce::String("Renamed Mid-Take"),
+                   "deferred rename mirrored once take ended");
+    }
+
+    beginTest(
+        "writeTextAtomically writes cleanly and preserves target on fail");
+    {
+      const auto dir = freshTempDir("pm_atomic_write");
+      const auto target = dir.getChildFile("session.json");
+      expect(session_io::writeTextAtomically(target, "{\"ok\":1}"),
+             "initial atomic write succeeds");
+      expectEquals(target.loadFileAsString(), juce::String("{\"ok\":1}"),
+                   "content matches");
+      expect(session_io::writeTextAtomically(target, "{\"ok\":2}"),
+             "atomic overwrite succeeds");
+      expectEquals(target.loadFileAsString(), juce::String("{\"ok\":2}"),
+                   "overwritten content matches");
+      // Target is a directory: atomic write must fail cleanly (no crash).
+      const auto subdir = dir.getChildFile("not_a_file");
+      subdir.createDirectory();
+      expect(!session_io::writeTextAtomically(subdir, "bad"),
+             "atomic write fails when target cannot be overwritten");
+      expect(subdir.isDirectory(), "existing directory untouched");
     }
   }
 };

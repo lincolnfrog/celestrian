@@ -92,6 +92,16 @@ struct SaveOptions {
 };
 
 /**
+ * Write `text` to `file` atomically without risking truncation on a full
+ * disk: writes to a sibling TemporaryFile via FileOutputStream, verifies
+ * openedOk(), writeText() and flush(), and overwrites `file` only on
+ * complete success. (Unlike juce::File::replaceWithText, which ignores
+ * appendText's return value and overwrites with a truncated/empty file.)
+ */
+bool writeTextAtomically(const juce::File& file, const juce::String& text,
+                         const char* line_endings = nullptr);
+
+/**
  * Serialize `root` (its island Q and zero read from the node) to a
  * bundle at `dir`; `device_sample_rate` is stored as the takes' rate.
  * False when session.json or any take's wav could not be written.
