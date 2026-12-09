@@ -64,6 +64,7 @@ std::vector<celestrian::dsp::FinishSlot*> finishesUnder(
 bool writeStereoWav(const juce::File& file, double sample_rate,
                     const juce::AudioBuffer<float>& audio, int start,
                     int length) {
+  if (file.isDirectory()) return false;
   file.getParentDirectory().createDirectory();
   juce::TemporaryFile tmp(file);
   {

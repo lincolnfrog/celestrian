@@ -730,6 +730,7 @@ bool save(const StackNode& root, double device_sample_rate,
 
 bool writeTextAtomically(const juce::File& file, const juce::String& text,
                          const char* line_endings) {
+  if (file.isDirectory()) return false;
   file.getParentDirectory().createDirectory();
   juce::TemporaryFile tmp(file);
   {

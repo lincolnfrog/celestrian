@@ -306,7 +306,8 @@ class ProjectManagerTests : public juce::UnitTest {
                    "deferred rename mirrored once take ended");
     }
 
-    beginTest("writeTextAtomically writes cleanly and preserves target on fail");
+    beginTest(
+        "writeTextAtomically writes cleanly and preserves target on fail");
     {
       const auto dir = freshTempDir("pm_atomic_write");
       const auto target = dir.getChildFile("session.json");
