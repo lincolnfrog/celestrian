@@ -13,11 +13,10 @@
 //     lock around them, or this engine is not (yet, any longer) in its
 //     callback list. That is what lets them touch message-thread state.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 #include <cmath>
 
+#include "../audio_engine.h"
 #include "engine_internal.h"
 #include "input_names.h"
 
@@ -118,8 +117,8 @@ void AudioEngine::openLinuxInterfaceViaJack() {
   const auto err = setAudioDevice("JACK", best, 0, 0);
   if (err.isNotEmpty() && device_manager.getCurrentAudioDevice() == nullptr) {
     // The JACK open failed and left nothing open: back to the OS default.
-    device_error_ = device_manager.initialise(kPreRecordRingChannels, 2,
-                                              nullptr, true);
+    device_error_ =
+        device_manager.initialise(kPreRecordRingChannels, 2, nullptr, true);
   }
 }
 #endif

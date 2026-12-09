@@ -44,7 +44,7 @@ bool InputNames::setLabel(const juce::String& device_key,
 
   file_.getParentDirectory().createDirectory();
   return session_io::writeTextAtomically(file_,
-                                        juce::JSON::toString(root, false));
+                                         juce::JSON::toString(root, false));
 }
 
 }  // namespace celestrian

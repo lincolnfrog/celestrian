@@ -401,8 +401,7 @@ std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
   // and stylesheet as windows-1252: each emoji and dash turns to mojibake.
   // A byte-order mark outranks every other encoding signal; prefix one.
   const bool starts_with_bom =
-      mb.getSize() >= 3 &&
-      std::memcmp(mb.getData(), "\xEF\xBB\xBF", 3) == 0;
+      mb.getSize() >= 3 && std::memcmp(mb.getData(), "\xEF\xBB\xBF", 3) == 0;
   if (mime.contains("charset=utf-8") && !starts_with_bom) {
     for (const unsigned char b : {0xEF, 0xBB, 0xBF})
       data.push_back(static_cast<std::byte>(b));
