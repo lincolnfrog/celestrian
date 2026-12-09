@@ -133,12 +133,17 @@ juce::String mimeFor(const juce::File& file) {
     const char* mime;
   };
   // WKWebView will not render an <img> SVG served as text/plain.
+  //
+  // Every text type names its charset. The UI files are UTF-8 (✓, ＋, ·),
+  // and on Windows (WebView2) a resource-provider response with no charset
+  // was decoded as Windows-1252: "channel 1 ✓" showed as "channel 1 âœ“"
+  // and "＋ Track" as "ï¼‹ Track". Never leave the decoder guessing.
   static constexpr Type kTypes[] = {
-      {".html", "text/html"},
-      {".css", "text/css"},
-      {".js", "application/javascript"},
-      {".mjs", "application/javascript"},
-      {".json", "application/json"},
+      {".html", "text/html; charset=utf-8"},
+      {".css", "text/css; charset=utf-8"},
+      {".js", "application/javascript; charset=utf-8"},
+      {".mjs", "application/javascript; charset=utf-8"},
+      {".json", "application/json; charset=utf-8"},
       {".png", "image/png"},
       {".svg", "image/svg+xml"},
       {".ico", "image/x-icon"},
@@ -147,7 +152,7 @@ juce::String mimeFor(const juce::File& file) {
   const juce::String extension = file.getFileExtension().toLowerCase();
   for (const auto& type : kTypes)
     if (extension == type.extension) return type.mime;
-  return "text/plain";
+  return "text/plain; charset=utf-8";
 }
 
 namespace {

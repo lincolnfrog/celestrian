@@ -673,6 +673,22 @@ class BridgeDispatchTests : public juce::UnitTest {
                    juce::String("clip"));
       expectEquals((int)tracks[0].getProperty("tracks", 0), 1);
     }
+
+    beginTest(
+        "every UI text file is served as UTF-8, so its check marks survive "
+        "a WebView that would otherwise guess the system codepage");
+    {
+      for (const char* name : {"index.html", "session.css", "app.js",
+                               "worker.mjs", "state.json", "notes.txt"})
+        expect(bridge::mimeFor(
+                   juce::File::getCurrentWorkingDirectory().getChildFile(name))
+                   .endsWith("; charset=utf-8"),
+               name);
+      expectEquals(
+          bridge::mimeFor(juce::File::getCurrentWorkingDirectory().getChildFile(
+              "logo.png")),
+          juce::String("image/png"));
+    }
   }
 };
 
