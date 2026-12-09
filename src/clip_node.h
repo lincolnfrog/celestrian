@@ -505,9 +505,9 @@ class ClipNode : public AudioNode {
    * of an EMPTY idle clip that lives in the graph. Returns the displaced
    * live record — including any cancelled arm's storage — to retire. The
    * caller establishes the island and logs the take. */
-  TakeState installImportedTake(
-      std::unique_ptr<juce::AudioBuffer<float>> audio, int64_t origin,
-      int64_t duration, int64_t loop_end, int64_t context_cycle);
+  TakeState installImportedTake(std::unique_ptr<juce::AudioBuffer<float>> audio,
+                                int64_t origin, int64_t duration,
+                                int64_t loop_end, int64_t context_cycle);
 
  private:
   // --- Content (the class comment states the pointer law) ---

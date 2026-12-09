@@ -5,7 +5,6 @@
 // only.
 
 #include "../audio_engine.h"
-
 #include "../clip_node.h"
 #include "../dsp/vst3_slot.h"
 #include "../stack_node.h"
