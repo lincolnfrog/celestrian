@@ -100,6 +100,10 @@ juce_add_gui_app(Celestrian
     VERSION "0.1.0"
     BUNDLE_ID "com.celestrian.daw"
     NEEDS_WEBVIEW2 TRUE # For Windows support
+    # Linux: JUCE only adds the gtk/webkit2gtk headers (it dlopens the libs
+    # at runtime) and links libcurl when the target asks for them.
+    NEEDS_WEB_BROWSER TRUE
+    NEEDS_CURL TRUE
     MICROPHONE_PERMISSION_ENABLED TRUE
     CAMERA_PERMISSION_ENABLED TRUE
 )
