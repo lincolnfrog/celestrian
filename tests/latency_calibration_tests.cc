@@ -168,6 +168,13 @@ class LatencyCalibrationTests : public juce::UnitTest {
       expectEquals((int64_t)(double)obj->getProperty("roundTripSamples"),
                    (int64_t)700);
       expectEquals((int)obj->getProperty("inputChannel"), 2);
+
+      // Starting a new run resets inputChannel so a failed run never reports
+      // the previous run's channel.
+      expect(engine.startLatencyCalibration());
+      expectEquals((int)engine.getLatencyCalibration().getProperty(
+                       "inputChannel", 99),
+                   -1);
     }
 
     beginTest("Loopback with known delay is measured exactly");

@@ -272,6 +272,87 @@ class PocketEngineTests : public juce::UnitTest {
       expect(engine.getPocketReport(kit, 0).hasProperty("refusal"),
              "the report says why");
     }
+
+    beginTest(
+        "undo + re-record of the same length does not serve stale cached "
+        "Pocket picks");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String id = addNode(engine, "clip");
+      const std::vector<float> take_a = looseTake(30, 8);
+      const std::vector<float> take_b = looseTake(30, 20);
+      expect(
+          engine.importAudio(id, wavOf("a.wav", take_a).getFullPathName(), 0),
+          "import take A");
+      expect(engine.pocketPick(id, 0, 4), "pick from A");
+      const int64_t pick_a_start = regionOf(engine, id).front().first;
+      expect(pick_a_start >= 8 * Q - Q / 20 && pick_a_start < 8 * Q,
+             "A picked around cell 8");
+      // Undo pick, then undo import: clip is empty again.
+      engine.undo();
+      expectEquals(verdictOf(engine, id), juce::String(),
+                   "undoing pick clears stale verdict");
+      engine.undo();
+      expect(
+          engine.importAudio(id, wavOf("b.wav", take_b).getFullPathName(), 0),
+          "import take B (same duration, same uuid, take 0)");
+      expect(engine.pocketPick(id, 0, 4), "pick from B");
+      const int64_t pick_b_start = regionOf(engine, id).front().first;
+      expect(pick_b_start >= 20 * Q - Q / 20 && pick_b_start < 20 * Q,
+             "B picked around cell 20, not stale cell 8");
+    }
+
+    beginTest(
+        "bypassed region is not reported playing; negative index is refused");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String id = addNode(engine, "clip");
+      expect(
+          engine.importAudio(id, wavOf("byp.wav", take).getFullPathName(), 0),
+          "imported");
+      expect(!engine.pocketPick(id, -1, 4), "negative index refused");
+      expect(engine.pocketPick(id, 0, 4), "picked");
+      expectEquals(
+          (int)engine.getPocketReport(id, 4).getProperty("playing", -1), 0,
+          "candidate 0 playing");
+      expect(engine.toggleLoopWindow(id), "bypass region");
+      expectEquals(
+          (int)engine.getPocketReport(id, 4).getProperty("playing", 0), -1,
+          "bypassed region reports playing = -1");
+    }
+
+    beginTest(
+        "lit group and lit child only land a region on the group; mapped "
+        "child refuses group pick");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      rig.recordClip(Q);
+      const int64_t zero = test_utils::rootProp(engine, "islandZero");
+      const int64_t L = (int64_t)take.size();
+      rig.source = [&take, zero, L](int64_t t) {
+        return take[(size_t)(((t - zero) % L + L) % L)];
+      };
+      const juce::String kit = addNode(engine, "stack");
+      const juce::String mic = addNode(engine, "clip", kit);
+      expect(engine.setPocket(kit, true, 4), "group lit");
+      expect(engine.setPocket(mic, true, 4), "child also lit");
+      rig.record(kit, 30 * Q);
+      engine.finishPocketJobsForTest();
+      expect(!regionOf(engine, kit).empty(), "group got the region");
+      expect(regionOf(engine, mic).empty(),
+             "child did not get a stacked region");
+
+      // Undo group pick, put a region on the child: group pick now refuses.
+      engine.undo();
+      expect(engine.setLoopPoints(mic, 0, 4 * Q), "child region");
+      expect(!engine.pocketPick(kit, 0, 4),
+             "group refuses when a child already has a loop region");
+    }
   }
 };
 

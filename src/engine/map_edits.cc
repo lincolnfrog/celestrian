@@ -233,7 +233,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
       // — and company that no longer fits the grid drifts
       // (period_law.h).
       e.iq = map.period();
-      e.izero = origin + map.mapOffset(0);
+      e.izero = origin + top.value_or(map.mapOffset(0));
     } else {
       // SOLE: the origin re-anchors so the audio flows through the trim,
       // and the grid derives from it. A stack's origin moves its whole
@@ -245,7 +245,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
         e.liftsAncestors = true;
       }
       e.iq = map.period();
-      e.izero = re_anchored + map.mapOffset(0);
+      e.izero = re_anchored + top.value_or(map.mapOffset(0));
     }
     if (stack != nullptr) attachMembersWholeRiders(*stack, e);
   } else if (duration > 0) {

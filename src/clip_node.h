@@ -272,6 +272,12 @@ class ClipNode : public AudioNode {
    * buffer's start, so ≥ base + duration after a lock-collapse (the
    * whole recording — what compaction must keep for an uncollapse). */
   int64_t recordedLength() const { return write_position.load(); }
+  /** Monotonic generation of this clip's playable content: bumped on every
+   * commit, import, restore, splice, collapse, take switch, or comp edit,
+   * never on heap compaction (which swaps storage without changing audio). */
+  uint64_t contentGeneration() const {
+    return content_generation_.load(std::memory_order_relaxed);
+  }
   /** Install `fresh` as the audio content; returns the DISPLACED buffer
    * (the class comment: retire it). Message thread. */
   std::unique_ptr<juce::AudioBuffer<float>> swapContent(
@@ -530,6 +536,10 @@ class ClipNode : public AudioNode {
   // and the pre-collapse duration (0 = not collapsed).
   std::atomic<int64_t> content_base_{0};
   std::atomic<int64_t> collapsed_from_{0};
+  std::atomic<uint64_t> content_generation_{0};
+  void bumpContentGeneration() {
+    content_generation_.fetch_add(1, std::memory_order_relaxed);
+  }
   // The content-sounds gate: the clip holds committed content and plays
   // it. NOT the transport (ProcessContext::is_playing); render needs
   // both. Down while a take is armed or live and on an empty clip.

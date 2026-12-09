@@ -79,6 +79,19 @@ class InputNamesTests : public juce::UnitTest {
       expect(!names.setLabel("", "capture_AUX0", "Kick"));
       expect(!names.setLabel(motu, "", "Kick"));
     }
+
+    beginTest("labelsForDevice reads all labels for one device at once");
+    {
+      InputNames names(freshNamesFile("batch"));
+      expect(names.setLabel(motu, "capture_AUX0", "Kick"));
+      expect(names.setLabel(motu, "capture_AUX1", "Snare"));
+      expect(names.setLabel(other, "capture_AUX0", "Other"));
+      const auto map = names.labelsForDevice(motu);
+      expectEquals((int)map.size(), 2);
+      expectEquals(map.at("capture_AUX0"), juce::String("Kick"));
+      expectEquals(map.at("capture_AUX1"), juce::String("Snare"));
+      expect(names.labelsForDevice("missing|dev").empty());
+    }
   }
 };
 
