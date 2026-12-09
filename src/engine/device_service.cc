@@ -498,12 +498,26 @@ void AudioEngine::restoreCalibrationForCurrentDevice() {
 }
 
 void AudioEngine::audioDeviceStopped() {
-  // No block is in flight and none follows (the file header):
-  // everything pending is safe to free.
-  flushGraveyard();
-  // A device stop is a closing edge for every instrument (docs/vst3.md
-  // §11): no block can carry the sound-off now, so each MIDI clip sends
-  // its pair at the first block the device runs again.
-  forEachClip(*root_node,
-              [](celestrian::ClipNode& clip) { clip.requestMidiSoundOff(); });
+  auto finish = [this] {
+    // No block is in flight and none follows (the file header):
+    // everything pending is safe to free.
+    flushGraveyard();
+    // A device stop is a closing edge for every instrument (docs/vst3.md
+    // §11): no block can carry the sound-off now, so each MIDI clip sends
+    // its pair at the first block the device runs again.
+    forEachClip(*root_node,
+                [](celestrian::ClipNode& clip) { clip.requestMidiSoundOff(); });
+  };
+  // CoreAudio / WASAPI device-unplug notifications can fire off the message
+  // thread; flushGraveyard (which destroys hosted plugins) and the tree walk
+  // over owned children must run on the message thread.
+  auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+  if (mm == nullptr || mm->isThisTheMessageThread()) {
+    finish();
+  } else {
+    std::weak_ptr<bool> alive = lifetimeToken();
+    juce::MessageManager::callAsync([alive, finish = std::move(finish)] {
+      if (!alive.expired()) finish();
+    });
+  }
 }
