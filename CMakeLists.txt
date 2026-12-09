@@ -187,6 +187,9 @@ target_link_libraries(Celestrian PRIVATE
 target_compile_definitions(Celestrian PRIVATE
     JUCE_PLUGINHOST_VST3=1
     JUCE_WEB_BROWSER=1
+    # Linux: offer JACK alongside ALSA. On Fedora this is PipeWire's JACK,
+    # the low-latency path (no-op on macOS/Windows).
+    JUCE_JACK=1
     JUCE_USE_WIN_WEBVIEW2=1
     # NEEDS_WEBVIEW2 links WebView2LoaderStatic.lib, so JUCE must call
     # CreateCoreWebView2EnvironmentWithOptions directly. Without this it
