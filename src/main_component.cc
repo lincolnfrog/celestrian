@@ -40,7 +40,7 @@ juce::WebBrowserComponent::Options MainComponent::browserOptions() {
               });
 
   const auto table = celestrian::bridge::engineMethods(
-      {audio_engine, project_manager_, plugin_host_});
+      {audio_engine, project_manager_, plugin_host_, alive_});
   std::set<juce::String> bound;
 
   // A verb the table does not have: traced, and answered `missing` when
@@ -197,11 +197,13 @@ MainComponent::MainComponent() : web_browser(browserOptions()) {
   audio_engine.setOnSessionLoaded([this] {
     plugin_editor_windows_.closeAll();
     celestrian::bridge::revivePlaceholders(
-        {audio_engine, project_manager_, plugin_host_});
+        {audio_engine, project_manager_, plugin_host_, alive_});
   });
 }
 
 MainComponent::~MainComponent() {
+  alive_.reset();
+  stopTimer();
   // The heartbeat is the only other writer of the mirror: whatever
   // changed since its last tick (a committed take, an edit) reaches the
   // project folder before the session is dropped.

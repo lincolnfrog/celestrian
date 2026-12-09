@@ -55,6 +55,11 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   AudioEngine();
   ~AudioEngine() override;
 
+  /** Expires at the start of ~AudioEngine(): deferred message-thread
+   * callbacks (async plugin instantiation, off-thread device stop) guard
+   * their raw AudioEngine* capture on this token. */
+  std::weak_ptr<bool> lifetimeToken() const { return alive_; }
+
   // --- Transport (docs/kernel.md) ---
   /** Starts or pauses the one transport. False for a pause while a take
    * is armed or capturing: it performs against the running clock. */
@@ -199,6 +204,11 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   /** TEST-ONLY: a node by uuid. */
   celestrian::AudioNode* findNodeByUuidForTest(const juce::String& uuid) {
     return findNodeByUuid(uuid);
+  }
+  /** TEST-ONLY: count of retired objects awaiting the 2-callback grace. */
+  size_t pendingReclamationsForTest() {
+    std::lock_guard<std::mutex> lock(graveyard_mutex_);
+    return graveyard_.size();
   }
 
   // --- Save / Load (src/session_io.h) ---
@@ -1222,6 +1232,9 @@ class AudioEngine : public juce::AudioIODeviceCallback,
 
   void markSessionDirty() { ++persistence_revision_; }
   uint64_t persistence_revision_ = 1;
+
+  // Lifetime token for deferred callbacks (cleared first in ~AudioEngine).
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioEngine)
 };

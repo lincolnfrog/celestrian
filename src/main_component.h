@@ -38,14 +38,19 @@ class MainComponent : public juce::Component, public juce::Timer {
   /** What a chooser's pick is handed to, with the page's completion. */
   using Picked = std::function<void(const juce::File&, Completion)>;
 
-  AudioEngine audio_engine;
-  // The project model (docs/projects.md), driven by the component timer.
-  celestrian::ProjectManager project_manager_{audio_engine};
+  // Lifetime token for deferred bridge callbacks: cleared first in
+  // ~MainComponent so no async plugin callback fires into a dying host.
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
   // Plugin hosting (docs/vst3.md §4); its registry persists beside
-  // audio_device.xml.
+  // audio_device.xml. Declared BEFORE audio_engine so its
+  // AudioPluginFormatManager outlives every hosted Vst3Slot (live chain,
+  // undo history, graveyard).
   celestrian::PluginHostService plugin_host_{
       juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
           .getChildFile("Celestrian")};
+  AudioEngine audio_engine;
+  // The project model (docs/projects.md), driven by the component timer.
+  celestrian::ProjectManager project_manager_{audio_engine};
   // Plugin editor windows (docs/vst3.md §5). Declared after the engine:
   // they close before it tears down.
   celestrian::PluginEditorWindows plugin_editor_windows_;

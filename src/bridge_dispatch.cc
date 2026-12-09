@@ -47,11 +47,17 @@ void addPluginToChain(Services s, const juce::String& node_uuid,
                       const juce::String& plugin_uid, int index,
                       Answer answer) {
   AudioEngine* engine = &s.engine;
+  std::weak_ptr<bool> engine_alive = s.engine.lifetimeToken();
+  std::optional<std::weak_ptr<bool>> host_alive = s.host_alive;
   const bool known = s.plugins.instantiateAsync(
       plugin_uid, s.engine.currentSampleRateOrFallback(),
-      [engine, node_uuid, index, answer](
+      [engine, engine_alive, host_alive, node_uuid, index, answer](
           std::unique_ptr<juce::AudioPluginInstance> instance,
           const juce::PluginDescription& description) {
+        if (engine_alive.expired() ||
+            (host_alive.has_value() && host_alive->expired())) {
+          return;
+        }
         if (instance == nullptr) {
           answer(false);
           return;
@@ -96,11 +102,14 @@ void revivePlaceholders(Services s) {
         placeholders.push_back({node_uuid, slot_uuid, plugin_uid});
       });
   AudioEngine* engine = &s.engine;
+  std::weak_ptr<bool> engine_alive = s.engine.lifetimeToken();
   for (const auto& p : placeholders) {
     s.plugins.instantiateAsync(
         p.plugin_uid, s.engine.currentSampleRateOrFallback(),
-        [engine, p](std::unique_ptr<juce::AudioPluginInstance> instance,
-                    const juce::PluginDescription&) {
+        [engine, engine_alive, p](
+            std::unique_ptr<juce::AudioPluginInstance> instance,
+            const juce::PluginDescription&) {
+          if (engine_alive.expired()) return;
           engine->reviveVst3Slot(p.node_uuid, p.slot_uuid,
                                  std::move(instance));
         });

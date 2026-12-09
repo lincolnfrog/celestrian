@@ -407,10 +407,8 @@ class ClipNode : public AudioNode {
    * log to own. */
   TakeState stripTake();
   /** Reinstall a stripped take on an empty clip. Returns the displaced
-   * placeholders (the class comment: retire them). */
-  std::pair<std::unique_ptr<juce::AudioBuffer<float>>,
-            std::unique_ptr<MidiSequence>>
-  restoreTake(TakeState&& s);
+   * live record — including any cancelled arm's storage — to retire. */
+  TakeState restoreTake(TakeState&& s);
 
   /** A NEW TAKE (takes.md §2) may arm here: the clip is Idle with
    * content, its list has room, and its chain's kind is the slot's (one
@@ -505,9 +503,9 @@ class ClipNode : public AudioNode {
   void loadCommittedMidi(std::vector<MidiEvent> events, int64_t context_cycle);
   /** IMPORT (import.md): install a decoded buffer as the committed take
    * of an EMPTY idle clip that lives in the graph. Returns the displaced
-   * placeholder to retire. The caller establishes the island and logs
-   * the take. */
-  std::unique_ptr<juce::AudioBuffer<float>> installImportedTake(
+   * live record — including any cancelled arm's storage — to retire. The
+   * caller establishes the island and logs the take. */
+  TakeState installImportedTake(
       std::unique_ptr<juce::AudioBuffer<float>> audio, int64_t origin,
       int64_t duration, int64_t loop_end, int64_t context_cycle);
 
@@ -766,6 +764,10 @@ class ClipNode : public AudioNode {
   // (kMaxBlockSamples): no block within it grows them.
   mutable std::vector<float> fx_scratch_;
   mutable std::vector<float> fx_scratch2_;
+  // The GHOST read of a stack seam fade (ProcessContext::seam): one
+  // channel's dry content at the ghost clock, blended into the scratch
+  // pair. Sized for the block ceiling at construction, like the pair.
+  mutable std::vector<float> fx_ghost_;
   // The most content and live events renderMidi takes in one block (a
   // denser block drops the rest), and the most it then hands
   // render_midi_: those, a note-off for every note the content had

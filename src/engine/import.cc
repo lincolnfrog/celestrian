@@ -244,8 +244,9 @@ bool AudioEngine::importAudio(const juce::String& uuid,
   // inside the bracket reads a live take and holds the cursor view's
   // base for that block.)
   root_node->takeArmed();
-  retireOwned(clip->installImportedTake(std::move(audio), origin, duration,
-                                        loop_end, context_cycle));
+  celestrian::engine_internal::retireTake(
+      *this, clip->installImportedTake(std::move(audio), origin, duration,
+                                       loop_end, context_cycle));
   if (q == 0) root_node->establishIsland(duration, origin);
   root_node->takeCommitted();
 

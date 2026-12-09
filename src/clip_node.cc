@@ -24,6 +24,7 @@ ClipNode::ClipNode(juce::String node_name, double source_sample_rate)
   // it.
   fx_scratch_.resize(kMaxBlockSamples, 0.0f);
   fx_scratch2_.resize(kMaxBlockSamples, 0.0f);
+  fx_ghost_.resize(kMaxBlockSamples, 0.0f);
   render_midi_.ensureSize((size_t)kMaxRenderMidiEvents * kMidiBufferEventBytes);
 }
 

@@ -148,9 +148,6 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
     renderMidi(output_channels, num_output_channels, context);
     return;
   }
-  // One content load per render: compaction may swap the pointer under
-  // a playing clip.
-  const juce::AudioBuffer<float>& buffer = *content_.load();
   const int n = context.num_samples;
 
   // The gate (AudioNode::gateEndpoints), resolved ONCE per block whatever
@@ -177,6 +174,11 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
     const bool content_off = gate_shut || context.content_silent;
     const bool monitoring = !gate_shut && monitorLive(context);
     if (frame.map.period() > 0 && !(content_off && !fxIsLive())) {
+      // Loaded AFTER checking is_playing (and once per render):
+      // restoreTake / installImportedTake store content_ before setting
+      // is_playing, so a newly live clip never pairs with a pre-swap
+      // placeholder or cancelled reservation.
+      const juce::AudioBuffer<float>& buffer = *content_.load();
       const int64_t cap = buffer.getNumSamples();
       if (cap <= 0) return;  // nothing to index: `% cap` below
       const bool stereo_content = buffer.getNumChannels() >= 2;
@@ -202,34 +204,73 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
       const bool flip = !context.align_bypassed && polarity_.load();
       const bool one_shot = frame.fold > frame.map.period();
       const int64_t D = duration_samples.load();
-      for (int c = 0; c < (stereo_content ? 2 : 1); ++c) {
-        float* scratch = c == 0 ? fx_scratch_.data() : fx_scratch2_.data();
-        if (content_off) {
-          std::fill(scratch, scratch + n, 0.0f);
-          continue;
-        }
+      // The dry content of channel c over [t0, t0 + n), with the clip's
+      // own seam fades: the render equation, a pure function of t0.
+      auto readDry = [&](float* dst, int c, int64_t t0) {
         forEachReadRun(
-            context.master_pos, n, frame.origin, frame.map, frame.fold,
-            cell_len, comp.off, align, D, one_shot,
+            t0, n, frame.origin, frame.map, frame.fold, cell_len, comp.off,
+            align, D, one_shot,
             [&](int i, int run, const timing::InnerAt& at, int64_t read) {
               // A one-shot's rest, or its aligned read past the content:
               // silence into the rack.
               if (read < 0) {
-                std::fill(scratch + i, scratch + i + run, 0.0f);
+                std::fill(dst + i, dst + i + run, 0.0f);
                 return;
               }
               // The comp picks the take by the HEARD position; the read
               // is at the aligned one.
               const RunSource src = runSource(buffer, c, at.inner, comp);
               for (int k = 0; k < run; ++k) {
-                scratch[(size_t)(i + k)] =
-                    src.data[(base + read + k) % src.cap];
+                dst[(size_t)(i + k)] = src.data[(base + read + k) % src.cap];
               }
             });
+        applySeamFades(dst, c, buffer, comp, t0, n, frame.origin, frame.map,
+                       frame.fold, fade, align, one_shot);
+      };
+      // A STACK SEAM FADE over this block (timing::seamWindowAt): the
+      // stack above cut its runs at the window's edges, so the whole
+      // block lies in it. Off with the switch, like the clip's own.
+      const timing::SeamWindow& seam = context.seam;
+      const bool stack_seam = fade > 0 &&
+                              seam.kind != timing::SeamWindow::None &&
+                              seam.len > 0 && seam.pos + n <= seam.len;
+      const bool ghost_read = stack_seam && context.seam_ghost &&
+                              (seam.kind == timing::SeamWindow::Tail ||
+                               seam.kind == timing::SeamWindow::Lead) &&
+                              n <= (int)fx_ghost_.size();
+      for (int c = 0; c < (stereo_content ? 2 : 1); ++c) {
+        float* scratch = c == 0 ? fx_scratch_.data() : fx_scratch2_.data();
+        if (content_off) {
+          std::fill(scratch, scratch + n, 0.0f);
+          continue;
+        }
         // On the dry content: before monitoring, the gate and the rack.
-        applySeamFades(scratch, c, buffer, comp, context.master_pos, n,
-                       frame.origin, frame.map, frame.fold, fade, align,
-                       one_shot);
+        readDry(scratch, c, context.master_pos);
+        if (stack_seam) {
+          float* ghost = fx_ghost_.data();
+          if (ghost_read) readDry(ghost, c, context.master_pos + seam.delta);
+          for (int i = 0; i < n; ++i) {
+            const float w = fadeRamp(seam.pos + i, seam.len);
+            const float g = ghost_read ? ghost[i] : 0.0f;
+            float& y = scratch[(size_t)i];
+            switch (seam.kind) {
+              case timing::SeamWindow::Tail:
+                y = w * y + (1.0f - w) * g;
+                break;
+              case timing::SeamWindow::Lead:
+                y = (1.0f - w) * y + w * g;
+                break;
+              case timing::SeamWindow::DipOut:
+                y = (1.0f - w) * y;
+                break;
+              case timing::SeamWindow::DipIn:
+                y = w * y;
+                break;
+              default:
+                break;
+            }
+          }
+        }
         // The polarity flip, after the fades (they blend raw reads in).
         if (flip) juce::FloatVectorOperations::negate(scratch, scratch, n);
       }

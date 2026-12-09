@@ -346,9 +346,7 @@ ClipNode::TakeState ClipNode::stripTake() {
   return s;
 }
 
-std::pair<std::unique_ptr<juce::AudioBuffer<float>>,
-          std::unique_ptr<MidiSequence>>
-ClipNode::restoreTake(TakeState&& s) {
+ClipNode::TakeState ClipNode::restoreTake(TakeState&& s) {
   const int64_t duration = s.duration;
   content_base_.store(s.base);
   take_context_cycle_.store(s.context_cycle);
@@ -359,13 +357,13 @@ ClipNode::restoreTake(TakeState&& s) {
   retime_.store(s.retime);
   rec_state_.store((int)RecState::Idle);
   // An empty clip may still hold a cancelled arm's reservation: it goes
-  // with `displaced` here, the placeholders go back to the caller.
+  // with `displaced` here for the caller to retire via retireTake.
   TakeState displaced = exchangeLive(std::move(s));
   // The commit's order: duration last, then sound.
   duration_samples.store(duration);
   is_playing.store(true);
   take_files_dirty_ = true;
-  return {std::move(displaced.buffer), std::move(displaced.midi)};
+  return displaced;
 }
 
 // --- The lock-collapse ------------------------------------------------
@@ -552,16 +550,20 @@ void ClipNode::loadCommittedMidi(std::vector<MidiEvent> events,
   is_playing.store(true);
 }
 
-std::unique_ptr<juce::AudioBuffer<float>> ClipNode::installImportedTake(
+ClipNode::TakeState ClipNode::installImportedTake(
     std::unique_ptr<juce::AudioBuffer<float>> audio, int64_t origin,
     int64_t duration, int64_t loop_end, int64_t context_cycle) {
   const int64_t recorded = audio->getNumSamples();
-  auto displaced = swapContent(std::move(audio));
+  TakeState incoming = emptyTake(ContentKind::Audio);
+  incoming.buffer = std::move(audio);
+  incoming.recorded = recorded;
+  // Release any cancelled arm's reservation together with the placeholder
+  // buffer so the caller retires both and nothing remains to re-compact.
+  TakeState displaced = exchangeLive(std::move(incoming));
   // The commit's order: origin, base and window first, duration last,
   // then sound.
   origin_samples.store(origin);
   content_base_.store(0);
-  write_position.store(recorded);
   take_context_cycle_.store(context_cycle);
   setLoopPoints(0, loop_end);
   rec_state_.store((int)RecState::Idle);

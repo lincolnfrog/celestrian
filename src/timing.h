@@ -126,6 +126,98 @@ inline StackFold stackFold(const TimeMap& map, bool period_from_context,
 }
 
 /**
+ * THE STACK SEAM FADE (kernel.md §2, "A stack's seams"): where a
+ * stack's map jumps — a splice between two segments, and the wrap from
+ * the last back to the first — its children's clock steps, and every
+ * leaf beneath would step with it. Each such seam gets the clip seam
+ * fade's crossfade, chosen by the same rule over the stack's DOMAIN
+ * (what it plays with no map, period_law::mapDomainOf) in place of a
+ * take:
+ *
+ *  1. Tail — the outgoing runs on: the domain holds `fade` samples past
+ *     the outgoing segment's end, so for the `fade` samples AFTER the
+ *     seam the leaves read the incoming (weight w) and the outgoing's
+ *     continuation (the GHOST, 1 − w).
+ *  2. Lead — the incoming leads in: else, when the incoming segment has
+ *     `fade` samples before it, for the `fade` samples BEFORE the seam
+ *     the leaves read the outgoing (1 − w) and the incoming's lead-in
+ *     (the ghost, w), arriving at the incoming's first sample on time.
+ *  3. Dip — else half the fade out before the seam, half in after it.
+ *
+ * w = the raised-cosine ramp at the sample's place in its window
+ * (ClipNode::fadeRamp). The ghost is the child clock moved by `delta`:
+ * a leaf reads its own content there, so the blend happens on the dry
+ * content of every leaf, before any rack — exactly where a clip's own
+ * seams fade. Timing never moves.
+ *
+ * A pure function of the heard phase `h` of the map pass: block size
+ * never changes a sample. `fade` must already be bounded by half the
+ * shortest segment (no two windows meet). `wrap` false leaves the
+ * wrap seam alone (a one-shot's shot ends in its rest, not in its top).
+ * Segments that join (inner-adjacent, or a whole domain apart — a map
+ * that runs to the domain's end and wraps to its start) make no seam.
+ */
+struct SeamWindow {
+  enum Kind : uint8_t { None = 0, Tail, Lead, DipOut, DipIn };
+  Kind kind = None;
+  int64_t pos = 0;    // the sample's place in its window, [0, len)
+  int64_t len = 0;    // the window's length (0 = outside every window)
+  int64_t delta = 0;  // ghost child clock − real child clock (Tail, Lead)
+  int64_t run = 1;    // samples from h before the answer changes
+};
+
+inline SeamWindow seamWindowAt(const TimeMap& map, int64_t h, int64_t fade,
+                               int64_t domain, bool wrap) {
+  SeamWindow r;
+  const int64_t P = map.period();
+  r.run = P > 0 ? P : 1;
+  if (P <= 0 || fade < 2) return r;
+  h = posMod(h, P);
+  int64_t seam_h = 0;  // the heard offset of seam s (segment s's start)
+  for (int s = 0; s < map.n; ++s) {
+    if (s > 0) seam_h += map.segs[s - 1].end - map.segs[s - 1].start;
+    if (s == 0 && !wrap) continue;
+    const int64_t out_end = map.segs[s > 0 ? s - 1 : map.n - 1].end;
+    const int64_t in_start = map.segs[s].start;
+    // Continuous: the next inner sample, or — the domain being every
+    // child's common repeat — the same place a whole domain on.
+    if (out_end == in_start ||
+        (domain > 0 && posMod(out_end - in_start, domain) == 0)) {
+      continue;
+    }
+    // The seam's windows: [a, a + len) in heard phase, mod P.
+    struct W {
+      int64_t a, len;
+      SeamWindow::Kind kind;
+      int64_t delta;
+    } w[2];
+    int count = 0;
+    if (domain > 0 && out_end + fade <= domain) {
+      w[count++] = {seam_h, fade, SeamWindow::Tail, out_end - in_start};
+    } else if (in_start - fade >= 0) {
+      w[count++] = {seam_h - fade, fade, SeamWindow::Lead, in_start - out_end};
+    } else {
+      const int64_t half = fade / 2;
+      w[count++] = {seam_h - half, half, SeamWindow::DipOut, 0};
+      w[count++] = {seam_h, half, SeamWindow::DipIn, 0};
+    }
+    for (int k = 0; k < count; ++k) {
+      const int64_t d = posMod(h - w[k].a, P);
+      if (d < w[k].len) {
+        r.kind = w[k].kind;
+        r.pos = d;
+        r.len = w[k].len;
+        r.delta = w[k].delta;
+        r.run = w[k].len - d;
+        return r;
+      }
+      r.run = std::min(r.run, P - d);  // to this window's start
+    }
+  }
+  return r;
+}
+
+/**
  * THE CONTENT RUN SPLITTER: walk the block [t, t + n) as contiguous
  * content reads under the render equation. `body(i, run, at)` is
  * called per run with the block offset `i`, the run length and the
