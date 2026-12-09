@@ -67,8 +67,13 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     const int n = std::min(num_samples, cap_len - wp);
 
     if (n > 0) {
-      if (num_input_channels > 0 && input_channel_data[0] != nullptr) {
-        calibration_capture_.copyFrom(0, wp, input_channel_data[0], n);
+      // Every input is captured: the run measures on whichever channel
+      // the click reaches first (the patch cable), not on channel 0.
+      const int capture_channels =
+          std::min(num_input_channels, calibration_capture_.getNumChannels());
+      for (int ch = 0; ch < capture_channels; ++ch) {
+        if (input_channel_data[ch] != nullptr)
+          calibration_capture_.copyFrom(ch, wp, input_channel_data[ch], n);
       }
       for (int i = 0; i < n; ++i) {
         const int k = wp + i - calibration_click_pos_;

@@ -67,12 +67,68 @@ struct SlowSynth : celestrian::test_utils::StubSynthInstance {
 
 }  // namespace
 
+/** Drives a calibration run with `num_inputs` inputs: the patch cable
+ * returns the output on `cable_channel` after `cable_delay` samples, and
+ * a "mic" hears it on `mic_channel` `mic_extra` samples later and
+ * `mic_gain` times louder (the speaker is loud, the cable is not). Every
+ * other input is silent. Returns when the window closes. */
+void runCableAndMic(AudioEngine& engine, int num_inputs, int cable_channel,
+                    int cable_delay, int mic_channel, int mic_extra,
+                    float mic_gain) {
+  const int block = 512;
+  std::vector<float> history;
+  std::vector<std::vector<float>> in((size_t)num_inputs,
+                                     std::vector<float>((size_t)block, 0.0f));
+  std::vector<const float*> inputs;
+  for (auto& ch : in) inputs.push_back(ch.data());
+  std::vector<float> left((size_t)block, 0.0f), right((size_t)block, 0.0f);
+  float* outputs[] = {left.data(), right.data()};
+  auto past = [&](int64_t g) {
+    return (g >= 0 && g < (int64_t)history.size()) ? history[(size_t)g] : 0.0f;
+  };
+  for (int b = 0; b < 300; ++b) {
+    const int64_t start = (int64_t)b * block;
+    for (auto& ch : in) std::fill(ch.begin(), ch.end(), 0.0f);
+    for (int i = 0; i < block; ++i) {
+      in[(size_t)cable_channel][(size_t)i] = past(start + i - cable_delay);
+      in[(size_t)mic_channel][(size_t)i] =
+          mic_gain * past(start + i - cable_delay - mic_extra);
+    }
+    std::fill(left.begin(), left.end(), 0.0f);
+    std::fill(right.begin(), right.end(), 0.0f);
+    engine.audioDeviceIOCallbackWithContext(inputs.data(), num_inputs, outputs,
+                                            2, block, {});
+    history.insert(history.end(), left.begin(), left.end());
+    if (engine.getLatencyCalibration().getProperty("phase", "").toString() !=
+        "capturing")
+      return;
+  }
+}
+
 class LatencyCalibrationTests : public juce::UnitTest {
  public:
   LatencyCalibrationTests()
       : juce::UnitTest("Latency Calibration", "Audio Engine") {}
 
   void runTest() override {
+    beginTest("The cable is found on any input, ahead of a louder mic");
+    {
+      // Input 1 is silent (a digital channel); the cable is on input 3;
+      // a mic on input 6 hears the speaker 200 samples later, louder.
+      AudioEngine engine;
+      engine.setCalibrationFile(freshCalibrationFile("any_input"));
+      engine.startLatencyCalibration();
+      runCableAndMic(engine, /*num_inputs=*/8, /*cable_channel=*/2,
+                     /*cable_delay=*/700, /*mic_channel=*/5,
+                     /*mic_extra=*/200, /*mic_gain=*/4.0f);
+      const auto status = engine.getLatencyCalibration();  // keep it alive
+      auto* obj = status.getDynamicObject();
+      expectEquals(obj->getProperty("phase").toString(), juce::String("done"));
+      expectEquals((int64_t)(double)obj->getProperty("roundTripSamples"),
+                   (int64_t)700);
+      expectEquals((int)obj->getProperty("inputChannel"), 2);
+    }
+
     beginTest("Loopback with known delay is measured exactly");
     {
       AudioEngine engine;

@@ -34,10 +34,14 @@ export function calibrateLabel(perf) {
 
 /** The status line for a finished calibration (getLatencyCalibration's
  * last answer; null when none came). */
-export function calibrationVerdict(result) {
-    return result && result.calibrated
-        ? `Latency: ${result.roundTripSamples} samples (${result.roundTripMs.toFixed(1)} ms)`
-        : 'Calibration failed — no loopback signal. Route output to input and retry.';
+export function calibrationVerdict(result, inputName) {
+    if (!(result && result.calibrated)) {
+        return 'Calibration failed — no loopback signal. Route output to input and retry.';
+    }
+    // The engine measures on whichever input the click reached first —
+    // the patch cable — and says which; naming it shows the cable was found.
+    const where = inputName ? ` on ${inputName}` : '';
+    return `Latency: ${result.roundTripSamples} samples (${result.roundTripMs.toFixed(1)} ms)${where}`;
 }
 
 /** What the status under Calibrate says while a measurement runs, by
@@ -119,7 +123,13 @@ function wireCalibration() {
                 result = await callNative('getLatencyCalibration');
                 if (result && result.phase !== 'capturing') break;
             }
-            status.textContent = calibrationVerdict(result);
+            let inputName = '';
+            if (result && result.calibrated && result.inputChannel >= 0) {
+                const list = await callNative('getInputList');
+                inputName = (list && Array.isArray(list.inputs)
+                    && list.inputs[result.inputChannel]) || '';
+            }
+            status.textContent = calibrationVerdict(result, inputName);
         } catch (err) {
             status.textContent = 'Calibration error: ' + err.message;
         } finally {

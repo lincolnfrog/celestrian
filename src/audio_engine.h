@@ -1103,6 +1103,8 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   juce::AudioBuffer<float> calibration_capture_;  // sized on message thread
   std::atomic<int> calibration_write_pos_{0};
   int calibration_click_pos_ = 0;  // written before phase flips, then const
+  // The input (active index) the last run measured on; -1 = none yet.
+  int calibration_input_channel_ = -1;
   // The measured round trip in samples; −1 = uncalibrated. When >= 0 it
   // overrides the cached latencies in the recording compensation.
   std::atomic<int64_t> measured_latency_samples_{-1};

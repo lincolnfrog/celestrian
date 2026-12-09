@@ -24,6 +24,9 @@ test('calibrationVerdict: the round trip, or why there was none', () => {
     assert.equal(calibrationVerdict({ calibrated: true, roundTripSamples: 512,
                                       roundTripMs: 10.666 }),
         'Latency: 512 samples (10.7 ms)');
+    assert.equal(calibrationVerdict({ calibrated: true, roundTripSamples: 512,
+                                      roundTripMs: 10.666, inputChannel: 8 }, 'Loop'),
+        'Latency: 512 samples (10.7 ms) on Loop', 'names the input it found');
     assert.match(calibrationVerdict({ calibrated: false, phase: 'failed' }),
         /^Calibration failed — no loopback signal/);
     assert.match(calibrationVerdict(null), /^Calibration failed/,

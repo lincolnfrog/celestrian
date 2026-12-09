@@ -597,17 +597,23 @@ measurement, sharper onset than re-recording a clip):
 1. `AudioEngine::startLatencyCalibration()` (bridge:
    `startLatencyCalibration`) preallocates a 2 s capture buffer on the
    message thread and arms the callback.
-2. While capturing, the callback mirrors input channel 0 into the capture
-   buffer and, 250 ms in (after establishing a noise floor), emits a
+2. While capturing, the callback mirrors **every active input** into the
+   capture buffer (one channel each) and, 250 ms in (after establishing a noise floor), emits a
    128-sample decaying click into the outputs. Emission and capture share
    the same block timeline, so no clock bookkeeping is needed. Everything
    is preallocated and bounded — the calibration pass is itself RT-safe.
 3. `getLatencyCalibration()` (message thread) runs onset detection when the
-   window completes: noise floor from the lead-in, then the first
-   post-click sample exceeding `max(4 × floor, 0.3 × peak)`. Its offset
-   from the emission point **is** the round trip. Returns
-   `{ phase, roundTripSamples, roundTripMs, calibrated }`; fails cleanly
-   (`phase: "failed"`) when no loopback signal is detected.
+   window completes, per input: noise floor from the lead-in, then the
+   first post-click sample exceeding `max(4 × floor, 0.3 × peak)`. Of the
+   inputs with a clear response, the **earliest onset** wins — a patch
+   cable beats any acoustic path to a mic, since air only adds delay — so
+   no setting says which input the cable is in. (Field report 2026-12-08:
+   on Linux, input 0 of a MOTU 828mk2 under PipeWire's JACK is a silent
+   digital channel; listening there alone, calibration could never
+   succeed.) Its offset from the emission point **is** the round trip.
+   Returns `{ phase, roundTripSamples, roundTripMs, calibrated,
+   inputChannel }`; fails cleanly (`phase: "failed"`) when no input
+   heard the click.
 4. **The measured value supersedes the driver.** In the callback:
 
    ```cpp

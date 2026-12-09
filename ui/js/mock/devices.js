@@ -144,6 +144,9 @@ export function getLatencyCalibration() {
         roundTripSamples: calibration.roundTripSamples,
         roundTripMs: calibrated ? toSeconds(calibration.roundTripSamples) * 1000 : -1,
         calibrated,
+        // The input it measured on (active index): the mock's loopback is
+        // its first input.
+        inputChannel: calibrated ? 0 : -1,
     };
 }
 

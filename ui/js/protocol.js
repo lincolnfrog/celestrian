@@ -249,7 +249,7 @@ export const BRIDGE_METHODS = [
     // Latency calibration (docs/performance.md §7). A run in flight is
     // left to finish: a second start is refused.
     { name: 'startLatencyCalibration', params: [], returns: 'bool — a run started' },
-    { name: 'getLatencyCalibration', params: [], read: true, returns: '{ phase, roundTripSamples, roundTripMs, calibrated }' },
+    { name: 'getLatencyCalibration', params: [], read: true, returns: '{ phase, roundTripSamples, roundTripMs, calibrated, inputChannel }' },
 
     // The plugin registry (docs/vst3.md): a scan runs in the
     // background; the UI polls its status while the panel is open.

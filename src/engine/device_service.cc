@@ -387,7 +387,14 @@ bool AudioEngine::startLatencyCalibration() {
 
   const double sr = cached_sample_rate_.load();
   const int capture_len = (int)(sr * 2.0);  // 2 s window
-  calibration_capture_.setSize(1, capture_len, /*keepExistingContent=*/false,
+  // One capture channel per active input (the ring's width when no device
+  // is open, as in tests): the loopback can be patched into any of them.
+  int capture_channels = kPreRecordRingChannels;
+  if (auto* device = device_manager.getCurrentAudioDevice())
+    capture_channels =
+        std::max(1, device->getActiveInputChannels().countNumberOfSetBits());
+  calibration_capture_.setSize(capture_channels, capture_len,
+                               /*keepExistingContent=*/false,
                                /*clearExtraSpace=*/true,
                                /*avoidReallocating=*/false);
   calibration_capture_.clear();
@@ -410,40 +417,59 @@ juce::var AudioEngine::getLatencyCalibration() {
   // Run onset detection once, on the message thread, when capture is done.
   if (calibration_phase_.load() == (int)CalibrationPhase::Done &&
       measured_latency_samples_.load() < 0) {
-    const float* data = calibration_capture_.getReadPointer(0);
     const int len = calibration_capture_.getNumSamples();
     const int click = calibration_click_pos_;
 
-    // Noise floor from the lead-in, peak from the post-click region.
-    float floor_level = 0.0f;
-    for (int i = 0; i < click; ++i)
-      floor_level = std::max(floor_level, std::abs(data[i]));
-    float peak = 0.0f;
-    for (int i = click; i < len; ++i) peak = std::max(peak, std::abs(data[i]));
+    // Per channel: noise floor from the lead-in, peak and onset after the
+    // click. A channel counts when its response is well above its own
+    // floor. The EARLIEST onset wins: a patch cable beats any acoustic
+    // path to a mic (air only adds delay), so the run needs no setting
+    // saying which input the cable is in.
+    int best_channel = -1;
+    int best_onset = len;
+    float best_peak = 0.0f, best_floor = 0.0f;
+    for (int ch = 0; ch < calibration_capture_.getNumChannels(); ++ch) {
+      const float* data = calibration_capture_.getReadPointer(ch);
+      float floor_level = 0.0f;
+      for (int i = 0; i < click; ++i)
+        floor_level = std::max(floor_level, std::abs(data[i]));
+      float peak = 0.0f;
+      for (int i = click; i < len; ++i)
+        peak = std::max(peak, std::abs(data[i]));
+      if (peak < std::max(0.005f, floor_level * 4.0f)) continue;
+      const float threshold = std::max(floor_level * 4.0f, peak * 0.3f);
+      for (int i = click; i < len; ++i) {
+        if (std::abs(data[i]) >= threshold) {
+          if (i < best_onset) {
+            best_onset = i;
+            best_channel = ch;
+            best_peak = peak;
+            best_floor = floor_level;
+          }
+          break;
+        }
+      }
+    }
 
-    // Need a clear response well above the room/line noise.
-    if (peak < std::max(0.02f, floor_level * 4.0f)) {
+    if (best_channel < 0) {
       calibration_phase_.store((int)CalibrationPhase::Failed);
       juce::Logger::writeToLog(
           "AudioEngine: Latency calibration FAILED - no loopback signal "
-          "detected (peak=" +
-          juce::String(peak) + ", floor=" + juce::String(floor_level) + ")");
+          "detected on any of " +
+          juce::String(calibration_capture_.getNumChannels()) + " inputs");
       // A run that measured nothing changes nothing: the value stored
       // for this device (none, if it was never calibrated) is in force.
       restoreCalibrationForCurrentDevice();
     } else {
-      const float threshold = std::max(floor_level * 4.0f, peak * 0.3f);
-      for (int i = click; i < len; ++i) {
-        if (std::abs(data[i]) >= threshold) {
-          measured_latency_samples_.store(i - click);
-          break;
-        }
-      }
+      calibration_input_channel_ = best_channel;
+      measured_latency_samples_.store(best_onset - click);
       juce::Logger::writeToLog(
           "AudioEngine: Latency calibration DONE - round trip = " +
           juce::String(measured_latency_samples_.load()) + " samples (" +
           juce::String(measured_latency_samples_.load() / sr * 1000.0, 2) +
-          " ms)");
+          " ms) on input " + juce::String(best_channel + 1) +
+          " (peak=" + juce::String(best_peak) +
+          ", floor=" + juce::String(best_floor) + ")");
       persistCalibration(measured_latency_samples_.load());
     }
   }
@@ -461,6 +487,8 @@ juce::var AudioEngine::getLatencyCalibration() {
   result->setProperty("roundTripMs",
                       measured >= 0 ? measured / sr * 1000.0 : -1.0);
   result->setProperty("calibrated", measured >= 0);
+  // The input the last run measured on (active index), -1 for none.
+  result->setProperty("inputChannel", calibration_input_channel_);
   return juce::var(result.get());
 }
 
