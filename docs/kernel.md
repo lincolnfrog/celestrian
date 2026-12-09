@@ -149,9 +149,28 @@ It is a pure function of `t` like the equation it smooths: a bounce
 hears exactly what playback does, and the block size never changes a
 sample (`tests/seam_fade_tests.cc`). The rest of the suite runs with
 the switch (`ClipNode::seam_fades_enabled`) off, so its oracles stay
-the bare law. Scope: a clip's OWN seams. A stack's map or cue step
-re-times its children's clocks (`StackNode::forEachSeamRun`) and is
-not smoothed here.
+the bare law.
+
+**A stack's seams.** A group's map re-times its children's clocks
+(`StackNode::forEachSeamRun`), so a splice or the wrap of a group's
+region steps every member at once — a region on a drum kit. Each such
+seam gets the same crossfade, chosen by the same three treatments over
+the group's **domain** (what it plays with no map,
+`period_law::mapDomainOf`) in place of a take: the outgoing runs on
+after the seam while the domain holds material past it, else the
+incoming leads in, else a dip. A wrap from the domain's end to its
+start is no seam: every member comes round there anyway. The stack
+works out the window (`timing::seamWindowAt`, a pure function of the
+heard phase) and cuts its runs at the window's edges; it hands each run
+the window and the **ghost** clock — the real one moved by the jump —
+in `ProcessContext::seam`. Every audio leaf beneath reads its own dry
+content at both clocks and blends them, before its gate and rack: the
+fade happens where a clip's own seams fade, and the group's rack hears
+a smooth sum. A folding stack between re-maps the ghost through its
+own fold; a cue (which re-bases the clock) or a rest reads the ghost as
+silence. Not smoothed: a map over an active sequence, a one-shot
+group's shot edges against its rest, and MIDI leaves (their seams
+release notes, vst3.md §8.3). Pinned by `tests/stack_seam_fade_tests.cc`.
 
 ---
 

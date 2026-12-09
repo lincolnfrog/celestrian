@@ -345,6 +345,22 @@ class StackNode : public AudioNode {
     int64_t origin = 0;             // the frame origin O (frameOrigin)
     timing::StackFold fold;         // how the child clock folds
     int64_t child_cycle = 0;        // the scope cycle the children receive
+    // THE SEAM FADE at this stack's own map seams (timing::seamWindowAt):
+    // its length, 0 = none (no map, a sequence above the map, the
+    // switch off, or segments too short); the domain the fade's
+    // treatment is judged over; whether the wrap is a seam (not for a
+    // one-shot, whose shot ends in its rest).
+    int64_t seam_fade = 0;
+    int64_t seam_domain = 0;
+    bool seam_wrap = true;
+  };
+
+  /** One run's seam fade as the children receive it: this stack's own
+   * window, or one carried from above and re-mapped through this
+   * stack's fold (ProcessContext::seam). */
+  struct RunSeam {
+    timing::SeamWindow w;
+    bool ghost = true;
   };
   ScopeFacts scopeFacts(const ProcessContext& context) const;
 
@@ -353,7 +369,8 @@ class StackNode : public AudioNode {
    * (forEachSeamRun); `self` is set by the caller. */
   ProcessContext childContext(const ProcessContext& context,
                               const ScopeFacts& facts,
-                              const timing::InnerAt& at) const;
+                              const timing::InnerAt& at,
+                              const RunSeam& seam) const;
 
   /** This stack's child span in the whole-graph snapshot. entryAt() is
    * the child's entry index — what ProcessContext::self carries down. */
@@ -373,10 +390,11 @@ class StackNode : public AudioNode {
   // [master_pos, +num_samples) crosses no seam of this stack.
   void controlChildren(const float* const* input_channels,
                        int num_input_channels, const ProcessContext& context,
-                       const ScopeFacts& facts, const timing::InnerAt& at);
+                       const ScopeFacts& facts, const timing::InnerAt& at,
+                       const RunSeam& seam);
   void renderChildren(float* const* output_channels, int num_output_channels,
                       const ProcessContext& context, const ScopeFacts& facts,
-                      const timing::InnerAt& at) const;
+                      const timing::InnerAt& at, const RunSeam& seam) const;
   /** The source trim's sum: the children's slabs → the accumulator,
    * each child delayed by the lookahead and under its own trim. */
   void sumTrimmed(const ChildView& kids, int child_count, int channels,
@@ -392,10 +410,12 @@ class StackNode : public AudioNode {
    * the scope facts once, then cuts the block into runs so that no run
    * crosses a moment the child clock jumps or a gate envelope bends: a
    * map seam, a one-shot's shot or rest boundary, a sequence visit
-   * boundary or gate-ramp corner. Calls `body(channels, channel_count,
-   * sub, facts, at)` per run; `at` is the render equation at the run's
-   * first sample (for a transparent stack, `at.inner` is the received
-   * clock's offset from the origin). Bounded and allocation-free.
+   * boundary or gate-ramp corner — and, in render, a seam fade
+   * window's edge. Calls `body(channels, channel_count, sub, facts, at,
+   * seam)` per run; `at` is the render equation at the run's first
+   * sample (for a transparent stack, `at.inner` is the received clock's
+   * offset from the origin) and `seam` the run's seam fade (none in
+   * control). Bounded and allocation-free.
    *
    * `sub` is the run's context. Its clocks advance (master_pos,
    * island_pos, input_clock) and its BLOCK-RELATIVE fields

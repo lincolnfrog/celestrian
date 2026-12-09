@@ -13,6 +13,9 @@
 
 #include "stack_node.h"
 
+#include <type_traits>
+
+#include "clip_node.h"
 #include "graph_snapshot.h"
 #include "midi_sequence.h"
 #include "timing.h"
@@ -169,6 +172,26 @@ StackNode::ScopeFacts StackNode::scopeFacts(
   facts.child_cycle =
       period_law::scopeCycle(own, facts.map.active() || seq_len > 0,
                              context.quantum, context.context_cycle);
+  // THE SEAM FADE at this stack's map seams (timing::seamWindowAt). A
+  // map over a song selects song positions that a cue may re-base, so
+  // it is left as cut. The fade is bounded by half the shortest
+  // segment, so no two seams' windows meet.
+  if (facts.map.active() && facts.seq == nullptr &&
+      ClipNode::seam_fades_enabled.load(std::memory_order_relaxed)) {
+    int64_t F = ClipNode::seamFadeSamples(context.sample_rate);
+    for (int s = 0; s < facts.map.n; ++s) {
+      F = std::min(F, (facts.map.segs[s].end - facts.map.segs[s].start) / 2);
+    }
+    if (F >= 2) {
+      facts.seam_fade = F;
+      facts.seam_wrap = !facts.fold.one_shot;
+      // What the stack plays with no map (period_law::mapDomainOf), over
+      // the snapshot: the take a pick selects from.
+      facts.seam_domain =
+          period_law::ownPeriodWith(SnapProvider{*context.snap, 0},
+                                    context.self, timing::TimeMap::none(), 0);
+    }
+  }
   return facts;
 }
 
@@ -273,6 +296,40 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
     } else {
       at.inner = t - facts.origin;  // transparent: the clock passes through
     }
+    // THE SEAM FADE (render only: it shapes what the leaves sound). A
+    // window carried from above wins: its run is this block's stretch of
+    // it, and its ghost clock is mapped through this stack's fold as the
+    // real one is. Else this stack's own window, if the run lies in one.
+    RunSeam seam;
+    if constexpr (!std::is_const_v<Ch>) {
+      const timing::SeamWindow& above = context.seam;
+      if (above.kind != timing::SeamWindow::None) {
+        seam.w = above;
+        seam.w.pos = above.pos + done;
+        seam.ghost = context.seam_ghost;
+        reach = std::min<int64_t>(reach, above.len - seam.w.pos);
+        const bool reads_ghost = above.kind == timing::SeamWindow::Tail ||
+                                 above.kind == timing::SeamWindow::Lead;
+        if (reads_ghost && seam.ghost && facts.fold.folds()) {
+          if (facts.seq != nullptr && facts.seq->any_cue) {
+            seam.ghost = false;  // a cue re-bases the clock: not followed
+          } else {
+            const timing::InnerAt g = timing::innerAt(
+                t + above.delta, facts.origin, facts.fold.eff, facts.fold.fold);
+            if (g.rest || at.rest) {
+              seam.ghost = false;
+            } else {
+              seam.w.delta = g.inner - at.inner;
+              reach = std::min<int64_t>(reach, g.run);
+            }
+          }
+        }
+      } else if (facts.seam_fade > 0 && !at.rest) {
+        seam.w = timing::seamWindowAt(facts.map, at.h, facts.seam_fade,
+                                      facts.seam_domain, facts.seam_wrap);
+        reach = std::min<int64_t>(reach, seam.w.run);
+      }
+    }
     if (facts.seq != nullptr) {
       // Envelope corners at the song position the fold lands on (S9: a
       // map selects song positions), per gate row plus the all-on mask
@@ -290,7 +347,7 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
         remaining <= 0 ? remaining
                        : (int)std::clamp<int64_t>(reach, 1, remaining);
     if (done == 0 && run >= block) {
-      body(channels, channel_count, context, facts, at);  // unsplit
+      body(channels, channel_count, context, facts, at, seam);  // unsplit
       return;
     }
     Ch* shifted[kMaxSplitChannels];
@@ -334,15 +391,18 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
       }
       sub.live_midi = &midi_slice_;
     }
-    body(run_channels, run_channel_count, sub, facts, at);
+    body(run_channels, run_channel_count, sub, facts, at, seam);
     done += run;
   } while (done < block);
 }
 
 ProcessContext StackNode::childContext(const ProcessContext& context,
                                        const ScopeFacts& facts,
-                                       const timing::InnerAt& at) const {
+                                       const timing::InnerAt& at,
+                                       const RunSeam& seam) const {
   ProcessContext child_context = context;
+  child_context.seam = seam.w;
+  child_context.seam_ghost = seam.ghost;
   const timing::TimeMap& map = facts.map;
   const int64_t O = facts.origin;
 
@@ -416,8 +476,8 @@ void StackNode::control(const float* const* input_channels,
   forEachSeamRun(input_channels, num_input_channels, context,
                  [this](const float* const* ins, int input_count,
                         const ProcessContext& sub, const ScopeFacts& facts,
-                        const timing::InnerAt& at) {
-                   controlChildren(ins, input_count, sub, facts, at);
+                        const timing::InnerAt& at, const RunSeam& seam) {
+                   controlChildren(ins, input_count, sub, facts, at, seam);
                  });
 }
 
@@ -425,8 +485,9 @@ void StackNode::controlChildren(const float* const* input_channels,
                                 int num_input_channels,
                                 const ProcessContext& context,
                                 const ScopeFacts& facts,
-                                const timing::InnerAt& at) {
-  ProcessContext child_context = childContext(context, facts, at);
+                                const timing::InnerAt& at,
+                                const RunSeam& seam) {
+  ProcessContext child_context = childContext(context, facts, at, seam);
   const ChildView kids = childView(context);
   const int child_count = kids.count();
 
@@ -442,8 +503,8 @@ void StackNode::render(float* const* output_channels, int num_output_channels,
   forEachSeamRun(output_channels, num_output_channels, context,
                  [this](float* const* outs, int output_count,
                         const ProcessContext& sub, const ScopeFacts& facts,
-                        const timing::InnerAt& at) {
-                   renderChildren(outs, output_count, sub, facts, at);
+                        const timing::InnerAt& at, const RunSeam& seam) {
+                   renderChildren(outs, output_count, sub, facts, at, seam);
                  });
 }
 
@@ -451,7 +512,8 @@ void StackNode::renderChildren(float* const* output_channels,
                                int num_output_channels,
                                const ProcessContext& context,
                                const ScopeFacts& facts,
-                               const timing::InnerAt& at) const {
+                               const timing::InnerAt& at,
+                               const RunSeam& seam) const {
   // Guard for atypical block sizes/channel counts. At normal sizes the
   // buffer was preallocated in the constructor and this never triggers.
   if (mix_buffer.getNumSamples() < context.num_samples ||
@@ -461,7 +523,7 @@ void StackNode::renderChildren(float* const* output_channels,
                        /*avoidReallocating=*/true);
   }
 
-  ProcessContext child_context = childContext(context, facts, at);
+  ProcessContext child_context = childContext(context, facts, at, seam);
 
   // The window phase fraction for the UI (AudioNode::playhead_pos).
   {

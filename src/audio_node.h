@@ -170,6 +170,16 @@ struct ProcessContext {
   timing::TimeMap map{};
   int64_t map_heard_top = 0;
   int64_t map_origin = 0;
+
+  // THE STACK SEAM FADE (timing::seamWindowAt, kernel.md §2): set by a
+  // mapping stack for a run that lies in one of its seams' windows, and
+  // carried down (re-mapped through any folding stack between). Every
+  // audio leaf beneath blends its dry content by it: `seam.pos` is the
+  // run's first sample's place in the window. `seam_ghost` false: the
+  // ghost reads silence (a rest, or a clock a cue re-bases) — the leaf
+  // still takes its own weight. kind None = no window.
+  timing::SeamWindow seam{};
+  bool seam_ghost = true;
 };
 
 enum class NodeType { Clip, Stack, Unknown };

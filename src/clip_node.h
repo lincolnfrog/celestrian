@@ -766,6 +766,10 @@ class ClipNode : public AudioNode {
   // (kMaxBlockSamples): no block within it grows them.
   mutable std::vector<float> fx_scratch_;
   mutable std::vector<float> fx_scratch2_;
+  // The GHOST read of a stack seam fade (ProcessContext::seam): one
+  // channel's dry content at the ghost clock, blended into the scratch
+  // pair. Sized for the block ceiling at construction, like the pair.
+  mutable std::vector<float> fx_ghost_;
   // The most content and live events renderMidi takes in one block (a
   // denser block drops the rest), and the most it then hands
   // render_midi_: those, a note-off for every note the content had
