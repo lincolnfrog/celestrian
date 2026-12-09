@@ -383,6 +383,15 @@ void PluginHostService::startScan(const juce::String& extra_path,
   if (include_default_locations) {
     for (auto* format : format_manager_.getFormats())
       search_path.addPath(format->getDefaultLocationsToSearch());
+#if JUCE_LINUX
+    // Fedora and other multilib distros install system VST3s under lib64,
+    // which JUCE's defaults (~/.vst3, /usr/lib/vst3, /usr/local/lib/vst3)
+    // miss.
+    for (const char* dir : {"/usr/lib64/vst3", "/usr/local/lib64/vst3"}) {
+      const juce::File lib64{juce::String(dir)};
+      if (lib64.isDirectory()) search_path.addIfNotAlreadyThere(lib64);
+    }
+#endif
   }
   if (extra_path.isNotEmpty()) search_path.add(juce::File(extra_path));
 
