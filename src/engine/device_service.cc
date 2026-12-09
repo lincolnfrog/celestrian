@@ -64,6 +64,15 @@ void AudioEngine::init(int outputs) {
                              device_error_);
   }
 
+#if JUCE_LINUX
+  // First run on Linux: JUCE tries ALSA first, and ALSA's "default" device
+  // is PipeWire's catch-all, which reports far more input channels than
+  // any interface has. PipeWire's JACK groups ports per device: open the
+  // one with the most inputs (the interface, not a webcam mic). The choice
+  // is persisted, so this only runs until a device has been chosen.
+  if (saved == nullptr) openLinuxInterfaceViaJack();
+#endif
+
   enableAllInputChannels();
 
   if (auto* device = device_manager.getCurrentAudioDevice()) {
@@ -81,6 +90,39 @@ void AudioEngine::init(int outputs) {
   device_callback_registered_ = true;
 }
 
+#if JUCE_LINUX
+void AudioEngine::openLinuxInterfaceViaJack() {
+  juce::AudioIODeviceType* jack = nullptr;
+  for (auto* type : device_manager.getAvailableDeviceTypes())
+    if (type->getTypeName() == "JACK") jack = type;
+  if (jack == nullptr) return;
+
+  jack->scanForDevices();
+  juce::String best;
+  int best_inputs = 0;
+  for (const auto& name : jack->getDeviceNames(true)) {
+    std::unique_ptr<juce::AudioIODevice> probe{jack->createDevice(name, name)};
+    const int inputs =
+        probe != nullptr ? probe->getInputChannelNames().size() : 0;
+    if (inputs > best_inputs) {
+      best = name;
+      best_inputs = inputs;
+    }
+  }
+  if (best.isEmpty()) {
+    juce::Logger::writeToLog(
+        "AudioEngine: no JACK device with inputs - keeping the default.");
+    return;
+  }
+  const auto err = setAudioDevice("JACK", best, 0, 0);
+  if (err.isNotEmpty() && device_manager.getCurrentAudioDevice() == nullptr) {
+    // The JACK open failed and left nothing open: back to the OS default.
+    device_error_ = device_manager.initialise(kPreRecordRingChannels, 2,
+                                              nullptr, true);
+  }
+}
+#endif
+
 bool AudioEngine::blocksRunElsewhere() const {
   return device_callback_registered_ ||
          callback_thread_.load(std::memory_order_relaxed) !=
@@ -97,6 +139,16 @@ void AudioEngine::enableAllInputChannels() {
   auto setup = device_manager.getAudioDeviceSetup();
   juce::BigInteger wanted;
   wanted.setRange(0, available, true);
+#if JUCE_LINUX
+  // PipeWire's JACK gives an interface's playback node the same client
+  // name as its capture node, and exposes the playback node's monitor
+  // ports (a copy of what is being played) as physical outputs, so JUCE
+  // lists them as inputs. They are not inputs: leave them off.
+  const auto names = device->getInputChannelNames();
+  for (int i = 0; i < available; ++i)
+    if (names[i].startsWith("monitor_")) wanted.clearBit(i);
+  if (wanted.isZero()) wanted.setRange(0, available, true);
+#endif
   if (setup.inputChannels == wanted && !setup.useDefaultInputChannels) return;
 
   setup.inputChannels = wanted;

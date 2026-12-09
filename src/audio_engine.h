@@ -675,6 +675,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   juce::String setAudioDevice(const juce::String& type,
                               const juce::String& device, double sample_rate,
                               int buffer_size);
+#if JUCE_LINUX
+  /** First run on Linux (nothing persisted): opens, through PipeWire's
+   * JACK, the device with the most inputs instead of ALSA's catch-all
+   * "default". */
+  void openLinuxInterfaceViaJack();
+#endif
   /** Overrides where the device selection is persisted (tests). */
   void setAudioDeviceFile(const juce::File& file);
 
