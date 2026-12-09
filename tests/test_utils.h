@@ -833,8 +833,8 @@ struct EngineRig {
       const int n = (int)std::min<int64_t>(remaining, BLOCK);
       for (int i = 0; i < n; ++i) {
         in[(size_t)i] = input == RigInput::Silence ? 0.0f
-                        : source           ? source(clock + i)
-                                           : rampAt(clock + i);
+                        : source                   ? source(clock + i)
+                                                   : rampAt(clock + i);
       }
       engine.audioDeviceIOCallbackWithContext(ins, 1, outs, 2, n, {});
       if (heard != nullptr) {
