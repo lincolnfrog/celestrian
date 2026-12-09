@@ -80,7 +80,13 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
         if (k >= 0 && k < kClickSamples) {
           const float v =
               kClickPeak * (1.0f - (float)k / (float)kClickSamples);
-          for (int ch = 0; ch < num_output_channels; ++ch) {
+          // LEFT of each output pair only (0, 2, 4, ...). A click identical
+          // on L and R cancels to silence on the most common loopback: a
+          // stereo headphone cable into a balanced input, which hears
+          // tip minus ring = L - R (field report 2026-12-08). On L alone it
+          // survives that, a mono-summing adapter and a cable from a left
+          // or single output alike.
+          for (int ch = 0; ch < num_output_channels; ch += 2) {
             if (output_channel_data[ch] != nullptr)
               output_channel_data[ch][i] += v;
           }

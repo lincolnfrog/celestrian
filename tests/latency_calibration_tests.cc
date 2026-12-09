@@ -105,12 +105,53 @@ void runCableAndMic(AudioEngine& engine, int num_inputs, int cable_channel,
   }
 }
 
+/** A stereo headphone cable into a balanced input: the input hears tip
+ * minus ring, left minus right, `delay` samples after emission. */
+void runBalancedLoop(AudioEngine& engine, int delay) {
+  const int block = 512;
+  std::vector<float> hist_l, hist_r;
+  std::vector<float> in((size_t)block, 0.0f);
+  const float* inputs[] = {in.data()};
+  std::vector<float> left((size_t)block, 0.0f), right((size_t)block, 0.0f);
+  float* outputs[] = {left.data(), right.data()};
+  for (int b = 0; b < 300; ++b) {
+    const int64_t start = (int64_t)b * block;
+    for (int i = 0; i < block; ++i) {
+      const int64_t g = start + i - delay;
+      in[(size_t)i] = (g >= 0 && g < (int64_t)hist_l.size())
+                          ? hist_l[(size_t)g] - hist_r[(size_t)g]
+                          : 0.0f;
+    }
+    std::fill(left.begin(), left.end(), 0.0f);
+    std::fill(right.begin(), right.end(), 0.0f);
+    engine.audioDeviceIOCallbackWithContext(inputs, 1, outputs, 2, block, {});
+    hist_l.insert(hist_l.end(), left.begin(), left.end());
+    hist_r.insert(hist_r.end(), right.begin(), right.end());
+    if (engine.getLatencyCalibration().getProperty("phase", "").toString() !=
+        "capturing")
+      return;
+  }
+}
+
 class LatencyCalibrationTests : public juce::UnitTest {
  public:
   LatencyCalibrationTests()
       : juce::UnitTest("Latency Calibration", "Audio Engine") {}
 
   void runTest() override {
+    beginTest("A stereo cable into a balanced input (L - R) still measures");
+    {
+      AudioEngine engine;
+      engine.setCalibrationFile(freshCalibrationFile("balanced"));
+      engine.startLatencyCalibration();
+      runBalancedLoop(engine, /*delay=*/700);
+      const auto status = engine.getLatencyCalibration();
+      auto* obj = status.getDynamicObject();
+      expectEquals(obj->getProperty("phase").toString(), juce::String("done"));
+      expectEquals((int64_t)(double)obj->getProperty("roundTripSamples"),
+                   (int64_t)700);
+    }
+
     beginTest("The cable is found on any input, ahead of a louder mic");
     {
       // Input 1 is silent (a digital channel); the cable is on input 3;

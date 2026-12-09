@@ -598,8 +598,14 @@ measurement, sharper onset than re-recording a clip):
    `startLatencyCalibration`) preallocates a 2 s capture buffer on the
    message thread and arms the callback.
 2. While capturing, the callback mirrors **every active input** into the
-   capture buffer (one channel each) and, 250 ms in (after establishing a noise floor), emits a
-   128-sample decaying click into the outputs. Emission and capture share
+   capture buffer (one channel each) and, 250 ms in (after establishing a
+   noise floor), emits a 128-sample decaying click into the **left output
+   of each pair** (0, 2, 4, ...). Not both: the commonest loopback, a
+   stereo headphone cable into a balanced input, hears tip minus ring =
+   L - R, and a click identical on L and R cancels to silence there (field
+   report 2026-12-08, MOTU 828mk2: the both-sides click came back at
+   -69 dBFS, the left-only one at -24 dBFS). A loop taken from a right
+   output alone is the one patch this misses. Emission and capture share
    the same block timeline, so no clock bookkeeping is needed. Everything
    is preallocated and bounded — the calibration pass is itself RT-safe.
 3. `getLatencyCalibration()` (message thread) runs onset detection when the
@@ -623,6 +629,13 @@ measurement, sharper onset than re-recording a clip):
 
    `ClipNode`'s `compensated_pos = master_pos − (input + output)` math is
    unchanged — it just gets a number that is now *true by construction*.
+
+**Linux note (2026-12-08):** the first MOTU 828mk2 measurement under
+PipeWire was 4537 samples (94.5 ms) at a 128 quantum: PipeWire opens
+the FireWire ALSA device with 1024 x 4 periods each way, which dominate.
+The measurement is right (compensation uses it); lowering it is system
+config (WirePlumber's `api.alsa.period-size` / `period-num` for the
+device), not the app.
 
 **How to run it:** the *Calibrate* button in the preferences panel
 (`ui/index.html`, wired in `ui/js/preferences.js`). A run that fails
