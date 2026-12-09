@@ -43,6 +43,17 @@ export function patchSeqChip(btn, seq) {
     btn.classList.toggle('bypassed', !!(seq && seq.bypassed));
 }
 
+/** The pocket chip: 'pocket', with the Length when one is set; lit
+ * while the node picks by itself. */
+export function patchPocketChip(btn, lane) {
+    btn.classList.toggle('on', !!lane.pocketAuto);
+    const len = lane.pocketLength > 0 ? `, ${lane.pocketLength}Q long` : '';
+    setTitle(btn, (lane.pocketAuto
+        ? `Pocket is on: a long take recorded here loops its best stretch${len} by itself`
+        : `Pocket: pick the best loop${len} out of a long take`) +
+        (lane.pocketVerdict ? ' — ' + lane.pocketVerdict : '') + ' (click for the menu)');
+}
+
 /** The group's align chip: `align` with nothing stored (disabled under
  * two mics with takes), lit `aligned` with something, struck while
  * bypassed. */
@@ -183,6 +194,10 @@ export function patchRail(row, lane, vm) {
     // figure is a badge on its tile (lane_body.js).
     const alignBtn = row.querySelector('.align-btn');
     if (alignBtn && lane.kind === 'group') patchGroupAlignChip(alignBtn, lane);
+
+    // THE POCKET CHIP (docs/pocket.md §5): lit while it picks by itself.
+    const pocketBtn = row.querySelector('.pocket-btn');
+    if (pocketBtn) patchPocketChip(pocketBtn, lane);
 
     // THE SUB-LINE: the one slot on the rail with reserved room, so
     // whatever it says, nothing reflows (a word on the head row would

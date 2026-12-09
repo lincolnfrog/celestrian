@@ -16,6 +16,7 @@
  */
 
 import { fmtMs } from './math_utils.js';
+import { notePocketVerdict } from './pocket_notice.js';
 import { lastState, lastNodesById, lastRootId, lastFrame, anyTakeLive }
     from './session_facts.js';
 
@@ -325,6 +326,43 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
             'Alignment not fully reset — the engine refused a mic');
     }
 
+    /* POCKET (docs/pocket.md §5). The fact is one undoable edit; a pick
+     * is one region edit, and its line is the engine's verdict, read off
+     * the node once the answer is in. */
+
+    function onSetPocket(id, on, length) {
+        const node = nodeOf(id);
+        const was = (node && node.pocket) || {};
+        const len = Math.max(0, Math.round(Number(length) || 0));
+        if (!!was.auto === !!on && (was.length || 0) === len) return Promise.resolve(false);
+        const what = len > 0 ? `${len}Q` : 'a 15–20 s loop';
+        return call('setPocket', [id, !!on, len],
+            on ? `Pocket on — a long take here will loop its best ${what} (⌘Z to undo)`
+               : 'Pocket off — takes here stay as played (⌘Z to undo)',
+            'Pocket not changed — the engine refused it');
+    }
+
+    async function onPocketPick(id, length = 0) {
+        if (await takeLiveNow()) {
+            setLogLine('Nothing picked — a take is live');
+            return false;
+        }
+        const applied = await callNative('pocketPick', id, 0, Math.max(0, Math.round(Number(length) || 0)));
+        if (applied === null) {
+            setLogLine('The engine did not answer — nothing changed');
+            return null;
+        }
+        const state = await freshState();
+        const node = state ? nodeOf(id) : null;
+        const verdict = (node && node.pocket && node.pocket.verdict) || '';
+        notePocketVerdict(id, verdict);
+        if (applied) setLogLine((verdict || 'Pocket: picked') + ' (⌘Z to undo)');
+        else setLogLine(verdict && /left as played/.test(verdict)
+            ? verdict
+            : 'Nothing picked — the loop already is Pocket’s pick');
+        return applied;
+    }
+
     return {
         step, onDelete, onRename, onSetPeriodSource,
         onSelectTake, onDeleteTake, onSetComp,
@@ -333,5 +371,6 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         onSetSlotEnabled, onAddPlugin, onRemoveChainSlot, onOpenPluginEditor,
         onToggleWindow,
         onAlignMics, onSetAlign, onToggleAlign, onResetAlign,
+        onSetPocket, onPocketPick,
     };
 }

@@ -250,6 +250,11 @@ export function laneCommon(node) {
         inputChannelR: node.inputChannelR ?? -1,  // right input of a pair; −1 = mono
         channels: node.channels ?? 1,
         monitor: !!node.monitor,           // software input monitoring (Q20)
+        // POCKET (docs/pocket.md §5): the chip lit = pick by itself; the
+        // Length in Qs (0 = by default); the last pick's verdict.
+        pocketAuto: !!(node.pocket && node.pocket.auto),
+        pocketLength: (node.pocket && node.pocket.length) || 0,
+        pocketVerdict: (node.pocket && node.pocket.verdict) || '',
     };
 }
 

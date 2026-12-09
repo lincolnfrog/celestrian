@@ -71,6 +71,20 @@ export const BRIDGE_METHODS = [
     { name: 'setAlign', params: ['uuid', 'alignSamples', 'polarity', 'live?'], returns: 'bool — the mic’s alignment changed' },
     { name: 'toggleAlign', params: ['groupUuid'], returns: 'bool — the group’s alignment bypass flipped' },
 
+    // Pocket (docs/pocket.md §7): the best loop out of a long drum take.
+    // setPocket stores the node's fact — `auto` picks by itself when a
+    // long first take lands; `length` in whole Qs, 0 = by default — and
+    // is undoable and allowed under a live take. pocketPick sets
+    // candidate `index` (0 = the pick) of `length` Qs as the node's
+    // region, one undoable map edit with its ↺; refused when the take is
+    // not one take on the Q grid, too short, holds no groove, mid-take,
+    // or when the region already is that candidate. The verdict lands on
+    // the node (`pocket.verdict`). getPocketReport reads what the take
+    // holds: cells, candidates, which one plays.
+    { name: 'setPocket', params: ['uuid', 'auto', 'length'], returns: 'bool — the pocket fact changed' },
+    { name: 'pocketPick', params: ['uuid', 'index?', 'length?'], returns: 'bool — the candidate is now the node’s region' },
+    { name: 'getPocketReport', params: ['uuid', 'length?'], read: true, returns: '{quantum, cellCount, pattern, length, cells: [{groove, odd, leanMs, scatterMs, cost}], grooves, candidates: [{cells, pieces: [[start, end]], seams, top, groove, cost, spreadMs, clean, verdict}], playing} or {refusal}; null for an unknown node' },
+
     // Graph structure. The two verbs that make a node answer its uuid.
     // Delete, move and combine are refused under a live take.
     { name: 'createNode', params: ['type', 'parentUuid?'], returns: 'the new node uuid; "" refused' },

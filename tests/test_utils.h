@@ -818,6 +818,8 @@ struct EngineRig {
   /** The clock the next input sample encodes: the samples driven so far,
    * until syncClock() puts it on the transport. */
   int64_t clock = 0;
+  /** When set, the input at clock t in place of the ramp. */
+  std::function<float(int64_t)> source;
 
   /** Drives `total` samples through the device callback, appending what
    * sounded to `heard` when given. */
@@ -830,7 +832,9 @@ struct EngineRig {
     for (int64_t remaining = total; remaining > 0;) {
       const int n = (int)std::min<int64_t>(remaining, BLOCK);
       for (int i = 0; i < n; ++i) {
-        in[(size_t)i] = input == RigInput::Ramp ? rampAt(clock + i) : 0.0f;
+        in[(size_t)i] = input == RigInput::Silence ? 0.0f
+                        : source           ? source(clock + i)
+                                           : rampAt(clock + i);
       }
       engine.audioDeviceIOCallbackWithContext(ins, 1, outs, 2, n, {});
       if (heard != nullptr) {

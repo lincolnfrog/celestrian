@@ -150,6 +150,19 @@ juce::String mimeFor(const juce::File& file) {
   return "text/plain";
 }
 
+namespace {
+/** Argument `i` as a whole number: 0 when absent, not a number, or out
+ * of range. */
+int intArg(const juce::Array<juce::var>& args, int i) {
+  if (i >= args.size()) return 0;
+  const juce::var& v = args[i];
+  if (!(v.isInt() || v.isInt64() || v.isDouble())) return 0;
+  const double d = (double)v;
+  if (!std::isfinite(d) || d < 0 || d > 1e6) return 0;
+  return (int)std::llround(d);
+}
+}  // namespace
+
 std::vector<Method> engineMethods(Services s) {
   AudioEngine& engine = s.engine;
   ProjectManager& projects = s.projects;
@@ -584,6 +597,24 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    return e->toggleAlign(args[0].toString());
                  }),
+      // POCKET (docs/pocket.md §7): the fact, a pick, the report. A
+      // length that is no whole number reads as 0 (by default).
+      boolMethod("setPocket", 3,
+                 [e](const auto& args) {
+                   return e->setPocket(args[0].toString(), (bool)args[1],
+                                       intArg(args, 2));
+                 }),
+      boolMethod("pocketPick", 1,
+                 [e](const auto& args) {
+                   return e->pocketPick(args[0].toString(), intArg(args, 1),
+                                        intArg(args, 2));
+                 }),
+      valueMethod(
+          "getPocketReport", 1,
+          [e](const auto& args) -> juce::var {
+            return e->getPocketReport(args[0].toString(), intArg(args, 1));
+          },
+          juce::var()),
       // The Q hand-off (Q22): (uuid) — that node becomes the island's
       // Q-definer.
       boolMethod("setDefiner", 1,

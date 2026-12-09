@@ -73,6 +73,14 @@ inline int64_t qcountSamples(const juce::var& v, int64_t q_samples) {
 inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
   auto* o = new juce::DynamicObject();
   o->setProperty("name", node.getName());
+  // POCKET (docs/pocket.md §2.1): a drum template with the chip lit
+  // picks in every session built from it. Additive, absent = off.
+  if (node.pocketAuto() || node.pocketLength() > 0) {
+    auto* po = new juce::DynamicObject();
+    po->setProperty("auto", node.pocketAuto());
+    po->setProperty("length", node.pocketLength());
+    o->setProperty("pocket", juce::var(po));
+  }
   if (auto* clip = dynamic_cast<const ClipNode*>(&node)) {
     o->setProperty("type", "clip");
     o->setProperty("inputChannel", clip->getInputChannel());
@@ -167,12 +175,16 @@ inline std::unique_ptr<AudioNode> build(const juce::var& v,
           (double)v.getProperty("alignMs", 0.0) * 1e-3 * sample_rate));
     }
     clip->setPolarity((bool)v.getProperty("polarity", false));
+    clip->setPocket((bool)v["pocket"].getProperty("auto", false),
+                    (int)v["pocket"].getProperty("length", 0));
     return clip;
   }
   if (type == "stack") {
     auto stack = std::make_unique<StackNode>(
         name.isEmpty() ? juce::String("New Stack") : name);
     stack->setAlignBypassed((bool)v.getProperty("alignBypass", false));
+    stack->setPocket((bool)v["pocket"].getProperty("auto", false),
+                     (int)v["pocket"].getProperty("length", 0));
     if (auto* kids = v.getProperty("children", juce::var()).getArray()) {
       for (const auto& k : *kids) {
         if (auto child = build(k, sample_rate, song_grid, pre_q)) {

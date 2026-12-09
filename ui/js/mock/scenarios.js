@@ -10,6 +10,7 @@
  * at any rate. Set the rate before loading.
  */
 
+import { clearPocketVerdicts } from './pocket.js';
 import { state, transport, freshRoot, DEFAULT_SAMPLES_PER_TICK, settleAnchors } from './state.js';
 import { clearUndoHistory } from './undo.js';
 import { recView } from './recording.js';
@@ -58,6 +59,8 @@ export function loadScenario(name) {
     state.islandQ = 0;
     state.definerDesignation = '';
     state.mockAlignLags = null;
+    state.mockPocket = null;
+    clearPocketVerdicts();
     state.carCheck = false;
     state.reportPicks = null;
     state.nextId = 1;

@@ -133,6 +133,8 @@ AudioEngine::KindTraits AudioEngine::traitsOf(Edit::Kind kind) {
     case K::AlignBypass:
       return {"AlignBypass", &E::applyAlignBypass, T::FACTS, U::WAITS,
               G::NONE};
+    case K::Pocket:
+      return {"Pocket", &E::applyPocket, T::FACTS, U::LIVE, G::NONE};
   }
   return {"?", nullptr, T::FACTS, U::WAITS, G::NONE};
 }

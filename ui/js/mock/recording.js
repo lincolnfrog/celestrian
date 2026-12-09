@@ -28,6 +28,7 @@ import {
 } from './seq_query.js';
 import { receivedAt, songPositionAt } from './heard.js';
 import { lockCollapse, hoistOntoGroup } from './definer.js';
+import { autoPocket } from './pocket.js';
 import { relandSongs } from './sequence.js';
 import { MAX_TAKES } from './takes.js';
 
@@ -418,6 +419,13 @@ function reconcileTakes() {
         // the take's step (the snapshot is the graph before the arm).
         if (p.hoist) hoistOntoGroup(p.hoist.clip, p.hoist.group);
         pushTakeStep(p.snap);
+        // POCKET (engine startAutoPocket, docs/pocket.md §2.3): a lit node
+        // this first take is the whole of gets its pick — its own step
+        // after the take's, as the engine logs it.
+        if (!p.retake) {
+            const before = serializeGraph();
+            if (autoPocket(committed)) pushUndoSnapshot(before);
+        }
     }
 }
 

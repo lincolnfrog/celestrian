@@ -3,8 +3,13 @@
 > Status: **design, ruled with the owner 2026-11-19. Phase P0 — the
 > offline rig, for a take over an existing Q — is built (2026-11-26):
 > `src/dsp/pocket.h`, `src/headless/pocket_rig.cc` (its files of a
-> loop: `pocket_loop_file.h`), `tests/pocket_tests.cc`. Nothing is in
-> the app. The owner has
+> loop: `pocket_loop_file.h`), `tests/pocket_tests.cc`. Phase P1 —
+> Pocket with Q in the app — is built (2026-12-09): the group's seam
+> fade (kernel.md §2), then the fact, the three verbs, picking by
+> itself, the chip and its menu, the verdict (`src/engine/pocket.cc`,
+> `tests/pocket_engine_tests.cc`; `ui/js/mock/pocket.js`,
+> `ui/js/session_view/pocket_panel.js`, `ui/e2e/pocket.spec.js`). The
+> strip, Another and Shorter / Longer are P2. The owner has
 > listened to three files of one run (2026-12-03, §9.1); no pick of the
 > present measurement, v6, has been heard.** "Pocket" is a working name
 > (Q-P8). §12
@@ -855,8 +860,10 @@ One switch, a verdict, two controls — the shape the Master & Release
 brief asks of a finishing tool (mastering.md: near one-click; editing
 is the part to design away).
 
-- **The chip.** `pocket` on the node's rail, beside the align chip
-  (mic_align.md §7). Lit = pick by itself. Its menu: **Pick now**, and
+- **The chip.** `◎` on the node's rail, beside the align chip
+  (mic_align.md §7) — a glyph, at a plain chip's width: a group's rail
+  had no room for the word (the rail grew 32px for it). Lit = pick by
+  itself; its tooltip carries the Length and the last verdict. Its menu: **Pick now**, and
   the Length, in Qs.
 - **The verdict** on the status line (§3.7).
 - **The strip**, in the edit bar (`#region-dock`, loop_selection.md
@@ -926,8 +933,8 @@ given. The group's seam fade is the exception.
 | Verb | Answers |
 |---|---|
 | `setPocket(uuid, auto, length)` | bool — false for an identity |
-| `pocketPick(uuid, index?, length?)` | bool — the candidate applied as one region edit; false when refused (nothing committed, not one take, a live take, no candidate, a take off the Q grid) or when the region already is that candidate |
-| `getPocketReport(uuid)` | read — per cell: groove, lean, scatter, score; the candidates with their pieces, spread and seams; which candidate the stored region matches, if any |
+| `pocketPick(uuid, index?, length?)` — as built, `index` 0 is the best; another index is that candidate (Another, P2) | bool — the candidate applied as one region edit; false when refused (nothing committed, not one take, a live take, no candidate, a take off the Q grid) or when the region already is that candidate |
+| `getPocketReport(uuid, length?)` | read — per cell: groove, lean, scatter, score; the candidates with their pieces, spread and seams; which candidate the stored region matches, if any (`playing`, −1 for none) |
 
 The report is derived from the take and cached, never saved: measured
 again on demand. A newer measurement may order the candidates
@@ -949,10 +956,12 @@ differently; a region already set never changes by itself.
   `src/session_io.cc`; projects.md Rule 3). Reopened, a three-minute
   first take is its four bars — no Another, no Longer, and no example
   of a first-take choice for the pocket log (§5) to keep. Q-P9.
-- **The worker and the take's storage.** A settled take is compacted
-  onto the heap and the old storage retired (`compactIdleTakes`,
-  `GraphReclaimer`). The worker must hold what it reads, or measure
-  before the compaction.
+- ~~**The worker and the take's storage.**~~ — met (P1): the message
+  thread copies the take's mono sum before the worker starts, so the
+  worker reads nothing the engine owns. When the measurement lands,
+  the tick checks again that the take is the same take, that nothing
+  set a region meanwhile, and that no take is live, before it commits
+  the pick as one undo step.
 - **No edit can be asked for "at the next Q line"** today. Record
   mode's pads need the same thing for a sequence (station.md §10);
   Q-P7 waits on it.
@@ -981,7 +990,7 @@ Each ships alone.
 | Phase | What | You can then | Needs |
 |---|---|---|---|
 | **P0** | The rig: the measurement and the choice, run offline over a project's long takes; the report printed; the candidates written as WAVs. **Built for a take over an existing Q** (2026-11-26): `CelestrianPocketRig`, a console tool of its own — the pure module, a WAV reader and the survey's JSON, no engine | judge picks by ear, and tune §3.8, before anything is in the app | a few real long takes |
-| **P1** | Pocket with Q: the fact, the verbs, picking by itself, the chip, the verdict; **the group's seam fade** | play a long take over a loop and get the pick (§1.1) | P0 |
+| **P1** | Pocket with Q: the fact, the verbs, picking by itself, the chip, the verdict; **the group's seam fade**. **Built 2026-12-09** | play a long take over a loop and get the pick (§1.1) | P0 |
 | **P2** | The strip, Another, Shorter / Longer, the pocket log | see why, and choose between candidates | P1 |
 | **P3** | Q as a subdivision of the definer's loop (tasks.md Tier F) | arm and stop on bars of a long first loop | its own ruling (Q-P6) |
 | **P4** | Pocket without Q: the bar finder, the first-take pick | start a song from three minutes of drums (§1.2) | P1, P3 |

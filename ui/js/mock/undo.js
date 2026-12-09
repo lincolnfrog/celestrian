@@ -18,7 +18,7 @@ import {
 const UNDOABLE = new Set([
     'createNode', 'deleteNode', 'renameNode', 'reorderNode', 'combineNodes',
     'toggleMute', 'setLoopPoints', 'toggleLoopWindow', 'setSegments', 'setTiming',
-    'alignMics', 'setAlign', 'toggleAlign',
+    'alignMics', 'setAlign', 'toggleAlign', 'setPocket', 'pocketPick',
     'setNodeInput', 'setNodeInputRight', 'setPeriodSource', 'setDefiner',
     'moveChainSlot', 'addPluginToChain', 'removeChainSlot',
     'createFromTrackTemplate', 'setSequence', 'toggleSequence',
@@ -31,7 +31,7 @@ const KNOBS = ['pan', 'gain', 'isSoloed', 'monitor', 'midiArmed', '_scopeOn'];
 /** What an edit made under a live take may change on a node that was
  * there at the arm: the tree, the wiring, the knobs. */
 const LIVE_UNDER_TAKE = new Set([...KNOBS, 'id', 'type', 'nodes', 'name', 'isMuted',
-    'inputChannel', 'inputChannelR', 'channels', 'effects', 'auditionStep']);
+    'inputChannel', 'inputChannelR', 'channels', 'effects', 'auditionStep', 'pocket']);
 
 let undoStack = [];
 let redoStack = [];

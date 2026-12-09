@@ -339,6 +339,16 @@ class AudioNode {
     obj->setProperty("origin", (double)origin_samples.load());
     // A stack's origin is a stored fact only once anchored (Q18).
     obj->setProperty("anchored", (bool)anchored_.load());
+    // Pocket (docs/pocket.md §2.1): additive — absent = off, default
+    // length, nothing picked.
+    if (pocket_auto_ || pocket_length_ > 0 || pocket_verdict_.isNotEmpty()) {
+      auto* po = new juce::DynamicObject();
+      po->setProperty("auto", pocket_auto_);
+      po->setProperty("length", pocket_length_);
+      if (pocket_verdict_.isNotEmpty())
+        po->setProperty("verdict", pocket_verdict_);
+      obj->setProperty("pocket", juce::var(po));
+    }
 
     // The same facts as QTime (Q12, timing.h) — what the save format
     // serializes; `qSamples` is the exchange rate that restores them.
@@ -518,6 +528,22 @@ class AudioNode {
     return timing::effectiveTop(storedMap(), isLoopWindowActive(),
                                 mapDomain(), loop_top_.load());
   }
+
+  // --- POCKET (docs/pocket.md §2.1): message-thread facts of any node,
+  // group or single track. `auto` = pick by itself when a long first
+  // take lands; `length` = the loop's whole Qs, 0 = by default
+  // (dsp::pocket::lengthFor, Q-P11). Stored, published, saved, carried
+  // by templates; changed only through Edit::Kind::Pocket and a load.
+  // The VERDICT is the status line's sentence about the last pick or
+  // refusal on this node: derived, published, never saved.
+  bool pocketAuto() const { return pocket_auto_; }
+  int pocketLength() const { return pocket_length_; }
+  void setPocket(bool on, int length) {
+    pocket_auto_ = on;
+    pocket_length_ = length > 0 ? length : 0;
+  }
+  const juce::String& pocketVerdict() const { return pocket_verdict_; }
+  void setPocketVerdict(const juce::String& v) { pocket_verdict_ = v; }
 
   // --- Loop window state: on the base, shared by clip and stack (I5) ---
   /** Whether the map is bypassed. A map is ACTIVE iff it has segments
@@ -775,6 +801,10 @@ class AudioNode {
   juce::String node_uuid;
   // The top and the re-time (storedTop / retime above).
   std::atomic<int64_t> loop_top_{timing::kNoTop};
+  // Pocket (message thread only; pocketAuto).
+  bool pocket_auto_ = false;
+  int pocket_length_ = 0;
+  juce::String pocket_verdict_;
   std::atomic<int64_t> retime_{0};
 };
 

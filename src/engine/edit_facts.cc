@@ -61,6 +61,19 @@ Edit AudioEngine::applyAlignBypass(Edit e) {
       [](StackNode& stack, bool b) { stack.setAlignBypassed(b); });
 }
 
+Edit AudioEngine::applyPocket(Edit e) {
+  AudioNode* node = findNodeByUuid(e.uuid);
+  if (node == nullptr) return {};
+  const int length = (int)std::max<int64_t>(0, e.i1);
+  if (node->pocketAuto() == e.b1 && node->pocketLength() == length) return {};
+  Edit inv(Edit::Kind::Pocket);
+  inv.uuid = e.uuid;
+  inv.b1 = node->pocketAuto();
+  inv.i1 = node->pocketLength();
+  node->setPocket(e.b1, length);
+  return inv;
+}
+
 Edit AudioEngine::applyPeriodSource(Edit e) {
   return swapFact<AudioNode>(
       findNodeByUuid(e.uuid), e, &Edit::b1,

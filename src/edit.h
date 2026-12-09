@@ -101,6 +101,9 @@ struct Edit {
             // stored facts changes nothing; none left = Nop.
     AlignBypass,  // b1 = the group's alignment is bypassed (uuid = the
                   // stack): "hear it unaligned"; the members' facts stay.
+    Pocket,  // POCKET (docs/pocket.md §2.1): b1 = auto, i1 = the length in
+             // Qs (0 = by default), on any node uuid. Inverse: the old
+             // pair.
     Hoist,  // a graft's HOIST (AudioEngine::applyHoist): clip uuid's map,
             // top and bypass move onto its group uuid2, the group
             // anchored at the clip's origin, a hand-off to the clip

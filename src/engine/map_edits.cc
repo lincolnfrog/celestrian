@@ -169,7 +169,8 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
   return commitMap(*target, map, live);
 }
 
-bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live) {
+bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
+                            std::optional<int64_t> top) {
   // A map on the root of an empty island selects nothing. Clearing one a
   // delete left stored there is not refused.
   if (map.n > 0 && isRootOfEmptyIsland(target)) {
@@ -249,6 +250,12 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live) {
     if (stack != nullptr) attachMembersWholeRiders(*stack, e);
   } else if (duration > 0) {
     attachMapEditRiders(e, target, map);  // the continuity re-anchor
+  }
+  // A TOP chosen with the map (a Pocket pick, pocket.md §3.5) is stored
+  // exactly; otherwise the applier reconciles it.
+  if (top.has_value()) {
+    e.setsTop = true;
+    e.itop = *top;
   }
   e.live = live;
   return record(std::move(e));
