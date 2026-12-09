@@ -89,15 +89,34 @@ export function setAudioDevice(type, device, sampleRate, bufferSize) {
     return '';
 }
 
+// The user's input labels (docs/performance.md §4.1), keyed like the
+// engine's: "type|device", then the driver's channel name.
+const mockInputLabels = new Map();
+const labelKey = () => `${mockAudio.type}|${mockAudio.device}`;
+
 export function getInputList() {
-    // Shape matches AudioEngine::getInputList: { inputs: [...] } — ACTIVE
-    // channels only, so the index IS the audio callback's channel index.
+    // Shape matches AudioEngine::getInputList: { inputs, channels } —
+    // ACTIVE channels only, so the index IS the audio callback's channel
+    // index. `inputs` is the user's label where there is one.
     const dev = currentMockDevice();
     const n = dev ? dev.inputs : 0;
-    return {
-        inputs: Array.from({ length: n },
-            (_, i) => `${mockAudio.device} ${i + 1}`),
-    };
+    const channels = Array.from({ length: n },
+        (_, i) => `${mockAudio.device} ${i + 1}`);
+    const labels = mockInputLabels.get(labelKey()) || {};
+    return { inputs: channels.map(c => labels[c] || c), channels };
+}
+
+/** Labels active input `index`; blank restores the driver name. */
+export function setInputName(index, label) {
+    const { channels } = getInputList();
+    const channel = channels[index];
+    if (channel === undefined) return false;
+    const labels = mockInputLabels.get(labelKey()) || {};
+    const trimmed = String(label ?? '').trim();
+    if ((labels[channel] || '') === trimmed) return false;
+    if (trimmed) labels[channel] = trimmed; else delete labels[channel];
+    mockInputLabels.set(labelKey(), labels);
+    return true;
 }
 
 // Latency calibration (docs/performance.md §7). The mock simulates a 2 s

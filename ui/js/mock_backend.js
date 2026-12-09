@@ -60,7 +60,7 @@ import { togglePlayback, seekTransport } from './mock/transport.js';
 import { getState } from './mock/publish.js';
 import { getWaveform } from './mock/waveform.js';
 import {
-    getAudioDeviceState, setAudioDevice, getInputList,
+    getAudioDeviceState, setAudioDevice, getInputList, setInputName,
     startLatencyCalibration, getLatencyCalibration,
 } from './mock/devices.js';
 import {
@@ -139,6 +139,7 @@ export const handlers = {
     reorderNode,
     combineNodes,
     getInputList,
+    setInputName,
     setNodeInput,
     setNodeInputRight,
     setMonitor,

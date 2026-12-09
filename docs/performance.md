@@ -393,6 +393,37 @@ channel the pre-record ring cannot reach is a channel that cannot be armed
 (the reference MOTU alone is 22 in). The per-block copy is still bounded by
 the device's actual channel count, not the cap.
 
+### Linux: PipeWire's JACK, not ALSA's catch-all (2026-12-08)
+
+Field report (first Fedora build, MOTU 828mk2 over FireWire): the app
+opened ALSA's `default` device (JUCE tries ALSA before JACK), which is
+PipeWire's catch-all — it reported ~120 inputs, and closing it hung the
+message thread. On Linux with nothing stored, `init` now opens through
+JACK (PipeWire's, on a modern distro) the device with the most inputs.
+
+PipeWire's JACK gives an interface's playback node the same client name
+as its capture node and exposes the playback node's `monitor_` ports as
+physical outputs, so JUCE lists them as inputs (44 on the 828mk2).
+`enableAllInputChannels` leaves `monitor_` ports off: 22 of 44, which
+matches what ASIO shows on Windows for the same box.
+
+### 4.1 Input names
+
+Some drivers name channels usefully (ASIO: "Analog 3", "ADAT 5"); others
+do not (PipeWire's JACK: `capture_AUX0`..`capture_AUX21`), and no layer
+below the app knows which jack is which. Owner ruling (2026-12-08): every
+channel stays enabled and gets a real name, but **no particular setup is
+hard-coded** — the names are the user's data.
+
+`InputNames` (`src/engine/input_names.*`) keeps the user's labels in
+`<app data>/Celestrian/input_names.json`, keyed by `type|device` and then
+by the driver's channel name (not its index, so a label stays on its
+channel when others are enabled or reordered). `getInputList` answers
+`{ inputs, channels }`: the label where there is one, else the driver's
+name, and the driver's names alongside. `setInputName(index, label)`
+labels an active input; blank restores the driver's name. The editor is
+the collapsed "Input names" list in Preferences, under the channel count.
+
 ### ASIO in the build
 
 Steinberg dual-licensed the ASIO SDK (proprietary **or** GPLv3). This

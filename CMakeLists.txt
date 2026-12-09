@@ -123,6 +123,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/audio_engine.cc
     src/engine/island_geometry.cc
     src/engine/definer.cc
+    src/engine/input_names.cc
     src/engine/edit_log.cc
     src/engine/edit_structure.cc
     src/engine/edit_geometry.cc
@@ -339,6 +340,7 @@ target_sources(CelestrianTests PRIVATE
     tests/finish_tests.cc
     tests/loudness_tests.cc
     tests/stereo_pan_tests.cc
+    tests/input_names_tests.cc
     tests/output_stage_tests.cc
     tests/one_shot_tests.cc
     tests/callback_edge_tests.cc

@@ -192,7 +192,10 @@ export const BRIDGE_METHODS = [
     // Inputs. getInputList answers only the ACTIVE input channels, in
     // callback order: the index handed to setNodeInput IS the audio
     // callback's channel index. setNodeInputRight −1 is mono.
-    { name: 'getInputList', params: [], read: true, returns: '{ inputs: string[] }' },
+    { name: 'getInputList', params: [], read: true, returns: '{ inputs: string[], channels: string[] }' },
+    // The user's label for an active input (docs/performance.md §4.1),
+    // stored per device; '' restores the driver's channel name.
+    { name: 'setInputName', params: ['channelIndex', 'label'], returns: 'bool — the label changed' },
     { name: 'setNodeInput', params: ['uuid', 'channelIndex'], returns: 'bool — the input changed' },
     { name: 'setNodeInputRight', params: ['uuid', 'channelIndex'], returns: 'bool — the right input changed' },
     // Software input monitoring (design_language.md Q20); clips only.

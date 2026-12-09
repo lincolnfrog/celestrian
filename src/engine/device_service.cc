@@ -19,6 +19,7 @@
 #include <cmath>
 
 #include "engine_internal.h"
+#include "input_names.h"
 
 using celestrian::engine_internal::forEachClip;
 using celestrian::engine_internal::forEachNode;
@@ -163,7 +164,11 @@ void AudioEngine::enableAllInputChannels() {
 
 juce::var AudioEngine::getInputList() const {
   juce::Array<juce::var> names;
+  juce::Array<juce::var> channels;
   if (auto* device = device_manager.getCurrentAudioDevice()) {
+    const celestrian::InputNames labels(inputNamesFile());
+    const auto key = celestrian::InputNames::deviceKey(
+        device_manager.getCurrentAudioDeviceType(), device->getName());
     auto inputNames = device->getInputChannelNames();
     const auto active = device->getActiveInputChannels();
     // Only ACTIVE channels, in active order: the callback's
@@ -172,7 +177,10 @@ juce::var AudioEngine::getInputList() const {
     // channel (or none). enableAllInputChannels normally makes these the
     // same list — this stays correct when it can't.
     for (int i = 0; i < inputNames.size(); ++i) {
-      if (active[i]) names.add(inputNames[i]);
+      if (!active[i]) continue;
+      const auto label = labels.label(key, inputNames[i]);
+      names.add(label.isNotEmpty() ? label : inputNames[i]);
+      channels.add(inputNames[i]);
     }
     juce::Logger::writeToLog("AudioEngine: Found " +
                              juce::String(names.size()) + " active of " +
@@ -181,7 +189,35 @@ juce::var AudioEngine::getInputList() const {
   }
   juce::DynamicObject::Ptr obj = new juce::DynamicObject();
   obj->setProperty("inputs", names);
+  obj->setProperty("channels", channels);
   return juce::var(obj.get());
+}
+
+bool AudioEngine::setInputName(int index, const juce::String& label) {
+  auto* device = device_manager.getCurrentAudioDevice();
+  if (device == nullptr || index < 0) return false;
+  const auto inputNames = device->getInputChannelNames();
+  const auto active = device->getActiveInputChannels();
+  // `index` counts ACTIVE channels, as getInputList lists them.
+  int seen = 0;
+  for (int i = 0; i < inputNames.size(); ++i) {
+    if (!active[i]) continue;
+    if (seen++ != index) continue;
+    celestrian::InputNames labels(inputNamesFile());
+    return labels.setLabel(
+        celestrian::InputNames::deviceKey(
+            device_manager.getCurrentAudioDeviceType(), device->getName()),
+        inputNames[i], label);
+  }
+  return false;
+}
+
+juce::File AudioEngine::inputNamesFile() const {
+  return appDataFile(input_names_file_override_, "input_names.json");
+}
+
+void AudioEngine::setInputNamesFile(const juce::File& file) {
+  input_names_file_override_ = file;
 }
 
 // --- Device selection (docs/performance.md §4) ---

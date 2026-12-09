@@ -2660,6 +2660,24 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     font-size: 0.78rem;
 }
 .audio-panel .ap-row select:disabled { opacity: 0.4; }
+/* Input names (performance.md §4.1): collapsed under the channel count. */
+.audio-panel .ap-inputs > summary {
+    padding: 4px 8px;
+    color: var(--text-dim);
+    cursor: pointer;
+}
+.audio-panel .ap-inputs { max-height: 40vh; overflow-y: auto; }
+.audio-panel .ap-row > span.mono { min-width: 2ch; text-align: right; }
+.audio-panel .ap-row input[type="text"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: none;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 4px 6px;
+    font-size: 0.78rem;
+}
 .audio-panel .ap-stat {
     padding: 8px 8px 4px;
     margin-top: 4px;

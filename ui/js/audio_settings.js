@@ -126,6 +126,10 @@ async function render() {
     stat.textContent = `${s.inputChannels} inputs · ${s.outputChannels} outputs`;
     host.appendChild(stat);
 
+    const names = await inputNamesSection();
+    if (!host || !host.isConnected) return;
+    if (names) host.appendChild(names);
+
     // The actionable nudge: on Windows, few inputs almost always means
     // "you are on WASAPI", and the fix is one dropdown away.
     const onAsio = (s.currentType || '').toUpperCase().includes('ASIO');
@@ -137,7 +141,9 @@ async function render() {
             'stereo pairs. Switch Driver to ASIO to get all channels at once.';
         host.appendChild(hint);
     }
-    if (!s.asioAvailable) {
+    // ASIO is a Windows driver model: its absence is only news there.
+    const onWindows = (s.types || []).some(t => /Windows Audio|DirectSound/i.test(t));
+    if (!s.asioAvailable && onWindows) {
         const hint = document.createElement('div');
         hint.className = 'ap-hint';
         hint.textContent =
@@ -151,4 +157,56 @@ async function render() {
         err.textContent = s.error;
         host.appendChild(err);
     }
+}
+
+/** The user's labels for the device's inputs (docs/performance.md §4.1):
+ * one text field per active input, placeholder the driver's own name.
+ * Some drivers name channels usefully (ASIO: "Analog 3"); PipeWire's JACK
+ * does not ("capture_AUX0"), so the user says which jack is which. A
+ * label commits on change (Enter or blur); blank restores the driver's
+ * name. Collapsed by default: a 22-input box is a long list. Null when
+ * the list is lost or empty. */
+async function inputNamesSection() {
+    const list = await callNative('getInputList');
+    const inputs = (list && Array.isArray(list.inputs)) ? list.inputs : [];
+    const channels = (list && Array.isArray(list.channels)) ? list.channels : inputs;
+    if (!inputs.length) return null;
+
+    const details = document.createElement('details');
+    details.className = 'ap-inputs';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Input names';
+    details.appendChild(summary);
+
+    inputs.forEach((shown, i) => {
+        const driver = channels[i] ?? shown;
+        const row = document.createElement('label');
+        row.className = 'ap-row';
+        const span = document.createElement('span');
+        span.className = 'mono';
+        span.textContent = String(i + 1);
+        span.title = driver;
+        const field = document.createElement('input');
+        field.type = 'text';
+        field.placeholder = driver;
+        field.value = shown === driver ? '' : shown;
+        field.spellcheck = false;
+        field.addEventListener('keydown', e => {
+            if (e.key === 'Enter') field.blur();
+        });
+        field.addEventListener('change', async () => {
+            const answer = await callNative('setInputName', i, field.value);
+            if (answer === null || answer === undefined) {
+                onLog('Input name not saved — the engine did not answer');
+            } else if (answer) {
+                onLog(field.value.trim()
+                    ? `Input ${i + 1} is now "${field.value.trim()}"`
+                    : `Input ${i + 1} is ${driver} again`);
+            }
+        });
+        row.appendChild(span);
+        row.appendChild(field);
+        details.appendChild(row);
+    });
+    return details;
 }

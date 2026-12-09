@@ -535,8 +535,16 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool auditionStep(const juce::String& uuid, int step);
 
   // --- Inputs, mixer, period source ---
-  /** The available hardware audio inputs. */
+  /** The active hardware audio inputs, in callback order:
+   * { inputs: label-or-driver-name[], channels: driver-name[] }. A label
+   * is the user's (InputNames, docs/performance.md §4.1). */
   juce::var getInputList() const;
+  /** Labels the active input at `index` on the current device; a blank
+   * `label` restores the driver's name. False for no device, a bad index
+   * or no change. */
+  bool setInputName(int index, const juce::String& label);
+  /** Overrides where input labels are persisted (tests). */
+  void setInputNamesFile(const juce::File& file);
   /** A clip's input channel (left / mono). Undoable. False for anything
    * but a clip and for the channel it has. */
   bool setNodeInput(const juce::String& uuid, int channel_index);
@@ -1255,6 +1263,8 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void enableAllInputChannels();
 
   juce::File audio_device_file_override_;
+  juce::File input_names_file_override_;
+  juce::File inputNamesFile() const;
   juce::String device_error_;  // last open failure, surfaced to the picker
 
   // --- The whole-graph snapshot: the one structure the audio thread

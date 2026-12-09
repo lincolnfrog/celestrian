@@ -191,6 +191,7 @@ const BOOL_CASES = [
                        { args: s => [s.g] }],
     ['auditionStep', { before: s => callNative('setSequence', s.root, SONG), args: s => [s.root, 1] },
                      { args: s => [s.root, 0] }],
+    ['setInputName', { args: () => [0, 'Kick'] }, { args: () => [999, 'Kick'] }],
     ['setNodeInput', { args: s => [s.e, 1] }, { args: s => [s.e, 0] }],
     ['setNodeInputRight', { args: s => [s.e, 1] }, { args: s => [s.e, -1] }],
     ['setMonitor', { args: s => [s.e, true] }, { args: s => [s.g, true] }],

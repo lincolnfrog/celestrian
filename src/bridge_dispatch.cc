@@ -414,6 +414,10 @@ std::vector<Method> engineMethods(Services s) {
       // Inputs and devices
       valueMethod("getInputList", 0,
                   [e](const auto&) { return e->getInputList(); }),
+      boolMethod("setInputName", 2,
+                 [e](const auto& args) {
+                   return e->setInputName((int)args[0], strArg(args, 1));
+                 }),
       valueMethod("getAudioDeviceState", 0,
                   [e](const auto&) { return e->getAudioDeviceState(); }),
       valueMethod("setAudioDevice", 0,
