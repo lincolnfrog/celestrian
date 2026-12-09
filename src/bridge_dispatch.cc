@@ -134,13 +134,16 @@ juce::String mimeFor(const juce::File& file) {
   };
   // WKWebView will not render an <img> SVG served as text/plain.
   static constexpr Type kTypes[] = {
-      {".html", "text/html"},
-      {".css", "text/css"},
-      {".js", "application/javascript"},
-      {".mjs", "application/javascript"},
-      {".json", "application/json"},
+      // Text types name their charset: WebKitGTK decodes a custom-scheme
+      // response without one as Latin-1, so every emoji and dash in the UI
+      // arrives as mojibake on Linux.
+      {".html", "text/html; charset=utf-8"},
+      {".css", "text/css; charset=utf-8"},
+      {".js", "application/javascript; charset=utf-8"},
+      {".mjs", "application/javascript; charset=utf-8"},
+      {".json", "application/json; charset=utf-8"},
       {".png", "image/png"},
-      {".svg", "image/svg+xml"},
+      {".svg", "image/svg+xml; charset=utf-8"},
       {".ico", "image/x-icon"},
       {".wav", "audio/wav"},
   };

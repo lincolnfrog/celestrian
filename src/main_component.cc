@@ -392,8 +392,24 @@ std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
   juce::MemoryBlock mb;
   if (!file.existsAsFile() || !file.loadFileAsData(mb)) return std::nullopt;
 
-  std::vector<std::byte> data(mb.getSize());
-  std::memcpy(data.data(), mb.getData(), mb.getSize());
-  return juce::WebBrowserComponent::Resource{std::move(data),
-                                             celestrian::bridge::mimeFor(file)};
+  const juce::String mime = celestrian::bridge::mimeFor(file);
+  std::vector<std::byte> data;
+#if JUCE_LINUX
+  // JUCE's WebKitGTK backend answers the custom scheme with raw headers and
+  // never sets WebKit's own content type, so WebKit ignores both the
+  // Content-Type charset and <meta charset> and decodes every page, script
+  // and stylesheet as windows-1252: each emoji and dash turns to mojibake.
+  // A byte-order mark outranks every other encoding signal; prefix one.
+  const bool starts_with_bom =
+      mb.getSize() >= 3 &&
+      std::memcmp(mb.getData(), "\xEF\xBB\xBF", 3) == 0;
+  if (mime.contains("charset=utf-8") && !starts_with_bom) {
+    for (const unsigned char b : {0xEF, 0xBB, 0xBF})
+      data.push_back(static_cast<std::byte>(b));
+  }
+#endif
+  const auto offset = data.size();
+  data.resize(offset + mb.getSize());
+  std::memcpy(data.data() + offset, mb.getData(), mb.getSize());
+  return juce::WebBrowserComponent::Resource{std::move(data), mime};
 }
