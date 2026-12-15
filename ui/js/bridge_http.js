@@ -1,19 +1,30 @@
 /**
- * HTTP bridge — the REAL engine over the wire (docs/test_harness.md
- * "Engine e2e").
+ * HTTP bridge — the REAL engine over the wire. Two servers speak it:
  *
- * src/headless/headless_main.cc serves the same bridge table the JUCE
- * WebView registers (src/bridge_dispatch.cc) as `POST /call`, plus a
- * `POST /control` surface for the test clock (pause / advance / input /
- * the audible-truth probe). This module is bridge.js's twin for that
- * server: `?engine=true` selects it in backend.js, and Playwright talks
- * to the engine through `window.__celestrianTest.engine`.
+ *   - the headless engine server (src/headless/headless_main.cc;
+ *     docs/test_harness.md "Engine e2e"): the bridge table as
+ *     `POST /call`, plus a `POST /control` surface for the test clock
+ *     (pause / advance / input / the audible-truth probe). `?engine=true`
+ *     selects it in backend.js, and Playwright talks to the engine
+ *     through `window.__celestrianTest.engine`.
+ *   - the app's BROWSER UI (src/browser_ui.h; docs/ui.md "Browser UI"):
+ *     the app's own table, the window verbs included, as `POST /call`
+ *     only. `?bridge=http&token=…` selects it; every call carries the
+ *     token, and a heartbeat poll (protocol.js QUIET_POLLS) left
+ *     unanswered for HEARTBEAT_TIMEOUT_MS answers null, as on the
+ *     WebView bridge (bridge.js).
  *
  * Same contract as bridge.js: callNative never rejects — any transport
  * failure resolves to `null`.
  */
 
-import { READ_METHODS } from './protocol.js';
+import { QUIET_POLLS, READ_METHODS } from './protocol.js';
+
+const pageParams = new URLSearchParams(
+    typeof window !== 'undefined' ? window.location.search : '');
+// The browser UI's launch token; null on the headless server.
+const TOKEN = pageParams.get('token');
+const HEARTBEAT_TIMEOUT_MS = 1000;
 
 /** How many times a request that may be sent again is sent again. */
 const READ_RETRIES = 2;
@@ -25,13 +36,16 @@ const RETRY_BACKOFF_MS = 50;
  * which is safe only for a request that changes nothing: a request that
  * reached the server before its answer was lost would apply twice.
  */
-async function post(path, body, retries = 0) {
+async function post(path, body, retries = 0, timeoutMs = 0) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (TOKEN) headers['X-Celestrian-Token'] = TOKEN;
     for (let attempt = 0; ; attempt++) {
         try {
             const r = await fetch(path, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify(body),
+                signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
             });
             if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
             return r.json();
@@ -48,7 +62,8 @@ async function post(path, body, retries = 0) {
 export async function callNative(name, ...args) {
     try {
         const res = await post('/call', { name, args },
-            READ_METHODS.has(name) ? READ_RETRIES : 0);
+            READ_METHODS.has(name) ? READ_RETRIES : 0,
+            TOKEN && QUIET_POLLS.has(name) ? HEARTBEAT_TIMEOUT_MS : 0);
         return res && res.result !== undefined ? res.result : null;
     } catch (e) {
         console.warn(`[EngineBridge] ${name} failed: ${e.message}`);

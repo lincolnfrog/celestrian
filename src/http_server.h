@@ -1,10 +1,12 @@
 #pragma once
 
 /**
- * A minimal HTTP/1.1 server for the headless engine server: one
- * request per connection (Connection: close), every response open to
- * any origin, and a handler that answers each request. Nothing here
- * knows the engine.
+ * A minimal HTTP/1.1 server, on 127.0.0.1 only: one request per
+ * connection (Connection: close) and a handler that answers each
+ * request. Nothing here knows the engine. Two users: the headless engine
+ * server (src/headless), whose responses are open to ANY origin (the
+ * test runners load the page from elsewhere), and the app's browser UI
+ * (src/browser_ui.h), whose responses are same-origin only.
  */
 
 #include <juce_core/juce_core.h>
@@ -106,27 +108,40 @@ inline bool writeAll(juce::StreamingSocket& socket, const void* data,
   return true;
 }
 
-inline void respond(juce::StreamingSocket& socket, const Response& response) {
+/** Who may read a response from another origin. */
+enum class Origins {
+  ANY,          // CORS open to every origin (the headless test server)
+  SAME_ORIGIN,  // no CORS headers: a page from elsewhere reads nothing
+};
+
+inline void respond(juce::StreamingSocket& socket, const Response& response,
+                    Origins origins) {
   const char* reason = response.status == 200   ? "OK"
                        : response.status == 204 ? "No Content"
+                       : response.status == 403 ? "Forbidden"
                        : response.status == 404 ? "Not Found"
                                                 : "Bad Request";
   juce::String head;
   head << "HTTP/1.1 " << response.status << " " << reason << "\r\n"
        << "Content-Type: " << response.mime << "\r\n"
        << "Content-Length: " << (int64_t)response.body.getSize() << "\r\n"
-       << "Cache-Control: no-store\r\n"
-       << "Access-Control-Allow-Origin: *\r\n"
-       << "Access-Control-Allow-Headers: Content-Type\r\n"
-       << "Connection: close\r\n\r\n";
+       << "Cache-Control: no-store\r\n";
+  if (origins == Origins::ANY) {
+    head << "Access-Control-Allow-Origin: *\r\n"
+         << "Access-Control-Allow-Headers: Content-Type\r\n";
+  }
+  head << "Connection: close\r\n\r\n";
   const auto head_bytes = head.toStdString();
   if (!writeAll(socket, head_bytes.data(), head_bytes.size())) return;
   if (response.body.getSize() > 0)
     writeAll(socket, response.body.getData(), response.body.getSize());
 }
 
-/** Accepts on 127.0.0.1:`port` and answers each request with
- * `handler(request)`; a CORS preflight (OPTIONS) is answered here.
+/** Accepts on 127.0.0.1:`port` (0: a free port the system picks; see
+ * port()) and answers each request with `handler(request)`. With
+ * Origins::ANY a CORS preflight (OPTIONS) is answered here; with
+ * SAME_ORIGIN it is refused, so a cross-origin page cannot send a
+ * request that carries a custom header.
  * ONE THREAD PER CONNECTION: a slow request (a long render) and a
  * connection the browser opens and never writes to must not stall the
  * others — so `handler` is called from many threads at once. */
@@ -134,11 +149,18 @@ class Server : public juce::Thread {
  public:
   using Handler = std::function<Response(const Request&)>;
 
-  Server(int port, Handler handler)
-      : juce::Thread("engine http"), port_(port), handler_(std::move(handler)) {}
+  Server(int port, Handler handler, Origins origins = Origins::ANY)
+      : juce::Thread("engine http"),
+        port_(port),
+        handler_(std::move(handler)),
+        origins_(origins) {}
 
   /** False when the port cannot be bound. */
   bool listen() { return listener_.createListener(port_, "127.0.0.1"); }
+
+  /** The port bound by listen(): the one asked for, or the system's
+   * pick when that was 0. */
+  int port() const { return listener_.getBoundPort(); }
 
   void stopListening() { listener_.close(); }
 
@@ -150,9 +172,12 @@ class Server : public juce::Thread {
       juce::Thread::launch([this, connection] {
         Request request;
         if (readRequest(*connection, request)) {
-          respond(*connection, request.method == "OPTIONS"
-                                   ? statusOnly(204)
-                                   : handler_(request));
+          const bool preflight = request.method == "OPTIONS";
+          respond(*connection,
+                  !preflight                  ? handler_(request)
+                  : origins_ == Origins::ANY ? statusOnly(204)
+                                             : statusOnly(403),
+                  origins_);
         }
         connection->close();
       });
@@ -162,6 +187,7 @@ class Server : public juce::Thread {
  private:
   const int port_;
   const Handler handler_;
+  const Origins origins_;
   juce::StreamingSocket listener_;
 };
 

@@ -50,15 +50,16 @@
 #include <vector>
 
 #include "../audio_engine.h"
+#include "../bridge_call.h"
 #include "../bridge_dispatch.h"
 #include "../clip_node.h"
+#include "../http_server.h"
 #include "../master_report.h"
 #include "../period_law.h"
 #include "../plugin_host_service.h"
 #include "../plugin_scan_worker.h"
 #include "../project_manager.h"
 #include "chirp_codec.h"
-#include "http_server.h"
 
 namespace {
 
@@ -170,22 +171,13 @@ class Host {
     auto it = handlers_.find(name);
     found = it != handlers_.end();
     if (!found) return {};
-    struct Pending {
-      juce::WaitableEvent completed;
-      juce::var result;
-    };
-    const auto pending = std::make_shared<Pending>();
-    onMessageThread([&] {
-      it->second(args, [pending](juce::var r) {
-        pending->result = std::move(r);
-        pending->completed.signal();
-      });
-    });
-    if (!pending->completed.wait(kCompletionTimeoutMs)) {
+    auto result =
+        celestrian::bridge::callAndWait(it->second, args, kCompletionTimeoutMs);
+    if (!result) {
       juce::Logger::writeToLog("headless: " + name + " was never completed");
       return {};
     }
-    return pending->result;
+    return *result;
   }
 
   /** Render `total` samples through the device callback (the audio

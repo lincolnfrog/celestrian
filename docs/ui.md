@@ -140,3 +140,56 @@ controls.
 Gone (A5): no node x/y in the engine, protocol, or session — lane
 placement is a UI projection of `origin` (I6), fold state is UI-local
 (`ui/js/view_prefs.js`, I6b).
+
+## Browser UI (2026-12-14)
+
+On Linux the page runs in a **Chromium-family browser's app window**
+(`src/browser_ui.h`), not in the embedded `WebBrowserComponent`. There
+the embedded view is WebKitGTK, which JUCE runs in a child process
+reparented through Xwayland, and on Max's Fedora 45 workstation it broke
+the UI: HTML drag-and-drop never dropped (drag-to-group did nothing),
+pointer drags lost track of their handle, the web process pinned a core
+at nice −15 and dragged the desktop, and the child crashed on quit and
+hung the app. macOS (WKWebView) and Windows (WebView2, Chromium) are
+unaffected and keep the embedded view.
+
+**The wire is the headless server's** (docs/test_harness.md "Engine
+e2e"): `POST /call {name, args}` → `{result}` and `ui/` served as
+static files from the same origin. The page is opened at
+`/index.html?bridge=http&token=…`, and backend.js mode BROWSER sends it
+through `bridge_http.js`. The methods are `MainComponent::methods()`:
+the shared table plus the window verbs (choosers, plugin editors), the
+same map the WebView registers. `warpPointer` answers false: the
+browser's window is not one JUCE can map.
+
+**Locked to the app's own page.** The server listens on 127.0.0.1 at a
+port the system picks. Every request must name `127.0.0.1:<port>` or
+`localhost:<port>` as its Host, which stops DNS rebinding. A call must
+carry the launch's random token in `X-Celestrian-Token`. No response
+has CORS headers, and a preflight is refused, so a page from another
+origin can neither send that header nor read an answer
+(`tests/browser_ui_tests.cc`). The headless test server keeps its
+any-origin policy (`http::Origins::ANY`).
+
+**The window is the app.** The browser runs on its own profile
+(`~/.config/Celestrian/browser-ui`), with background throttling off so
+the 50 ms poll never stalls while the window is hidden. The shell's
+JUCE window stays hidden. Closing the browser window quits the app
+(the project is flushed as on any quit), except during a take, when
+the window is reopened. "Closed" means the browser process has exited
+AND the page has not polled for 5 s, because a browser already running
+on that profile takes the window over and the launched process exits
+at once. Quitting the app SIGTERMs the browser it launched.
+
+**Choosing.** `--webview` or `CELESTRIAN_UI=webview` gives the
+embedded view; `--browser-ui` or `CELESTRIAN_UI=browser` gives the
+browser UI on any POSIX platform. `$CELESTRIAN_BROWSER` names the
+browser; otherwise it is the first of google-chrome(-stable),
+chromium(-browser), brave-browser, or microsoft-edge(-stable) on PATH.
+With no browser, or no port, the app falls back to the embedded view.
+`--debug-ui` adds `&debug=true` in both.
+
+Open in this mode: dropped files have no path in Chromium, so a file
+dropped on the frame falls back to the import chooser
+(`import_drop.js`). There is no reconnect banner when the app has
+quit and the window is still up.

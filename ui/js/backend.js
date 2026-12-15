@@ -12,6 +12,9 @@
 //            HTTP twin of the bridge (bridge_http.js; docs/
 //            test_harness.md "Engine e2e"). __celestrianTest carries
 //            callNative and the server's `engine` control surface.
+//   BROWSER  ?bridge=http&token=…: the app's browser UI (src/
+//            browser_ui.h; docs/ui.md "Browser UI"): the same HTTP
+//            bridge to the app itself. No test surface.
 //   NATIVE   otherwise: the JUCE bridge (bridge.js).
 //
 // `getState` is the mock's synchronous state getter. It is null on a
@@ -24,6 +27,7 @@ const params = new URLSearchParams(
     typeof window !== 'undefined' ? window.location.search : '');
 const useMock = params.get('mock') === 'true';
 const useEngine = !useMock && params.get('engine') === 'true';
+const useBrowserUi = !useMock && !useEngine && params.get('bridge') === 'http';
 
 if (useEngine) {
     const http = await import('./bridge_http.js');
@@ -34,6 +38,12 @@ if (useEngine) {
         engine: http.control,
     };
     console.log('[Backend] Using HTTP engine bridge (headless engine server)');
+} else if (useBrowserUi) {
+    const http = await import('./bridge_http.js');
+    ({ callNative, log } = http);
+    getState = null;
+    log('Bridge linked (browser UI).');
+    console.log('[Backend] Using the browser UI bridge (HTTP to the app)');
 } else if (useMock) {
     const mockBackend = await import('./mock_backend.js');
     ({ callNative, log, getState } = mockBackend);
