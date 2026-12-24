@@ -208,7 +208,7 @@ bool BrowserUi::launch() {
       "--app=" + url_,
       "--user-data-dir=" + profile.getFullPathName(),
       "--class=Celestrian",
-      "--window-size=1440,900",
+      "--start-maximized",
       "--no-first-run",
       "--no-default-browser-check",
       // The page is the UI: it keeps polling when hidden or covered.
