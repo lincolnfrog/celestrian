@@ -673,6 +673,22 @@ class BridgeDispatchTests : public juce::UnitTest {
                    juce::String("clip"));
       expectEquals((int)tracks[0].getProperty("tracks", 0), 1);
     }
+
+    beginTest("mimeFor serves web fonts and UTF-8 text resources");
+    {
+      const auto dir =
+          juce::File::getSpecialLocation(juce::File::tempDirectory);
+      expectEquals(bridge::mimeFor(dir.getChildFile("archivo.woff2")),
+                   juce::String("font/woff2"));
+      expectEquals(bridge::mimeFor(dir.getChildFile("archivo.woff")),
+                   juce::String("font/woff"));
+      expectEquals(bridge::mimeFor(dir.getChildFile("index.html")),
+                   juce::String("text/html; charset=utf-8"));
+      expectEquals(bridge::mimeFor(dir.getChildFile("app.js")),
+                   juce::String("application/javascript; charset=utf-8"));
+      expectEquals(bridge::mimeFor(dir.getChildFile("session.css")),
+                   juce::String("text/css; charset=utf-8"));
+    }
   }
 };
 

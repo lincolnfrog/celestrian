@@ -1,0 +1,5 @@
+Self-hosted UI fonts bundled in this directory are licensed under the
+SIL Open Font License, Version 1.1 (https://scripts.sil.org/OFL):
+
+- Archivo (variable 400-800, Latin subset) — Omnibus-Type
+- IBM Plex Mono (400, 500, 600, Latin subset) — IBM Corp.

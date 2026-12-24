@@ -146,6 +146,8 @@ juce::String mimeFor(const juce::File& file) {
       {".svg", "image/svg+xml; charset=utf-8"},
       {".ico", "image/x-icon"},
       {".wav", "audio/wav"},
+      {".woff2", "font/woff2"},
+      {".woff", "font/woff"},
   };
   const juce::String extension = file.getFileExtension().toLowerCase();
   for (const auto& type : kTypes)
@@ -246,8 +248,11 @@ std::vector<Method> engineMethods(Services s) {
       boolMethod("dumpStateToFile", 1,
                  [](const auto& args) {
                    auto stateFile =
-                       juce::File::getCurrentWorkingDirectory().getChildFile(
-                           "celestrian_state.json");
+                       juce::File::getSpecialLocation(
+                           juce::File::userApplicationDataDirectory)
+                           .getChildFile("Celestrian")
+                           .getChildFile("Logs")
+                           .getChildFile("celestrian_state.json");
                    const bool written = session_io::writeTextAtomically(
                        stateFile, args[0].toString());
                    // Functional logging (kept in release): records where

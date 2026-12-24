@@ -29,9 +29,16 @@ juce::WebBrowserComponent::Options MainComponent::browserOptions() {
 #if JUCE_WINDOWS
           // On Windows JUCE's default backend is Internet Explorer, which
           // ignores the resource provider entirely (the UI would never
-          // load). WebView2 has to be opted into explicitly.
+          // load). WebView2 has to be opted into explicitly, with a writable
+          // user-data folder so installs under Program Files never hit
+          // E_ACCESSDENIED.
           .withBackend(Options::Backend::webview2)
-          .withWinWebView2Options(Options::WinWebView2{})
+          .withWinWebView2Options(
+              Options::WinWebView2{}.withUserDataFolder(
+                  juce::File::getSpecialLocation(
+                      juce::File::userApplicationDataDirectory)
+                      .getChildFile("Celestrian")
+                      .getChildFile("WebView2")))
 #endif
           .withResourceProvider(
               [this](const juce::String& path)
@@ -328,11 +335,17 @@ void MainComponent::chooseAudioForReport(Completion done) {
           : juce::File::getSpecialLocation(juce::File::userMusicDirectory),
       "*.wav;*.aif;*.aiff;*.flac");
   cancel_open_chooser_ = [done, none] { done(none); };
+  int chooser_flags = juce::FileBrowserComponent::openMode |
+                      juce::FileBrowserComponent::canSelectFiles |
+                      juce::FileBrowserComponent::canSelectMultipleItems;
+#if !JUCE_WINDOWS
+  // On Windows, JUCE maps canSelectDirectories to FOS_PICKFOLDERS, which turns
+  // the dialog folder-only and hides individual audio files; keep file+folder
+  // selection on macOS/Linux where native choosers support both.
+  chooser_flags |= juce::FileBrowserComponent::canSelectDirectories;
+#endif
   chooser_->launchAsync(
-      juce::FileBrowserComponent::openMode |
-          juce::FileBrowserComponent::canSelectFiles |
-          juce::FileBrowserComponent::canSelectDirectories |
-          juce::FileBrowserComponent::canSelectMultipleItems,
+      chooser_flags,
       [this, done](const juce::FileChooser& fc) {
         cancel_open_chooser_ = nullptr;
         juce::Array<juce::var> paths;
@@ -378,17 +391,23 @@ std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
   if (cleanPath.startsWith("/")) cleanPath = cleanPath.substring(1);
   if (cleanPath.isEmpty()) cleanPath = "index.html";
 
-  // ui/ sits beside the executable in a deployed bundle, and in the
-  // working directory during development.
-  juce::File uiDir =
+  // On macOS, runtime UI files are staged into Contents/Resources/ui (standard
+  // bundle layout for notarization); on Windows/Linux they sit beside the
+  // executable, falling back to CWD/ui during development.
+  const juce::File exeDir =
       juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-          .getParentDirectory()
-          .getChildFile("ui");
+          .getParentDirectory();
+  juce::File uiDir;
+#if JUCE_MAC
+  uiDir = exeDir.getSiblingFile("Resources").getChildFile("ui");
+#endif
+  if (!uiDir.isDirectory()) uiDir = exeDir.getChildFile("ui");
   if (!uiDir.isDirectory()) {
     uiDir = juce::File::getCurrentWorkingDirectory().getChildFile("ui");
   }
 
   const juce::File file = uiDir.getChildFile(cleanPath);
+  if (!file.isAChildOf(uiDir)) return std::nullopt;
   juce::MemoryBlock mb;
   if (!file.existsAsFile() || !file.loadFileAsData(mb)) return std::nullopt;
 

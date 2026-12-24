@@ -103,13 +103,18 @@ function onToggleFx(id) {
 
 /* ---------- chrome wiring ---------- */
 function wireChrome() {
-    document.getElementById('dump-state-btn').addEventListener('click', async () => {
-        const state = await readState();
-        if (!state) { setLogLine(NO_ANSWER); return; }
-        await call('dumpStateToFile', [JSON.stringify(state, null, 2)],
-            'State dumped to celestrian_state.json',
-            'State not dumped — the file could not be written');
-    });
+    const dumpBtn = document.getElementById('dump-state-btn');
+    if (dumpBtn) {
+        const isMock = new URLSearchParams(window.location.search).get('mock') === 'true';
+        dumpBtn.hidden = !(DEBUG || isMock);
+        dumpBtn.addEventListener('click', async () => {
+            const state = await readState();
+            if (!state) { setLogLine(NO_ANSWER); return; }
+            await call('dumpStateToFile', [JSON.stringify(state, null, 2)],
+                'State dumped to celestrian_state.json',
+                'State not dumped — the file could not be written');
+        });
+    }
     initPreferences(callNative, setLogLine);
     initPluginPanel(callNative, setLogLine);
 

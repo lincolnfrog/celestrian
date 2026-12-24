@@ -23,17 +23,22 @@ REM ============================================================
 cd /d "%~dp0.."
 
 set "EXE=build\Celestrian_artefacts\Release\Celestrian.exe"
-if not exist "%EXE%" set "EXE=build\Celestrian_artefacts\Celestrian.exe"
+set "UI_DIR=build\Celestrian_artefacts\Release\ui"
+if not exist "%EXE%" (
+    set "EXE=build\Celestrian_artefacts\Celestrian.exe"
+    set "UI_DIR=build\Celestrian_artefacts\ui"
+)
 if not exist "%EXE%" (
     echo ERROR: no Release build at build\Celestrian_artefacts\Release\Celestrian.exe
     echo        run scripts\build.cmd first
     exit /b 1
 )
 
-for /f "tokens=3 delims=( " %%v in ('findstr /r "^project(Celestrian VERSION" CMakeLists.txt') do set "VERSION=%%v"
+for /f "tokens=4 delims=( )" %%v in ('findstr /r /c:"^project(Celestrian VERSION " CMakeLists.txt') do set "VERSION=%%v"
 if not defined VERSION set "VERSION=0.0.0"
 if not exist dist mkdir dist
 
+set "SIGN_ARGS="
 if /i "%~1"=="--no-sign" goto :installer
 if not defined CELESTRIAN_SIGN_PFX (
     echo ERROR: CELESTRIAN_SIGN_PFX is not set ^(or pass --no-sign^)
@@ -45,12 +50,13 @@ echo === Signing %EXE% ===
 "%SIGNTOOL%" sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ^
     /f "%CELESTRIAN_SIGN_PFX%" /p "%CELESTRIAN_SIGN_PASSWORD%" "%EXE%"
 if errorlevel 1 exit /b 1
+set "SIGN_ARGS=/DSignBuild=1 /Ssigntool=$q%SIGNTOOL%$q sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $q%CELESTRIAN_SIGN_PFX%$q /p $q%CELESTRIAN_SIGN_PASSWORD%$q $f"
 
 :installer
 set "ISCC=%CELESTRIAN_ISCC%"
 if not defined ISCC set "ISCC=ISCC"
 echo === Building installer (Inno Setup) ===
-"%ISCC%" /DAppVersion=%VERSION% /DSourceExe="%EXE%" scripts\celestrian.iss
+"%ISCC%" /DAppVersion=%VERSION% /DSourceExe="%CD%\%EXE%" /DSourceUiDir="%CD%\%UI_DIR%" !SIGN_ARGS! scripts\celestrian.iss
 if errorlevel 1 exit /b 1
 
 if /i not "%~1"=="--no-sign" (
