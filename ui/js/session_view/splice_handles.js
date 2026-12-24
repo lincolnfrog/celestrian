@@ -38,7 +38,7 @@ import { selectOnly } from './selection.js';
 import { bandState, coveredSegs, commitBandSegs, runMapDrag, cancelBandGesture,
          timingSender, timingText, fmtSignedQ, flatSegs, segsSamples, badgeLeft,
          LOCKED_TITLE } from './map_core.js';
-import { lengthMoveFn, cutLenText } from './map_moves.js';
+import { lengthMoveFn, trimMoveFn, cutLenText } from './map_moves.js';
 import { runRevealDrag } from './map_bands.js';
 import { slideSeam, slideSeamWhole, healCut } from '../map_edit.js';
 import { posMod, foldShift } from '../math_utils.js';
@@ -63,16 +63,16 @@ const CHIP_RIGHT_PX = 4;
 const SNAP_GHOST_MIN_PX = 1.5;
 
 const TITLES = {
-    wrap: 'Splice: where the recording jumps from the loop\'s end back ' +
-        'to its start. Drag = swap which material plays (whole Q; ⌥ = free) ' +
-        '— the groove stays on the grid and the ↺ stays put. ⇧-drag = ' +
-        'the loop\'s length here.',
-    cut: 'Cut splice: drag to move the cut (a swap — whole Q; ⌥ = free). ' +
-        '⇧-drag = more or less material before it (to nothing heals it). ' +
-        'Double-click or right-click heals.',
-    top: '↺ The loop\'s top, its one. Drag = shift the audio in time with ' +
-        'it (a re-time), a whole Q at a time; ⌥ = fine. The region does ' +
-        'not change.',
+    wrap: 'Loop edge: where the loop\'s end meets its start. Drag = TRIM ' +
+        '(whole Q): grab right of the line for the loop START, left of it ' +
+        'for the loop END. ⌥-drag = swap which material plays (whole Q, ' +
+        'length held; ⌥⇧ = free). Only the ↺ tab shifts the audio in time.',
+    cut: 'Cut splice: drag = more or less material before it (a trim — ' +
+        'to nothing heals it). ⌥-drag = move the cut (a swap, whole Q; ' +
+        '⌥⇧ = free). Double-click or right-click heals.',
+    top: '↺ The loop\'s top, its one. Drag THIS TAB = shift the audio in ' +
+        'time with it (a re-time), a whole Q at a time; ⌥ = fine. The ' +
+        'region does not change.',
 };
 
 /* ---------- which lanes wear what (exported for the tests) ---------- */
@@ -305,12 +305,14 @@ function placeHandle(h, x, c, { kind, sp, grabbed, chipLeft, inert }) {
     setTitle(h, inert ? LOCKED_TITLE : TITLES[kind]);
     if (kind === 'top') {
         h.classList.toggle('lr-under-chip', px + TOP_TAB_HALF_PX + CHIP_GAP_PX > chipLeft);
-        h.classList.toggle('lr-tab-only', !!c.plain);
+        // Every ↺ grabs by its TAB only (owner ruling 2026-12-22): its
+        // line sits on the loop edge, which a plain drag trims.
+        h.classList.add('lr-tab-only');
     }
     const tab = h.firstElementChild;
     if (tab) {
         setText(tab, kind === 'top' ? '↺ top'
-            : kind === 'wrap' ? 'splice'
+            : kind === 'wrap' ? '] ['
             : sp && sp.cut ? cutTabText(sp.cut) : tab.textContent);
     }
 }
@@ -470,9 +472,16 @@ function onPress(ev) {
         ev.stopPropagation();
         return;
     }
+    // TRIM IS THE DEFAULT on every loop edge (owner ruling 2026-12-22):
+    // a plain drag never swaps or shifts. Shift is the ↺'s tab alone;
+    // a swap is asked for with ⌥.
+    // ⌥ on any splice — the wrap too — is the heard-time SWAP, whole Q
+    // (⌥⇧ free): the trim's own ⌥ path is a FREE raw slide, which would
+    // leave the region off the grid.
     if (h._kind === 'top') startTopDrag(ev, h, body);
-    else if (ev.shiftKey) startLengthDrag(ev, h, body);
-    else startSpliceDrag(ev, h, body);
+    else if (ev.altKey) startSpliceDrag(ev, h, body, ev.shiftKey);
+    else if (h._kind === 'wrap') startEdgeTrim(ev, h, body);
+    else startLengthDrag(ev, h, body);
 }
 
 /** Double-click / right-click on a handle: a cut's splice HEALS; any
@@ -516,13 +525,13 @@ function runHandleDrag(ev, h, body, kind, { posAt, onMove, preview, commit, rest
 }
 
 /**
- * THE SPLICE DRAG = a SWAP, in heard time. The splice slides (slideSeam:
- * whole Q from the grab, ⌥ free) with the period held; the tiles follow
+ * ⌥ ON A CUT SPLICE = a SWAP, in heard time. The splice slides (slideSeam:
+ * whole Q from the grab, ⌥⇧ free) with the period held; the tiles follow
  * as a local preview; live commits stream (one undo step); the ↺ stays
  * put — or, when the region drops its spot, resets to the region start,
  * as the engine will (topAfterSwap).
  */
-function startSpliceDrag(ev, h, body) {
+function startSpliceDrag(ev, h, body, free = false) {
     const sp = h._spot;
     const { lane, st, cycleQ } = body._lrCtx;
     const segs0 = coveredSegs(st).map(s => s.slice());
@@ -539,11 +548,11 @@ function startSpliceDrag(ev, h, body) {
         posAt: x => sp.x + (x - ev.clientX) / pxPerQ,
         onMove: (pq, alt) => {
             if (pq === null) return { segs: segs0, deltaQ: 0, pq: sp.x, alt };
-            const free = pq - sp.x;
             // Whole Qs from the grab (never the clamp's fractional
-            // bound — a sliver, a re-gridded offset); ⌥ = free.
-            const r = alt ? slideSeam(segs0, sp.j, free, st.totalQ)
-                          : slideSeamWhole(segs0, sp.j, free, st.totalQ);
+            // bound — a sliver, a re-gridded offset). The swap is
+            // reached by ⌥, so ⌥⇧ at the press means free.
+            const r = free ? slideSeam(segs0, sp.j, pq - sp.x, st.totalQ)
+                           : slideSeamWhole(segs0, sp.j, pq - sp.x, st.totalQ);
             return { segs: r.segs, deltaQ: r.deltaQ, pq, alt };
         },
         preview: (res, d) => {
@@ -551,7 +560,7 @@ function startSpliceDrag(ev, h, body) {
             d.landX = sp.x + res.deltaQ;
             d.ghost = Math.abs(res.pq - d.landX) * pxPerQ > SNAP_GHOST_MIN_PX;
             d.text = (sp.kind === 'cut' ? 'swap · move cut ' : 'swap · splice ') +
-                fmtSignedQ(res.deltaQ) + 'Q' + (res.alt ? ' · free' : '');
+                fmtSignedQ(res.deltaQ) + 'Q' + (free ? ' · free' : '');
             d.tint = { base: tintBase, d: res.deltaQ, S };
             show(res.segs);
         },
@@ -566,7 +575,28 @@ function startSpliceDrag(ev, h, body) {
 }
 
 /**
- * ⇧ ON A SPLICE = the LENGTH there (lengthAtSeam), in raw time: the lane
+ * A LOOP EDGE'S DRAG = a TRIM, in raw time, exactly as the plain loop's
+ * brackets (map_bands appendTrimGrips): the lane unrolls the take at
+ * its own scale, the grabbed bound under the pointer, whole-Q snap (⌥
+ * at the press is the heard swap instead: onPress). The wrap is the loop's end
+ * and its start at once: a press RIGHT of its line grabs the start (the
+ * material after it), LEFT grabs the end. The frame's right-edge wrap
+ * (sp.end) is the end of the tile before it.
+ */
+function startEdgeTrim(ev, h, body) {
+    const c = body._lrCtx;
+    const st = c.st;
+    const segs0 = coveredSegs(st).map(s => s.slice());
+    const r = h.getBoundingClientRect();
+    const lineX = r.left + r.width / 2;
+    const edge = h._spot.end || ev.clientX < lineX ? 'end' : 'start';
+    const bound0 = edge === 'start' ? segs0[0][0] : segs0[segs0.length - 1][1];
+    runRevealDrag(ev, c.overlay, st, body, bound0,
+        trimMoveFn(st, segs0, edge, bound0));
+}
+
+/**
+ * A CUT SPLICE'S DRAG = the LENGTH there (lengthAtSeam), in raw time: the lane
  * unrolls the take at its own scale (the same-scale reveal), anchored
  * so the bound the drag moves — the end of the material before the
  * splice — sits under the pointer. The handles step aside meanwhile

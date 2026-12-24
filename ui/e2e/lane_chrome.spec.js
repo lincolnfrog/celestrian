@@ -395,10 +395,11 @@ test.describe('A loop handle pressed on one of several selected tracks', () => {
         await expect(page.locator('#selection-bar')).not.toHaveClass(/open/);
         await expect(panelOf(page, c)).toBeVisible();
         await expect(panelOf(page, b)).toBeHidden();
-        // The drag edits it: the splice −1Q, [6, 10) → [5, 9).
+        // The drag edits it: a plain drag of the splice trims the loop's
+        // start −1Q (owner ruling 2026-12-22), [6, 10) → [5, 10).
         await page.mouse.move(tab.x - 1.2 * await lanePxPerQ(page, c), tab.y, { steps: 8 });
         await release(page);
-        await expect.poll(() => loopOf(page, c, Q)).toBe('5,9');
+        await expect.poll(() => loopOf(page, c, Q)).toBe('5,10');
         expect(await loopOf(page, b, Q)).toBe('4,8');
         await expect(page.locator('.lane.sel')).toHaveCount(1);
         await expect(laneOf(page, c)).toHaveClass(/\bsel\b/);

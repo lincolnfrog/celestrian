@@ -3,12 +3,14 @@
  * (docs/loop_selection.md §9; session_view/splice_handles.js,
  * region_panel.js).
  *
- * Two effects, two handles: a SPLICE drag SWAPS what plays (the region
- * moves, the origin is kept — only the swept strip changes, and the ↺
- * stays unless the region drops its spot); the ↺ drag SHIFTS when it
- * plays (the origin moves, the audio and the splices ride along). ⇧ on
- * a splice is the LENGTH there, through the same-scale reveal (its wrap
- * and cut drags: region_panel.spec.js, release_chrome.spec.js). The
+ * TRIM IS THE DEFAULT (owner ruling 2026-12-22, loop_selection.md §16):
+ * a plain drag of a loop edge (the wrap splice) TRIMS it through the
+ * same-scale reveal — right of the line the loop's start, left of it
+ * (or the right-edge twin) its end — and a cut's splice changes the
+ * LENGTH there. ⌥ on a splice SWAPS what plays (the region moves, the
+ * origin is kept — only the swept strip changes, and the ↺ stays unless
+ * the region drops its spot; ⌥⇧ free); the ↺'s TAB alone SHIFTS when it
+ * plays (the origin moves, the audio and the splices ride along). The
  * panel's ↺ is the start marker: the top moves onto another hit and the
  * audio shifts so the ↺ keeps its moment. A PLAIN loop (no map) wears
  * the ↺ alone — nothing to swap, but its timing to shift — and the
@@ -39,8 +41,8 @@ async function setup(page) {
     return t;
 }
 
-test.describe('The splice (swap)', () => {
-    test('a splice drag swaps only what it sweeps; the ↺ stays while the region still plays it, and resets when it is dropped', async ({ page }) => {
+test.describe('⌥ on a splice (swap)', () => {
+    test('an ⌥ splice drag swaps only what it sweeps; the ↺ stays while the region still plays it, and resets when it is dropped', async ({ page }) => {
         const { Q, id2 } = await setup(page);
         const lane = laneOf(page, id2);
         const top = async () => (await node(page, id2)).loopTop / Q;
@@ -56,12 +58,12 @@ test.describe('The splice (swap)', () => {
         // top the engine will store — and only the splice moves, under
         // the hand. THE RECONCILE STORES THE TOP: left unset it would
         // ride the region start.
-        await gripDrag(page, id2, 'wrap', -1.2, { hold: true });
+        await gripDrag(page, id2, 'wrap', -1.2, { hold: true, mods: ['Alt'] });
         await expect(lane.locator('.lr-badge')).toHaveText(/swap · splice −1Q/);
         await expect.poll(() => loopOf(page, id2, Q)).toBe('5,9');   // a live commit
         await expect.poll(async () => (await marks())[0]).toBeLessThan(-1);
         expect((await marks())[1]).toBe(0);
-        await release(page);
+        await release(page, ['Alt']);
         // The ↺ and the splice have come apart: the frame is seated on
         // the ↺, the splice 1Q before it (−1 ≡ 3 of the 4Q frame).
         await expect.poll(marks).toEqual([3, 0]);
@@ -74,14 +76,14 @@ test.describe('The splice (swap)', () => {
         // still settles is swallowed: each grab waits for rest.)
         await settled(page);
         const before = await tileAtRest(page, id2);
-        await gripDrag(page, id2, 'wrap', 1.3, { hold: true });
+        await gripDrag(page, id2, 'wrap', 1.3, { hold: true, mods: ['Alt'] });
         await expect(lane.locator('.lr-badge')).toHaveText(/swap · splice \+1Q/);
         await expect(lane.locator('.lr-tint')).toHaveCount(1);
         await expect(lane.locator('.lr-snap')).toHaveCount(1);
         await expect.poll(async () => changedCols(before, await tileProfile(page, id2)).length)
             .toBeGreaterThan(0);
         const mid = await tileProfile(page, id2);
-        await release(page);
+        await release(page, ['Alt']);
         await expect.poll(() => loopOf(page, id2, Q)).toBe('6,10');
         await expect(lane.locator('.lr-badge')).toHaveCount(0);
         await expect(lane.locator('.lr-tint')).toHaveCount(0);
@@ -104,10 +106,10 @@ test.describe('The splice (swap)', () => {
         // frame is pinned, so the preview shows the ↺ where the engine
         // will store it: 1Q in, beside the splice's landing …
         await settled(page);
-        await gripDrag(page, id2, 'wrap', 1.2, { hold: true });
+        await gripDrag(page, id2, 'wrap', 1.2, { hold: true, mods: ['Alt'] });
         await expect.poll(() => loopOf(page, id2, Q)).toBe('7,11');   // a live commit
         await expect.poll(async () => (await marks())[1]).toBe(1);
-        await release(page);
+        await release(page, ['Alt']);
         // … and released, the frame seats on the new ↺: both at the
         // left edge, to stay.
         await expect.poll(marks).toEqual([0, 0]);
@@ -148,7 +150,7 @@ test.describe('The splice (swap)', () => {
         const origin = async () => (await node(page, id2)).origin / Q;
         await projectAnnounced(page);
         // A redo branch to interrupt: a swap, undone.
-        await gripDrag(page, id2, 'wrap', -1.2);
+        await gripDrag(page, id2, 'wrap', -1.2, { mods: ['Alt'] });
         await expect.poll(() => loopOf(page, id2, Q)).toBe('5,9');
         await settled(page);
         await undo(page);
@@ -161,11 +163,11 @@ test.describe('The splice (swap)', () => {
         // A SWAP held until its live commits land (redo is invalidated
         // — for now) — and Escape: the region is back, the lane's
         // picture with it, and the status line says so, to stay.
-        await gripDrag(page, id2, 'wrap', 1.3, { hold: true });
+        await gripDrag(page, id2, 'wrap', 1.3, { hold: true, mods: ['Alt'] });
         await expect.poll(() => loopOf(page, id2, Q)).toBe('7,11');
         expect(await canRedo()).toBe(false);
         await page.keyboard.press('Escape');
-        await page.mouse.up();
+        await release(page, ['Alt']);
         await expect.poll(() => loopOf(page, id2, Q)).toBe('6,10');
         await expect(log).toHaveText('Cancelled — nothing changed');
         await expect(lane.locator('.lr-badge')).toHaveCount(0);
@@ -198,7 +200,7 @@ test.describe('The splice (swap)', () => {
         await expect.poll(() => loopOf(page, id2, Q)).toBe('0,0');
     });
 
-    test('a cut\'s splice slides the cut (⌥ free) and heals on double-click', async ({ page }) => {
+    test('⌥ on a cut\'s splice slides the cut (⌥⇧ free) and heals on double-click', async ({ page }) => {
         const { Q, id2 } = await setup(page);
         const cuts = async () => of(await laneHandles(page, id2), 'cut');
         // A 1Q cut at [5, 6), the ↺ on the region start (raw 2): the 7Q
@@ -211,10 +213,10 @@ test.describe('The splice (swap)', () => {
         await expect.poll(async () => (await cuts()).map(h => h.x)).toEqual([3]);
         const cut = (await cuts())[0];
         expect(cut.text).toBe('‖ 1Q');
-        // ⌥: free — the cut slides 0.4Q, its length held; the region
+        // ⌥⇧: free — the cut slides 0.4Q, its length held; the region
         // still plays the ↺, so the frame holds and the splice rests
         // where the hand left it.
-        await gripDrag(page, id2, 'cut', 0.4, { mods: ['Alt'] });
+        await gripDrag(page, id2, 'cut', 0.4, { mods: ['Alt', 'Shift'] });
         await expect.poll(async () => (await segsOf(page, id2, Q)).split(',')
             .map(v => (+v).toFixed(1)).join(',')).toBe('2.0,5.4,6.4,10.0');
         const rests = async () => near((await cuts())[0].exact, cut.exact + 0.4, 0.05);
@@ -446,10 +448,10 @@ test.describe('The ↺: the top on the lane (shift), the start marker in the pan
     }
 });
 
-test.describe('⇧ on a splice (length)', () => {
-    test('the loop\'s END handle — the splice at the frame\'s right edge — shortens by dragging inward, and never runs away', async ({ page }) => {
+test.describe('A loop edge (trim, the default)', () => {
+    test('the loop\'s END handle — the splice at the frame\'s right edge — trims by dragging inward, and never runs away; the start trims and trims again, never shifting', async ({ page }) => {
         // A wrap resting on the frame's left edge shows at the right
-        // edge too. ⇧ moves the end of the material BEFORE a splice, so
+        // edge too. A plain drag of that twin trims the loop's END, so
         // a shorter loop is an INWARD drag of the right-edge handle —
         // inside the lane, clear of the reveal's edge pan.
         const { Q, id2 } = await setup(page);
@@ -467,13 +469,13 @@ test.describe('⇧ on a splice (length)', () => {
             const hit = document.elementFromPoint(x, y).closest('.lr-splice');
             return !!hit && hit.classList.contains('lr-end');
         }, at)).toBe(true);
-        // ⇧-drag it 1.2Q LEFT — inward: the take unrolls with the loop's
+        // Drag it 1.2Q LEFT — inward: the take unrolls with the loop's
         // end under the hand, the kept material in view to its left, and
         // the length lands on 3Q …
-        await gripDrag(page, id2, 'wrap', -1.2, { end: true, mods: ['Shift'], hold: true });
+        await gripDrag(page, id2, 'wrap', -1.2, { end: true, hold: true });
         await expect(body).toHaveClass(/revealing/);
         const chip = body.locator('.drag-preview-layer .cut-chip');
-        await expect(chip).toHaveText(/loop 3Q \(−1\)/);
+        await expect(chip).toHaveText(/loop end · 3Q/);
         // … and STAYS there under a still hand: the pan is paced by the
         // frame, so thirty of them show it.
         const held = await sampleFrames(page, id => {
@@ -483,24 +485,44 @@ test.describe('⇧ on a splice (length)', () => {
         }, id2, { frames: 30 });
         for (const f of held) {
             expect(f.q0).toBe(held[0].q0);
-            expect(f.chip).toMatch(/loop 3Q \(−1\)/);
+            expect(f.chip).toMatch(/loop end · 3Q/);
         }
-        await release(page, ['Shift']);
+        await release(page);
         await expect.poll(() => loopOf(page, id2, Q)).toBe('6,9');
         await expect(body).not.toHaveClass(/revealing/);
         // The 3Q loop fills its 3Q frame: a handle at each end again.
         await expect.poll(async () => (await wraps()).map(h => h.x)).toEqual([0, 3]);
-        // A PLAIN drag of the end handle is the same swap as any splice's:
-        // 1Q inward — [5, 8) still plays the ↺ (raw 6), so the frame holds
+        // ⌥ on the end handle is the same swap as any splice's: 1Q
+        // inward — [5, 8) still plays the ↺ (raw 6), so the frame holds
         // and the splice rests 1Q before the frame's end.
         await settled(page);
-        await gripDrag(page, id2, 'wrap', -1.2, { end: true });
+        await gripDrag(page, id2, 'wrap', -1.2, { end: true, mods: ['Alt'] });
         await expect.poll(() => loopOf(page, id2, Q)).toBe('5,8');
         expect((await node(page, id2)).loopTop / Q).toBe(6);
         await expect.poll(async () => {
             const hs = await laneHandles(page, id2);
             return [of(hs, 'wrap').map(h => h.x), of(hs, 'top')[0].x];
         }).toEqual([[2], 0]);
+
+        // THE OWNER'S CASE (2026-12-22): the START, trimmed in by a plain
+        // drag of that splice — [6, 8): the region starts on the ↺ (raw
+        // 6), so the ↺ and the splice now coincide at the left edge …
+        const origin0 = (await node(page, id2)).origin;
+        await settled(page);
+        await gripDrag(page, id2, 'wrap', 1.2);
+        await expect.poll(() => loopOf(page, id2, Q)).toBe('6,8');
+        await expect.poll(async () => {
+            const hs = (await laneHandles(page, id2)).filter(h => !h.ghost);
+            return [of(hs, 'wrap')[0].x, of(hs, 'top')[0].x];
+        }).toEqual([0, 0]);
+        // … and adjusting it again, on the very same edge, TRIMS again —
+        // never a shift: the origin and the timing are untouched.
+        await settled(page);
+        await gripDrag(page, id2, 'wrap', -1.2);
+        await expect.poll(() => loopOf(page, id2, Q)).toBe('5,8');
+        const n = await node(page, id2);
+        expect(n.origin).toBe(origin0);
+        expect(n.retime).toBe(0);
     });
 });
 
@@ -529,8 +551,9 @@ test.describe('Ghosts and what remains', () => {
         await page.mouse.move(grab.x, grab.y);
         await expect.poll(() => ghost.locator('.lr-tab').evaluate(t =>
             parseFloat(getComputedStyle(t).opacity))).toBe(1);
-        // …and it grabs: a ghost repeat's splice swaps like the take's.
-        await dragBy(page, grab, 1.2 * await lanePxPerQ(page, id2));
+        // …and it grabs: ⌥ on a ghost repeat's splice swaps like the
+        // take's.
+        await dragBy(page, grab, 1.2 * await lanePxPerQ(page, id2), { mods: ['Alt'] });
         await expect.poll(() => loopOf(page, id2, Q)).toBe('7,9');
         await settled(page);
 
