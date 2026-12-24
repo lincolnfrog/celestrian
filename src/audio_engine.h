@@ -1258,11 +1258,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // round-tripped through createStateXml / initialise.
   juce::File audioDeviceFile() const;
   void persistAudioDevice();
-  /** Turns ON every input channel the open device exposes. Without it a
-   * 16-in interface presents 2: the callback's channel indices are
-   * ACTIVE-channel indices, so an inactive channel is not addressable at
-   * all. May restart the device. */
-  void enableAllInputChannels();
+  /** Turns ON every input and output channel the open device exposes.
+   * Without it a 16-in interface presents 2: the callback's channel
+   * indices are ACTIVE-channel indices, so an inactive channel is not
+   * addressable at all. Every output is on so the master mix can be
+   * mirrored to each output pair. May restart the device. */
+  void enableAllChannels();
 
   juce::File audio_device_file_override_;
   juce::File input_names_file_override_;
