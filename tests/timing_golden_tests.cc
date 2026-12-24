@@ -43,6 +43,7 @@ class TimingGoldenTests : public juce::UnitTest {
 
   void runTest() override {
     using celestrian::timing::armTarget;
+    using celestrian::timing::fitStopTarget;
     using celestrian::timing::launchPointFor;
     using celestrian::timing::lcm;
     using celestrian::timing::nextStopBoundary;
@@ -141,6 +142,19 @@ class TimingGoldenTests : public juce::UnitTest {
                                                  asInt64(c, "quantum")),
                    (juce::int64)asInt64(c, "expected"),
                    c.getProperty("name", "?").toString());
+    });
+
+    beginTest("fitStopTarget");
+    forEachCase(root, "fit_stop_cases", [&](const juce::var& c) {
+      const auto name = c.getProperty("name", "?").toString();
+      const auto r = fitStopTarget(asInt64(c, "recordedLength"),
+                                   asInt64(c, "quantum"), asInt64(c, "cycle"));
+      expectEquals((juce::int64)r.boundary,
+                   (juce::int64)asInt64(c, "expectedBoundary"),
+                   name + " (boundary)");
+      expectEquals((juce::int64)r.loop_end,
+                   (juce::int64)asInt64(c, "expectedLoopEnd"),
+                   name + " (loop_end)");
     });
 
     beginTest("snapCommittedDuration");

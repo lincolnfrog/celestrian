@@ -525,7 +525,7 @@ export async function tileAtRest(page, id) {
 /** Record a `lenQ` take into clip `id` (a new clip when omitted), once
  * Q exists. The arm waits for the next Q boundary (the clock may sit
  * mid-Q after earlier takes): step until the take is live, run it to
- * just short of lenQ, stop — the stop lands on the boundary. */
+ * just short of lenQ, stop free — the stop lands on that boundary. */
 export async function recordTake(page, Q, lenQ, id = null) {
     const got = await page.evaluate(async ({ Q, lenQ, id }) => {
         const t = window.__celestrianTest;
@@ -542,7 +542,9 @@ export async function recordTake(page, Q, lenQ, id = null) {
         }
         // (A live take publishes its captured length so far.)
         t.advanceBy(lenQ * Q - 2 * step - Math.min(n.duration || 0, step));
-        await c('stopRecordingInNode', nid);
+        // FREE (the ⌥-stop): a spec names its length; the fitting stop
+        // would round it to the frame (fit_stop.test.mjs pins that).
+        await c('stopRecordingInNode', nid, true);
         t.advanceBy(4 * step);
         t.setIsPlaying(false);
         return nid;

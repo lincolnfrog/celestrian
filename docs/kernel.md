@@ -226,7 +226,8 @@ Idle → Armed(origin) → Capturing → PendingStop(boundary) → Committed
 
 The arm-target math is pure in `timing.h` (`armTarget`,
 golden-vectored, zero-frame), and stop boundaries are chosen by the
-audio thread from its own write position (`nextStopBoundary`).
+audio thread from its own write position (`nextStopBoundary`, or for a
+plain take `fitStopTarget` — design_language.md "Hysteresis snap").
 recording.md's scenario tables map 1:1 onto golden vectors for it.
 
 - **An arm starts in the run that reaches its target**

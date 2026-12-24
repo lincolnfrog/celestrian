@@ -40,6 +40,22 @@
     { "name": "odd Q: subdivisions through the rounding law (44101/8 -> 5513)", "recordedLength": 3000, "quantum": 44101, "expected": 5513 }
   ],
 
+  "fit_stop_cases": [
+    { "name": "field report 2026-12-22: 25.3Q over 20Q snaps BACK to 20Q, tail to 26Q", "recordedLength": 25300, "quantum": 1000, "cycle": 20000, "expectedBoundary": 26000, "expectedLoopEnd": 20000 },
+    { "name": "just past the cycle: 20.3Q -> loop 20Q, records to 21Q", "recordedLength": 20300, "quantum": 1000, "cycle": 20000, "expectedBoundary": 21000, "expectedLoopEnd": 20000 },
+    { "name": "head exactly on the cycle: loop 20Q, the next whole Q is the tail", "recordedLength": 20000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 21000, "expectedLoopEnd": 20000 },
+    { "name": "nearer the next multiple: 33Q -> runs on to 40Q", "recordedLength": 33000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 40000, "expectedLoopEnd": 0 },
+    { "name": "a tie runs forward (cut nothing): 30Q -> 40Q", "recordedLength": 30000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 40000, "expectedLoopEnd": 0 },
+    { "name": "two cycles in: 45Q -> loop 40Q, tail to 46Q", "recordedLength": 45000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 46000, "expectedLoopEnd": 40000 },
+    { "name": "shorter than the cycle: 7Q -> next divisor 10Q", "recordedLength": 7000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 10000, "expectedLoopEnd": 0 },
+    { "name": "shorter: 4.5Q -> 5Q (a divisor of 20)", "recordedLength": 4500, "quantum": 1000, "cycle": 20000, "expectedBoundary": 5000, "expectedLoopEnd": 0 },
+    { "name": "shorter: 15Q -> 20Q (no divisor between)", "recordedLength": 15000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 20000, "expectedLoopEnd": 0 },
+    { "name": "shorter: 2.2Q over 12Q -> 3Q", "recordedLength": 2200, "quantum": 1000, "cycle": 12000, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
+    { "name": "no cycle: the plain whole-Q stop", "recordedLength": 2500, "quantum": 1000, "cycle": 0, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
+    { "name": "a cycle of one Q: the plain whole-Q stop", "recordedLength": 2500, "quantum": 1000, "cycle": 1000, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
+    { "name": "under Q/2: the subdivision rule stands", "recordedLength": 300, "quantum": 1000, "cycle": 20000, "expectedBoundary": 500, "expectedLoopEnd": 0 }
+  ],
+
   "arm_target_cases": [
     { "name": "on a boundary -> itself", "rel": 1000, "quantum": 1000, "contextLoop": 1000, "expected": 1000 },
     { "name": "mid-Q, single-clip context -> next boundary", "rel": 500, "quantum": 1000, "contextLoop": 1000, "expected": 1000 },

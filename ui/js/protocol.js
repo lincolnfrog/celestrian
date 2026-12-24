@@ -40,7 +40,7 @@ export const BRIDGE_METHODS = [
     // live take is refused. A stop answers false when nothing beneath
     // `uuid` was armed or capturing.
     { name: 'startRecordingInNode', params: ['uuid'], returns: 'bool — a take is armed' },
-    { name: 'stopRecordingInNode', params: ['uuid'], returns: 'bool — a live take was asked to stop' },
+    { name: 'stopRecordingInNode', params: ['uuid', 'free?'], returns: 'bool — a live take was asked to stop (free: the ⌥-stop, the plain whole-Q boundary; else the stop fits the frame)' },
 
     // State
     { name: 'getGraphState', params: [], read: true, returns: "GraphState (the root's metadata tree + isPlaying/masterPos/masterVuL/masterVuR; per-node isSoloed, Q16)" },

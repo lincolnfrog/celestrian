@@ -11,7 +11,7 @@
  */
 
 import { posMod } from '../math_utils.js';
-import { nextStopBoundary, armTarget } from '../timeline_model.js';
+import { nextStopBoundary, fitStopTarget, armTarget } from '../timeline_model.js';
 import { periodDrifts } from '../period_law.js';
 import { mapPeriod, mapOffset, seamDistance } from '../time_map.js';
 import {
@@ -307,12 +307,12 @@ export function newTake(id) {
 /** Ask every live take at or under `id` to stop: an armed one cancels
  * here, a capturing one ends at an audio callback (stopClip). False when
  * there was none. */
-export function stopRecordingInNode(id) {
+export function stopRecordingInNode(id, free = false) {
     const node = nodeOrRoot(id);
     if (!node) return false;
     const hadQ = state.islandQ > 0;
     const live = clipsUnder(node).filter(c => c.isRecording);
-    live.forEach(c => stopClip(c, hadQ));
+    live.forEach(c => stopClip(c, hadQ, !!free));
     reconcileTakes();
     return live.length > 0;
 }
@@ -332,7 +332,7 @@ function cancelRetake(node) {
 }
 
 /** Engine ClipNode::stopRecording. */
-function stopClip(node, hadQ) {
+function stopClip(node, hadQ, free = false) {
     if (node._retake) {
         // A new take stopped short of its period cancels: at once while
         // armed, at the next block once it captures.
@@ -356,7 +356,17 @@ function stopClip(node, hadQ) {
     // ends at the next callback, at the length it has now.
     node.isAwaitingStop = true;
     node.awaitingStopAt = hadQ ? nextStopBoundary(length, state.islandQ) : length;
-    if (node._mapArm) node.awaitingStopAt = Math.min(node.awaitingStopAt, node._mapArm.period);
+    node._fitLoopEnd = 0;
+    if (node._mapArm) {
+        node.awaitingStopAt = Math.min(node.awaitingStopAt, node._mapArm.period);
+    } else if (hadQ && !free) {
+        // THE FITTING STOP (engine timing::fitStopTarget): the take fits
+        // the cycle heard at arm; a snap-back keeps its tail and loops
+        // the multiple once it commits.
+        const fit = fitStopTarget(length, state.islandQ, recView.heardAtArm);
+        node.awaitingStopAt = fit.boundary;
+        node._fitLoopEnd = fit.loopEnd;
+    }
 }
 
 /** The island's first content establishes (Q, zero) together; every song
@@ -378,10 +388,14 @@ export function establishIsland(q, zero) {
 function commitClip(node, duration) {
     const mapArm = node._mapArm || null;
     const origin = mapArm ? mapArm.innerOrigin : (node.recordingStartPos || 0);
+    const fitLoopEnd = mapArm ? 0 : (node._fitLoopEnd || 0);
+    delete node._fitLoopEnd;
     endLiveTake(node);
     node.duration = mapArm ? mapArm.C : duration;
     node.origin = origin;
-    setStoredMap(node, []);
+    // A snap-back's loop rides the take's undo step (the snapshot was
+    // taken at the arm).
+    setStoredMap(node, fitLoopEnd > 0 && fitLoopEnd < node.duration ? [[0, fitLoopEnd]] : []);
     // A graft holds its pass at the group's inner positions, silence
     // elsewhere (the mock's waveform draws `spans`).
     if (mapArm && mapArm.pass) {

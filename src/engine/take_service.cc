@@ -702,6 +702,28 @@ void AudioEngine::reconcileTakes() {
         entry = std::move(back);
       }
     }
+    if (!done.retake) {
+      // THE SNAP-BACK (timing::fitStopTarget, owner ruling 2026-12-22): a
+      // take stopped nearer the frame's last multiple than its next one
+      // keeps its tail and loops the multiple. The loop rides the take's
+      // entry: one undo takes both back.
+      for (celestrian::ClipNode* clip : take.clips) {
+        const int64_t fit = clip->takeFitLoopEnd();
+        if (fit <= 0 || fit >= clip->getIntrinsicDuration()) continue;
+        celestrian::Edit loop(celestrian::Edit::Kind::LoopPoints);
+        loop.uuid = clip->getUuid();
+        loop.i1 = 0;
+        loop.i2 = fit;
+        celestrian::Edit back = applyEdit(std::move(loop));
+        if (back.kind == celestrian::Edit::Kind::Nop) continue;
+        back.then = std::make_unique<celestrian::Edit>(std::move(entry));
+        entry = std::move(back);
+        juce::Logger::writeToLog(
+            "AudioEngine: take snapped back to fit the frame - " +
+            clip->getName() + " loops " + juce::String(fit) + " of " +
+            juce::String(clip->getIntrinsicDuration()));
+      }
+    }
     pushUndo(std::move(entry));
     juce::Logger::writeToLog(
         juce::String("AudioEngine: ") + (done.retake ? "new take" : "take") +
@@ -779,7 +801,7 @@ void AudioEngine::applyAutoGate(
   }
 }
 
-bool AudioEngine::stopRecordingInNode(const juce::String& uuid) {
+bool AudioEngine::stopRecordingInNode(const juce::String& uuid, bool free) {
   juce::Logger::writeToLog("AudioEngine: stop_recording requested for " + uuid);
   auto* node = findNodeByUuid(uuid);
   if (node == nullptr) return false;
@@ -795,7 +817,7 @@ bool AudioEngine::stopRecordingInNode(const juce::String& uuid) {
   // one store: all members take it up at the same block top — one
   // boundary, or one first-take length. A single clip is asked directly.
   const uint32_t gen = live.size() > 1 ? root_node->nextStopGeneration() : 0;
-  for (celestrian::ClipNode* clip : live) clip->stopRecording(gen);
+  for (celestrian::ClipNode* clip : live) clip->stopRecording(gen, free);
   if (gen != 0) root_node->publishStopGeneration(gen);
   // WHEN NO OTHER THREAD RUNS THE BLOCKS (blocksRunElsewhere) the block
   // top that would end a first take is this thread's to run, and nothing

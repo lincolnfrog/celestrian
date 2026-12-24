@@ -84,12 +84,28 @@ bool ClipNode::consumeStopRequest(const ProcessContext& context) {
   // The boundary is chosen HERE, from the audio thread's own write head:
   // one computed on the message thread could already lie behind it.
   int64_t boundary = timing::nextStopBoundary(write_position.load(), Q);
-  // A through-map take never passes one map pass.
-  if (through_map_capture_) boundary = std::min(boundary, take_map_.period());
+  fit_loop_end_.store(0);
+  const bool free = stop_free_.exchange(false);
+  if (through_map_capture_) {
+    // A through-map take never passes one map pass.
+    boundary = std::min(boundary, take_map_.period());
+  } else if (!free) {
+    // A PLAIN TAKE FITS THE FRAME it was performed against (owner ruling
+    // 2026-12-22, timing::fitStopTarget): the cycle heard at arm. A
+    // snap-back keeps the tail and leaves its loop for the settle to
+    // apply (AudioEngine::reconcileTakes), inside the take's undo step.
+    const int64_t heard = take_context_cycle_.load();
+    const auto fit = timing::fitStopTarget(
+        write_position.load(), Q, heard > 0 ? heard : context.context_cycle);
+    boundary = fit.boundary;
+    fit_loop_end_.store(fit.loop_end);
+  }
   awaiting_stop_at.store(boundary);
   rec_state_.store((int)RecState::PendingStop);
-  RtLog::instance().post("ClipNode: PendingStop at B=%lld (L=%lld)",
-                         (long long)boundary, (long long)write_position.load());
+  RtLog::instance().post(
+      "ClipNode: PendingStop at B=%lld (L=%lld, fit loop %lld)",
+      (long long)boundary, (long long)write_position.load(),
+      (long long)fit_loop_end_.load());
   stop_requested_.store(false);
   return false;
 }
@@ -677,7 +693,7 @@ void ClipNode::publishArm() {
   rootNode()->takeArmed();
 }
 
-void ClipNode::stopRecording(uint32_t group_generation) {
+void ClipNode::stopRecording(uint32_t group_generation, bool free) {
   switch (recState()) {
     case RecState::Armed: {
       // Never captured: a CANCEL, one exchange Armed → Idle made before
@@ -708,6 +724,7 @@ void ClipNode::stopRecording(uint32_t group_generation) {
       // A REQUEST: the take is the audio thread's to end, at a block top
       // (consumeStopRequest) — on to the boundary it chooses there, or,
       // for an island's first take, at that top.
+      stop_free_.store(free);
       if (group_generation != 0) {
         stop_pending_gen_.store(group_generation);
       } else {

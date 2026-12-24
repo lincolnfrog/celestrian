@@ -315,6 +315,52 @@ inline int64_t nextStopBoundary(int64_t recorded_length, int64_t quantum) {
   return next_b;
 }
 
+/** Where a take's stop lands when it must FIT the frame (fitStopTarget). */
+struct FitStop {
+  int64_t boundary = 0;  // where recording ends (the write head runs to it)
+  int64_t loop_end = 0;  // > 0: a SNAP-BACK, the take loops [0, loop_end)
+};
+
+/**
+ * THE FITTING STOP (owner ruling 2026-12-22, design_language.md "Hysteresis
+ * snap"): a plain take over a frame `cycle` (the cycle the performer heard
+ * at arm) lands on a length that FITS it, so its loop never widens the
+ * frame by accident. The fitting lengths are the cycle's whole-Q divisors
+ * and its whole multiples.
+ *
+ *  - Shorter than the cycle: run FORWARD to the next whole-Q divisor
+ *    (7Q over 20Q -> 10Q).
+ *  - At or past the cycle: the NEAREST multiple. Ahead, recording runs on
+ *    to it; behind (a SNAP-BACK), recording still runs to the next whole Q
+ *    (nextStopBoundary) so the tail is kept, and the take loops
+ *    [0, loop_end) — the owner: "we just truncate and the user can drag
+ *    the loop to get those bars back". A tie runs forward (cut nothing).
+ *
+ * No cycle, a cycle that is not whole Q, or a take under Q/2 (its
+ * subdivision rule): nextStopBoundary, no loop.
+ */
+inline FitStop fitStopTarget(int64_t recorded_length, int64_t quantum,
+                             int64_t cycle) {
+  const int64_t plain = nextStopBoundary(recorded_length, quantum);
+  if (quantum <= 0 || cycle <= quantum || cycle % quantum != 0 ||
+      recorded_length < subdivisionSamples(quantum, 2)) {
+    return {plain, 0};
+  }
+  const int64_t L = recorded_length;
+  if (L < cycle) {
+    // The next whole-Q divisor of the cycle strictly ahead of the head.
+    const int64_t cycle_q = cycle / quantum;
+    for (int64_t k = L / quantum + 1; k <= cycle_q; ++k) {
+      if (cycle_q % k == 0) return {k * quantum, 0};
+    }
+    return {cycle, 0};
+  }
+  const int64_t back = (L / cycle) * cycle;
+  const int64_t fwd = back + cycle;
+  if (L - back < fwd - L) return {plain, back};
+  return {fwd, 0};
+}
+
 /**
  * The arm target (Q11 ruling): the next Q boundary at/after the
  * zero-relative position `rel` (a position exactly ON a boundary is its

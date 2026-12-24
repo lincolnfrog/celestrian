@@ -107,8 +107,14 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * the next block, and the take's undo step at the poll after it. (A
    * host that runs the blocks on the calling thread has no block in
    * flight: there the first take is ended before this returns.) False
-   * when there was no live take. */
-  bool stopRecordingInNode(const juce::String& uuid);
+   * when there was no live take.
+   *
+   * A plain take's stop FITS the frame it was performed against
+   * (timing::fitStopTarget, owner ruling 2026-12-22): it may run on to a
+   * fitting length, or snap back and loop one. `free` (the UI's ⌥-stop)
+   * is the deliberate stop that may widen the frame: the next whole Q,
+   * as long as it then is. */
+  bool stopRecordingInNode(const juce::String& uuid, bool free = false);
 
   // --- State ---
   /** The UI poll: ticks, then publishes the whole state. */

@@ -349,6 +349,7 @@ target_sources(CelestrianTests PRIVATE
     tests/group_arm_tests.cc
     tests/graft_tests.cc
     tests/take_undo_tests.cc
+    tests/fit_stop_tests.cc
     tests/take_lifecycle_tests.cc
     tests/rack_rate_tests.cc
     tests/takes_tests.cc
