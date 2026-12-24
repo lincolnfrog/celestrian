@@ -33,12 +33,11 @@ juce::WebBrowserComponent::Options MainComponent::browserOptions() {
           // user-data folder so installs under Program Files never hit
           // E_ACCESSDENIED.
           .withBackend(Options::Backend::webview2)
-          .withWinWebView2Options(
-              Options::WinWebView2{}.withUserDataFolder(
-                  juce::File::getSpecialLocation(
-                      juce::File::userApplicationDataDirectory)
-                      .getChildFile("Celestrian")
-                      .getChildFile("WebView2")))
+          .withWinWebView2Options(Options::WinWebView2{}.withUserDataFolder(
+              juce::File::getSpecialLocation(
+                  juce::File::userApplicationDataDirectory)
+                  .getChildFile("Celestrian")
+                  .getChildFile("WebView2")))
 #endif
           .withResourceProvider(
               [this](const juce::String& path)
@@ -345,8 +344,7 @@ void MainComponent::chooseAudioForReport(Completion done) {
   chooser_flags |= juce::FileBrowserComponent::canSelectDirectories;
 #endif
   chooser_->launchAsync(
-      chooser_flags,
-      [this, done](const juce::FileChooser& fc) {
+      chooser_flags, [this, done](const juce::FileChooser& fc) {
         cancel_open_chooser_ = nullptr;
         juce::Array<juce::var> paths;
         for (const auto& path :

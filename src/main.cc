@@ -30,10 +30,10 @@ class CelestrianApplication : public juce::JUCEApplication {
 
     // Write the per-run log into a writable app-data directory rather than
     // CWD, which is read-only when launched from Finder or Start Menu.
-    auto logDir = juce::File::getSpecialLocation(
-                      juce::File::userApplicationDataDirectory)
-                      .getChildFile("Celestrian")
-                      .getChildFile("Logs");
+    auto logDir =
+        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("Celestrian")
+            .getChildFile("Logs");
     logDir.createDirectory();
     auto logFile = logDir.getChildFile("celestrian_debug.log");
     logFile.deleteFile();  // Wipe previous run's logs
