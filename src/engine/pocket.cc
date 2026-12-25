@@ -571,8 +571,7 @@ void AudioEngine::drainPocketJobs() {
     // An arm meanwhile: dropped (pocket.md §6), Pick now is one press
     // later. The measurement stays cached for it.
     if (refusedUnderLiveTake("pocketPick")) continue;
-    const int len =
-        lengthFor(job->state->measurement, 0, node->pocketLength());
+    const int len = lengthFor(job->state->measurement, 0, node->pocketLength());
     applyPocketPick(*node, *job->state, 0, len);
   }
 }

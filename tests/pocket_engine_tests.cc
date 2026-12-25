@@ -320,9 +320,8 @@ class PocketEngineTests : public juce::UnitTest {
           (int)engine.getPocketReport(id, 4).getProperty("playing", -1), 0,
           "candidate 0 playing");
       expect(engine.toggleLoopWindow(id), "bypass region");
-      expectEquals(
-          (int)engine.getPocketReport(id, 4).getProperty("playing", 0), -1,
-          "bypassed region reports playing = -1");
+      expectEquals((int)engine.getPocketReport(id, 4).getProperty("playing", 0),
+                   -1, "bypassed region reports playing = -1");
     }
 
     beginTest(

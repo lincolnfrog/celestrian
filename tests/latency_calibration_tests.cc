@@ -172,9 +172,9 @@ class LatencyCalibrationTests : public juce::UnitTest {
       // Starting a new run resets inputChannel so a failed run never reports
       // the previous run's channel.
       expect(engine.startLatencyCalibration());
-      expectEquals((int)engine.getLatencyCalibration().getProperty(
-                       "inputChannel", 99),
-                   -1);
+      expectEquals(
+          (int)engine.getLatencyCalibration().getProperty("inputChannel", 99),
+          -1);
     }
 
     beginTest("Loopback with known delay is measured exactly");
