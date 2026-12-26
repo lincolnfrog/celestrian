@@ -24,7 +24,7 @@ namespace celestrian::http {
 
 struct Request {
   juce::String method;
-  juce::String path;  // without its query string
+  juce::String path;                             // without its query string
   std::map<juce::String, juce::String> headers;  // names in lower case
   juce::String body;
 };
@@ -52,6 +52,8 @@ inline constexpr int kSocketTimeoutMs = 5000;
 inline bool readRequest(juce::StreamingSocket& socket, Request& request) {
   static constexpr const char* kHeadEnd = "\r\n\r\n";
   static constexpr size_t kHeadEndLength = 4;
+  static constexpr size_t kMaxHeadBytes = 64 * 1024;
+  static constexpr int64_t kMaxBodyBytes = 64 * 1024 * 1024;
   std::vector<char> data;
   size_t head_end = std::string::npos;
   int64_t content_length = 0;
@@ -62,7 +64,12 @@ inline bool readRequest(juce::StreamingSocket& socket, Request& request) {
     const int count = socket.read(chunk, (int)sizeof(chunk), false);
     if (count <= 0) return false;
     data.insert(data.end(), chunk, chunk + count);
-    if (head_end != std::string::npos) continue;
+    if (head_end != std::string::npos) {
+      if ((int64_t)(data.size() - head_end - kHeadEndLength) > kMaxBodyBytes)
+        return false;
+      continue;
+    }
+    if (data.size() > kMaxHeadBytes) return false;
     const std::string text(data.data(), data.size());
     head_end = text.find(kHeadEnd);
     if (head_end == std::string::npos) continue;
@@ -82,12 +89,15 @@ inline bool readRequest(juce::StreamingSocket& socket, Request& request) {
           lines[i].fromFirstOccurrenceOf(":", false, false).trim();
     }
     const auto length = request.headers.find("content-length");
-    content_length = length != request.headers.end()
-                         ? length->second.getLargeIntValue()
-                         : 0;
+    if (length != request.headers.end()) {
+      const juce::String raw = length->second.trim();
+      if (raw.isEmpty() || !raw.containsOnly("0123456789")) return false;
+      content_length = raw.getLargeIntValue();
+      if (content_length < 0 || content_length > kMaxBodyBytes) return false;
+    }
   }
-  request.body = juce::String::fromUTF8(
-      data.data() + head_end + kHeadEndLength, (int)content_length);
+  request.body = juce::String::fromUTF8(data.data() + head_end + kHeadEndLength,
+                                        (int)content_length);
   return true;
 }
 
@@ -169,18 +179,21 @@ class Server : public juce::Thread {
       std::shared_ptr<juce::StreamingSocket> connection(
           listener_.waitForNextConnection());
       if (connection == nullptr) continue;
-      juce::Thread::launch([this, connection] {
-        Request request;
-        if (readRequest(*connection, request)) {
-          const bool preflight = request.method == "OPTIONS";
-          respond(*connection,
-                  !preflight                  ? handler_(request)
-                  : origins_ == Origins::ANY ? statusOnly(204)
-                                             : statusOnly(403),
-                  origins_);
-        }
-        connection->close();
-      });
+      // Capture handler and origins by value: detached connection threads may
+      // outlive Server destruction (e.g. a slow read or open dialog).
+      juce::Thread::launch(
+          [connection, handler = handler_, origins = origins_] {
+            Request request;
+            if (readRequest(*connection, request)) {
+              const bool preflight = request.method == "OPTIONS";
+              respond(*connection,
+                      !preflight                 ? handler(request)
+                      : origins == Origins::ANY ? statusOnly(204)
+                                                : statusOnly(403),
+                      origins);
+            }
+            connection->close();
+          });
     }
   }
 

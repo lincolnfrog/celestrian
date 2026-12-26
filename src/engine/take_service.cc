@@ -702,26 +702,64 @@ void AudioEngine::reconcileTakes() {
         entry = std::move(back);
       }
     }
+    std::map<juce::String, celestrian::timing::TimeMap> snap_back_maps;
     if (!done.retake) {
       // THE SNAP-BACK (timing::fitStopTarget, owner ruling 2026-12-22): a
       // take stopped nearer the frame's last multiple than its next one
-      // keeps its tail and loops the multiple. The loop rides the take's
-      // entry: one undo takes both back.
+      // (or force-stopped with a second stop) keeps its tail and loops
+      // [0, fit). The loop rides the take's entry: one undo takes both
+      // back. When a group take's clips all belong to one group with no
+      // other content, loop the group rather than splitting its mics.
+      std::vector<std::pair<celestrian::ClipNode*, int64_t>> snapped;
       for (celestrian::ClipNode* clip : take.clips) {
         const int64_t fit = clip->takeFitLoopEnd();
-        if (fit <= 0 || fit >= clip->getIntrinsicDuration()) continue;
+        if (fit > 0 && fit < clip->getIntrinsicDuration()) {
+          snapped.emplace_back(clip, fit);
+        }
+      }
+      auto applySnapBack = [&](celestrian::AudioNode& target, int64_t fit,
+                               int64_t raw_duration) {
         celestrian::Edit loop(celestrian::Edit::Kind::LoopPoints);
-        loop.uuid = clip->getUuid();
+        loop.uuid = target.getUuid();
         loop.i1 = 0;
         loop.i2 = fit;
         celestrian::Edit back = applyEdit(std::move(loop));
-        if (back.kind == celestrian::Edit::Kind::Nop) continue;
+        if (back.kind == celestrian::Edit::Kind::Nop) return;
         back.then = std::make_unique<celestrian::Edit>(std::move(entry));
         entry = std::move(back);
+        snap_back_maps[target.getUuid()] =
+            celestrian::timing::TimeMap::single(0, fit);
         juce::Logger::writeToLog(
             "AudioEngine: take snapped back to fit the frame - " +
-            clip->getName() + " loops " + juce::String(fit) + " of " +
-            juce::String(clip->getIntrinsicDuration()));
+            target.getName() + " loops " + juce::String(fit) + " of " +
+            juce::String(raw_duration));
+      };
+      celestrian::StackNode* group_target = nullptr;
+      if (!snapped.empty() && snapped.size() == take.clips.size()) {
+        auto* parent = dynamic_cast<celestrian::StackNode*>(
+            snapped[0].first->parent.load());
+        if (parent != nullptr && parent != root_node.get() &&
+            (snapped.size() > 1 || parent->pocketAuto()) &&
+            parent->isAnchored() && parent->storedMap().n == 0 &&
+            celestrian::engine_internal::countCommittedClips(*parent) ==
+                (int)snapped.size()) {
+          bool same_group_and_fit = true;
+          for (const auto& [clip, fit] : snapped) {
+            if (clip->parent.load() != parent || fit != snapped[0].second) {
+              same_group_and_fit = false;
+              break;
+            }
+          }
+          if (same_group_and_fit) group_target = parent;
+        }
+      }
+      if (group_target != nullptr) {
+        applySnapBack(*group_target, snapped[0].second,
+                      snapped[0].first->getIntrinsicDuration());
+      } else {
+        for (const auto& [clip, fit] : snapped) {
+          applySnapBack(*clip, fit, clip->getIntrinsicDuration());
+        }
       }
     }
     pushUndo(std::move(entry));
@@ -739,7 +777,7 @@ void AudioEngine::reconcileTakes() {
     }
     // POCKET (docs/pocket.md §2.3): a lit node this first take is the
     // whole of starts its pick; it lands at a later tick.
-    startAutoPocket(take.clips);
+    startAutoPocket(take.clips, snap_back_maps);
   }
 }
 

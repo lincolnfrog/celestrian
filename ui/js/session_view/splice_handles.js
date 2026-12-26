@@ -589,7 +589,9 @@ function startEdgeTrim(ev, h, body) {
     const segs0 = coveredSegs(st).map(s => s.slice());
     const r = h.getBoundingClientRect();
     const lineX = r.left + r.width / 2;
-    const edge = h._spot.end || ev.clientX < lineX ? 'end' : 'start';
+    const edge = h._spot.end ? 'end'
+        : h._spot.x <= 1e-9 ? 'start'
+        : ev.clientX < lineX ? 'end' : 'start';
     const bound0 = edge === 'start' ? segs0[0][0] : segs0[segs0.length - 1][1];
     runRevealDrag(ev, c.overlay, st, body, bound0,
         trimMoveFn(st, segs0, edge, bound0));

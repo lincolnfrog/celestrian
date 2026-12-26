@@ -143,7 +143,9 @@ test.describe('Preferences (B8)', () => {
 
         // The mock measures for two seconds, then reports 1024 samples.
         const ms = (1024 / (await graphState(page)).perf.sampleRate * 1000).toFixed(1);
-        await expect(status).toHaveText(`Latency: 1024 samples (${ms} ms)`, { timeout: 8000 });
+        await expect(status).toHaveText(
+            `Latency: 1024 samples (${ms} ms) on Microphone (USB Audio Device) 1`,
+            { timeout: 8000 });
         await expect(button).toBeEnabled();
         await expect(button).toHaveText(`🎯 Recalibrate (${ms} ms)`);
         expect(calls.filter(c => c.method === 'startLatencyCalibration')).toHaveLength(1);

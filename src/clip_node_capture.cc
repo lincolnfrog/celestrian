@@ -41,7 +41,9 @@ void ClipNode::control(const float* const* input_channels,
 }
 
 bool ClipNode::consumeStopRequest(const ProcessContext& context) {
-  if (recState() != RecState::Capturing) return false;
+  const RecState state = recState();
+  if (state != RecState::Capturing && state != RecState::PendingStop)
+    return false;
   // A parked group stop becomes a request at the first block top whose
   // context carries its generation: every member sees it in one block.
   if (!stop_requested_.load()) {
@@ -52,6 +54,29 @@ bool ClipNode::consumeStopRequest(const ProcessContext& context) {
     }
   }
   if (!stop_requested_.load()) return false;
+
+  if (state == RecState::PendingStop) {
+    // A SECOND STOP while waiting for the boundary commits on this block
+    // top (owner ruling 2026-12-25): the raw tail stays in the buffer and
+    // a fitting snap-back loop keeps the frame intact.
+    stop_requested_.store(false);
+    const bool free = stop_free_.exchange(false);
+    const int64_t L = write_position.load();
+    if (L <= 0) return false;
+    fit_loop_end_.store(0);
+    if (!through_map_capture_ && context.quantum > 0) {
+      const int64_t heard = take_context_cycle_.load();
+      const int64_t cycle = heard > 0 ? heard : context.context_cycle;
+      fit_loop_end_.store(
+          timing::immediateStopLoopEnd(L, context.quantum, cycle, free));
+    }
+    RtLog::instance().post(
+        "ClipNode: Immediate double-stop at L=%lld (fit loop %lld)",
+        (long long)L, (long long)fit_loop_end_.load());
+    commitRecording(context);
+    committed_this_block_.store(false);
+    return true;
+  }
 
   if (retake_period_.load() > 0) {
     // A NEW TAKE stopped short (takes.md): nothing shorter than the
@@ -721,21 +746,24 @@ void ClipNode::stopRecording(uint32_t group_generation, bool free) {
     }
 
     case RecState::Capturing:
+    case RecState::PendingStop:
       // A REQUEST: the take is the audio thread's to end, at a block top
       // (consumeStopRequest) — on to the boundary it chooses there, or,
-      // for an island's first take, at that top.
+      // for an island's first take or a second stop in PendingStop, right
+      // at that block top.
       stop_free_.store(free);
       if (group_generation != 0) {
         stop_pending_gen_.store(group_generation);
       } else {
         stop_requested_.store(true);
       }
-      juce::Logger::writeToLog("ClipNode: Stop requested");
+      juce::Logger::writeToLog(recState() == RecState::PendingStop
+                                   ? "ClipNode: Immediate stop requested"
+                                   : "ClipNode: Stop requested");
       break;
 
-    case RecState::PendingStop:
     case RecState::Idle:
-      break;  // already stopping / nothing to stop
+      break;  // nothing to stop
   }
 }
 

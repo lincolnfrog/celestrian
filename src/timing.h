@@ -362,6 +362,39 @@ inline FitStop fitStopTarget(int64_t recorded_length, int64_t quantum,
 }
 
 /**
+ * DOUBLE-STOP SNAP-BACK (owner ruling 2026-12-25): a second stop while
+ * already in PendingStop commits on the next audio block at the write
+ * head `recorded_length`, keeping the raw tail, and loops [0, loop_end)
+ * so the loop stays on the grid and fits `cycle` when `!free`:
+ *  - `!free` with a whole-Q `cycle > quantum`: the largest multiple of
+ *    `cycle` <= L (when L >= cycle), else the largest whole-Q divisor of
+ *    `cycle` <= L.
+ *  - `free` (or no whole-Q cycle): the largest whole-Q multiple <= L.
+ * Answers 0 when L < quantum or already exact (no loop needed).
+ */
+inline int64_t immediateStopLoopEnd(int64_t recorded_length, int64_t quantum,
+                                    int64_t cycle, bool free = false) {
+  if (quantum <= 0 || recorded_length < quantum) return 0;
+  int64_t target = (recorded_length / quantum) * quantum;
+  if (!free && cycle > quantum && cycle % quantum == 0) {
+    if (recorded_length >= cycle) {
+      target = (recorded_length / cycle) * cycle;
+    } else {
+      const int64_t cycle_q = cycle / quantum;
+      const int64_t max_k = recorded_length / quantum;
+      target = quantum;
+      for (int64_t k = max_k; k >= 1; --k) {
+        if (cycle_q % k == 0) {
+          target = k * quantum;
+          break;
+        }
+      }
+    }
+  }
+  return target < recorded_length ? target : 0;
+}
+
+/**
  * The arm target (Q11 ruling): the next Q boundary at/after the
  * zero-relative position `rel` (a position exactly ON a boundary is its
  * own target). Boundaries live on the CONTEXT loop's grid — the grid the

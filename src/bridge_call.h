@@ -36,8 +36,7 @@ inline std::optional<juce::var> callAndWait(Handler handler,
     juce::var result;
   };
   const auto pending = std::make_shared<Pending>();
-  auto run = [pending, handler = std::move(handler),
-              args = std::move(args)]() {
+  auto run = [pending, handler = std::move(handler), args = std::move(args)]() {
     handler(args, [pending](juce::var r) {
       pending->result = std::move(r);
       pending->completed.signal();

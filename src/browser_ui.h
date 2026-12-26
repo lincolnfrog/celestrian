@@ -50,7 +50,8 @@ class BrowserUi : private juce::Timer {
 
   /** `ui_dir` holds index.html. `on_closed` runs on the message thread
    * when the window is gone (see the header comment). */
-  BrowserUi(Methods methods, juce::File ui_dir, std::function<void()> on_closed);
+  BrowserUi(Methods methods, juce::File ui_dir,
+            std::function<void()> on_closed);
   ~BrowserUi() override;
 
   /** The browser to launch: $CELESTRIAN_BROWSER when set, else the

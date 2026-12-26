@@ -25,8 +25,11 @@ namespace {
 // chooser verb answers only when the user closes its dialog.
 constexpr int kCallTimeoutMs = 10 * 60 * 1000;
 // The page polls every 50 ms (ui/js/app.js POLL_MS) and the browser is
-// told never to throttle it, so this much silence means no page.
+// told never to throttle it, so this much silence means no page. Cold
+// starts and existing-profile handoffs get a longer initial grace before
+// the first request arrives.
 constexpr juce::int64 kSilentMs = 5000;
+constexpr juce::int64 kStartGraceMs = 30000;
 
 juce::int64 nowMs() { return juce::Time::currentTimeMillis(); }
 
@@ -50,6 +53,7 @@ struct BrowserUiState {
   juce::String token;
   std::atomic<int> port{0};
   std::atomic<juce::int64> last_request_ms{0};
+  std::atomic<bool> ever_connected{false};
   bool alive = true;  // message thread only
 };
 
@@ -59,11 +63,11 @@ http::Response routeWith(const std::shared_ptr<BrowserUiState>& state,
                          const http::Request& request) {
   const juce::String port(state->port.load());
   const auto host = request.headers.find("host");
-  if (host == request.headers.end() ||
-      (host->second != "127.0.0.1:" + port &&
-       host->second != "localhost:" + port))
+  if (host == request.headers.end() || (host->second != "127.0.0.1:" + port &&
+                                        host->second != "localhost:" + port))
     return http::statusOnly(403);
   state->last_request_ms.store(nowMs());
+  state->ever_connected.store(true);
 
   if (request.method == "POST" && request.path == "/call") {
     const auto token = request.headers.find("x-celestrian-token");
@@ -88,9 +92,10 @@ http::Response routeWith(const std::shared_ptr<BrowserUiState>& state,
       }
       handler(a, std::move(done));
     };
-    const auto result =
-        bridge::callAndWait(std::move(guarded), std::move(args), kCallTimeoutMs);
-    if (!result) juce::Logger::writeToLog("BrowserUi: " + name + " never completed");
+    const auto result = bridge::callAndWait(std::move(guarded), std::move(args),
+                                            kCallTimeoutMs);
+    if (!result)
+      juce::Logger::writeToLog("BrowserUi: " + name + " never completed");
     auto* o = new juce::DynamicObject();
     o->setProperty("result", result ? *result : juce::var());
     return http::json(juce::var(o));
@@ -100,8 +105,11 @@ http::Response routeWith(const std::shared_ptr<BrowserUiState>& state,
     juce::String rel = request.path;
     if (rel.startsWith("/")) rel = rel.substring(1);
     if (rel.isEmpty()) rel = "index.html";
-    if (rel.contains("..")) return http::statusOnly(404);
     const juce::File file = state->ui_dir.getChildFile(rel);
+    const juce::File root = state->ui_dir.getLinkedTarget();
+    const juce::File target = file.getLinkedTarget();
+    if (!file.isAChildOf(state->ui_dir) || !target.isAChildOf(root))
+      return http::statusOnly(404);
     http::Response response{200, bridge::mimeFor(file), {}};
     if (!file.existsAsFile() || !file.loadFileAsData(response.body))
       return http::statusOnly(404);
@@ -138,7 +146,8 @@ juce::String BrowserUi::findBrowser() {
   if (chosen.isNotEmpty()) return chosen;
 #if JUCE_LINUX || JUCE_MAC
   juce::StringArray dirs;
-  dirs.addTokens(juce::SystemStats::getEnvironmentVariable("PATH", ""), ":", "");
+  dirs.addTokens(juce::SystemStats::getEnvironmentVariable("PATH", ""), ":",
+                 "");
   for (const char* name :
        {"google-chrome-stable", "google-chrome", "chromium-browser", "chromium",
         "brave-browser", "microsoft-edge-stable", "microsoft-edge"}) {
@@ -161,7 +170,8 @@ bool BrowserUi::start(const juce::String& query) {
     return false;
   }
   server_ = std::make_unique<http::Server>(
-      0, [state = state_](const http::Request& r) { return routeWith(state, r); },
+      0,
+      [state = state_](const http::Request& r) { return routeWith(state, r); },
       http::Origins::SAME_ORIGIN);
   if (!server_->listen()) {
     juce::Logger::writeToLog("BrowserUi: cannot listen on 127.0.0.1");
@@ -187,8 +197,11 @@ bool BrowserUi::start(const juce::String& query) {
 }
 
 void BrowserUi::reopen() {
-  closed_reported_ = false;
-  launch();
+  if (launch()) {
+    closed_reported_ = false;
+  } else {
+    juce::Logger::writeToLog("BrowserUi: reopen failed; not retrying");
+  }
 }
 
 http::Response BrowserUi::route(const http::Request& request) {
@@ -236,9 +249,10 @@ bool BrowserUi::launch() {
     return false;
   }
   pid_ = pid;
+  state_->ever_connected.store(false);
   state_->last_request_ms.store(nowMs());
-  juce::Logger::writeToLog("BrowserUi: " + browser_ + " on 127.0.0.1:" +
-                           juce::String(server_->port()));
+  juce::Logger::writeToLog("BrowserUi: " + browser_ +
+                           " on 127.0.0.1:" + juce::String(server_->port()));
   return true;
 #else
   return false;
@@ -277,7 +291,9 @@ void BrowserUi::stopBrowser() {
 void BrowserUi::timerCallback() {
   if (closed_reported_) return;
   if (browserRunning()) return;
-  if (nowMs() - state_->last_request_ms.load() < kSilentMs) return;
+  const juce::int64 grace =
+      state_->ever_connected.load() ? kSilentMs : kStartGraceMs;
+  if (nowMs() - state_->last_request_ms.load() < grace) return;
   closed_reported_ = true;
   juce::Logger::writeToLog("BrowserUi: the window is closed");
   if (on_closed_) on_closed_();

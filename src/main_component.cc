@@ -122,29 +122,25 @@ std::map<juce::String, celestrian::bridge::Handler> MainComponent::methods() {
   // the page sends, which keeps the landing exact under any browser
   // zoom or display scale; without the size the mapping is 1:1. The
   // browser UI's window is not ours to map: false there.
-  bindWindowVerb("warpPointer", 2, false,
-                 [this](const Args& args, Completion completion) {
-                   if (web_browser_ == nullptr) {
-                     completion(false);
-                     return;
-                   }
-                   auto& view = *web_browser_;
-                   double sx = 1.0, sy = 1.0;
-                   if (args.size() >= 4) {
-                     const double iw = (double)args[2];
-                     const double ih = (double)args[3];
-                     if (iw > 0 && view.getWidth() > 0)
-                       sx = view.getWidth() / iw;
-                     if (ih > 0 && view.getHeight() > 0)
-                       sy = view.getHeight() / ih;
-                   }
-                   const auto global =
-                       view.localPointToGlobal(juce::Point<float>(
-                           (float)((double)args[0] * sx),
-                           (float)((double)args[1] * sy)));
-                   juce::Desktop::setMousePosition(global.roundToInt());
-                   completion(true);
-                 });
+  bindWindowVerb(
+      "warpPointer", 2, false, [this](const Args& args, Completion completion) {
+        if (web_browser_ == nullptr) {
+          completion(false);
+          return;
+        }
+        auto& view = *web_browser_;
+        double sx = 1.0, sy = 1.0;
+        if (args.size() >= 4) {
+          const double iw = (double)args[2];
+          const double ih = (double)args[3];
+          if (iw > 0 && view.getWidth() > 0) sx = view.getWidth() / iw;
+          if (ih > 0 && view.getHeight() > 0) sy = view.getHeight() / ih;
+        }
+        const auto global = view.localPointToGlobal(juce::Point<float>(
+            (float)((double)args[0] * sx), (float)((double)args[1] * sy)));
+        juce::Desktop::setMousePosition(global.roundToInt());
+        completion(true);
+      });
   return methods;
 }
 
@@ -178,7 +174,8 @@ namespace {
 bool wantsBrowserUi(const juce::StringArray& args) {
   if (args.contains("--webview")) return false;
   if (args.contains("--browser-ui")) return true;
-  const auto ui = juce::SystemStats::getEnvironmentVariable("CELESTRIAN_UI", "");
+  const auto ui =
+      juce::SystemStats::getEnvironmentVariable("CELESTRIAN_UI", "");
   if (ui == "webview") return false;
   if (ui == "browser") return true;
 #if JUCE_LINUX
@@ -210,7 +207,8 @@ MainComponent::MainComponent() {
     }
   }
   if (browser_ui_ == nullptr) {
-    web_browser_ = std::make_unique<juce::WebBrowserComponent>(browserOptions());
+    web_browser_ =
+        std::make_unique<juce::WebBrowserComponent>(browserOptions());
     addAndMakeVisible(*web_browser_);
     juce::String url = juce::WebBrowserComponent::getResourceProviderRoot();
     if (debug_ui) {

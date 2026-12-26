@@ -124,6 +124,121 @@ class FitStopTests : public juce::UnitTest {
       expectEquals(clip->getLoopEnd(), (int64_t)0, "no loop");
       expectEquals(frameOf(*engine), 4 * Q, "the frame stays 4Q");
     }
+
+    beginTest(
+        "a second stop while PendingStop commits on the next block and "
+        "snaps back to fit the frame");
+    {
+      int64_t Q = 0;
+      auto engine = fourQFrame(*this, Q);
+      const int64_t frame_before = frameOf(*engine);
+      const juce::String id = test_utils::addNode(*engine, "clip");
+      engine->startRecordingInNode(id);
+      for (int i = 0; i < 4000; ++i) {
+        ClipNode* clip = test_utils::clipOf(*engine, id);
+        if (clip != nullptr && clip->isRecording() && !clip->isPendingStart())
+          break;
+        driveEngine(*engine, 64, 64);
+      }
+      // 2.3Q over 4Q: first stop queues PendingStop targeting 4Q.
+      driveEngine(*engine, 2 * Q + Q * 3 / 10, 64);
+      engine->stopRecordingInNode(id);
+      driveEngine(*engine, 64, 64);  // enters PendingStop
+      ClipNode* clip = test_utils::clipOf(*engine, id);
+      expect(clip != nullptr && clip->isAwaitingStop(), "in PendingStop");
+      const int64_t len_before = clip->live_duration_samples.load();
+
+      // Second stop commits on the very next block and snaps back to 2Q.
+      engine->stopRecordingInNode(id);
+      driveEngine(*engine, 64, 64);
+      expect(test_utils::isClipCommitted(*engine, id),
+             "committed on next block");
+      driveEngine(*engine, 256, 64);  // reconcileTakes runs
+      clip = test_utils::clipOf(*engine, id);
+      expectEquals(clip->getIntrinsicDuration(), len_before,
+                   "raw tail preserved at block top");
+      expectEquals(clip->getLoopStart(), (int64_t)0);
+      expectEquals(clip->getLoopEnd(), 2 * Q,
+                   "snapped back to largest divisor <= L");
+      expectEquals(frameOf(*engine), frame_before, "the frame stays 4Q");
+    }
+
+    beginTest(
+        "a multi-mic group snap-back loops the group, not individual clips");
+    {
+      int64_t Q = 0;
+      auto engine = fourQFrame(*this, Q);
+      const int64_t frame_before = frameOf(*engine);
+      const juce::String grp = test_utils::addNode(*engine, "stack");
+      const juce::String c1 = test_utils::addNode(*engine, "clip", grp);
+      const juce::String c2 = test_utils::addNode(*engine, "clip", grp);
+      engine->startRecordingInNode(grp);
+      for (int i = 0; i < 4000; ++i) {
+        ClipNode* clip = test_utils::clipOf(*engine, c1);
+        if (clip != nullptr && clip->isRecording() && !clip->isPendingStart())
+          break;
+        driveEngine(*engine, 64, 64);
+      }
+      // 5.3Q over 4Q: snaps back to 4Q.
+      driveEngine(*engine, 5 * Q + Q * 3 / 10, 64);
+      engine->stopRecordingInNode(grp);
+      for (int i = 0; i < 4000 && !test_utils::isClipCommitted(*engine, c1);
+           ++i) {
+        driveEngine(*engine, 64, 64);
+      }
+      driveEngine(*engine, 256, 64);
+      AudioNode* group_node = engine->findNodeByUuidForTest(grp);
+      expect(group_node != nullptr);
+      expectEquals(group_node->getLoopStart(), (int64_t)0);
+      expectEquals(group_node->getLoopEnd(), 4 * Q, "group wears the loop");
+      expectEquals(test_utils::clipOf(*engine, c1)->getLoopEnd(), (int64_t)0,
+                   "child 1 has no separate loop");
+      expectEquals(test_utils::clipOf(*engine, c2)->getLoopEnd(), (int64_t)0,
+                   "child 2 has no separate loop");
+      expectEquals(frameOf(*engine), frame_before, "the frame stays 4Q");
+    }
+
+    beginTest(
+        "Auto-Pocket still runs on a take that snapped back (machine-authored "
+        "loop is refined, not treated as a user edit)");
+    {
+      int64_t Q = 0;
+      auto engine = fourQFrame(*this, Q);
+      const juce::String id = test_utils::addNode(*engine, "clip");
+      // Ask Pocket for a 4Q loop on a 6Q take (5.3Q -> commits 6Q, snaps
+      // back to [0, 4Q)). Even if the silent take causes Pocket to refuse
+      // or pick, startAutoPocket MUST run and publish a Pocket verdict
+      // instead of skipping because storedMap().n > 0.
+      engine->setPocket(id, true, 4);
+      engine->startRecordingInNode(id);
+      for (int i = 0; i < 4000; ++i) {
+        ClipNode* clip = test_utils::clipOf(*engine, id);
+        if (clip != nullptr && clip->isRecording() && !clip->isPendingStart())
+          break;
+        driveEngine(*engine, 64, 64);
+      }
+      // Feed a rhythmic pulse every Q so Pocket has real onsets to measure.
+      const int64_t target = 5 * Q + Q * 3 / 10;
+      for (int64_t done = 0; done < target; done += 64) {
+        const bool hit = (done % Q) < 64;
+        std::vector<float> buf(64, hit ? 0.8f : 0.0f);
+        const float* in[1] = {buf.data()};
+        float out0[64] = {};
+        float* out[1] = {out0};
+        engine->audioDeviceIOCallbackWithContext(in, 1, out, 1, 64, {});
+      }
+      engine->stopRecordingInNode(id);
+      for (int i = 0; i < 4000 && !test_utils::isClipCommitted(*engine, id);
+           ++i) {
+        driveEngine(*engine, 64, 64);
+      }
+      driveEngine(*engine, 256, 64);  // reconcileTakes + startAutoPocket
+      ClipNode* clip = test_utils::clipOf(*engine, id);
+      expectEquals(clip->getLoopEnd(), 4 * Q, "snapped back initially");
+      engine->finishPocketJobsForTest();
+      expect(clip->pocketVerdict().isNotEmpty(),
+             "Auto-Pocket ran despite the snap-back loop");
+    }
   }
 };
 

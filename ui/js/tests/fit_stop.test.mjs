@@ -64,3 +64,52 @@ test('a take shorter than the cycle runs on to the next divisor', async () => {
     assert.equal(published(id).duration, 4 * Q);
     assert.equal(frameOf(), 4 * Q);
 });
+
+test('a second stop while awaiting stop commits on the next block and snaps back', async () => {
+    const Q = await fourQFrame();
+    const id = await callNative('createNode', 'clip', '');
+    await callNative('startRecordingInNode', id);
+    // Advance until capturing (~2.3Q captured, waiting for 4Q after first stop).
+    advanceBy(Math.round(3.3 * Q));
+    await callNative('stopRecordingInNode', id, false);
+    assert.equal(published(id).isAwaitingStop, true);
+    const liveBefore = published(id).duration;
+    // Second stop commits on the very next block and snaps back to 2Q.
+    await callNative('stopRecordingInNode', id, false);
+    advanceBy(64);
+    const n = published(id);
+    assert.equal(n.isRecording, false, 'committed on next block');
+    assert.equal(n.duration, liveBefore, 'raw tail kept');
+    assert.equal(n.loopStart, 0);
+    assert.equal(n.loopEnd, 2 * Q, 'snapped back to divisor <= L');
+    assert.equal(frameOf(), 4 * Q, 'frame stays 4Q');
+});
+
+test('a multi-mic group snap-back loops the group rather than each child', async () => {
+    const Q = await fourQFrame();
+    const grp = await callNative('createNode', 'stack', '');
+    const c1 = await callNative('createNode', 'clip', grp);
+    const c2 = await callNative('createNode', 'clip', grp);
+    await callNative('startRecordingInNode', grp);
+    advanceBy(Math.round(5.3 * Q));
+    await callNative('stopRecordingInNode', grp, false);
+    advanceBy(10 * Q);
+    assert.equal(published(grp).loopStart, 0);
+    assert.equal(published(grp).loopEnd, 4 * Q, 'group wears the snap-back loop');
+    assert.ok(!(published(c1).loopEnd > 0), 'child 1 has no separate loop');
+    assert.ok(!(published(c2).loopEnd > 0), 'child 2 has no separate loop');
+    assert.equal(frameOf(), 4 * Q, 'frame stays 4Q');
+});
+
+test('Auto-Pocket still runs on a take that snapped back', async () => {
+    const Q = await fourQFrame();
+    const id = await callNative('createNode', 'clip', '');
+    await callNative('setPocket', id, true, 4);
+    await callNative('startRecordingInNode', id);
+    advanceBy(Math.round(6.3 * Q));  // 5.3–6.3Q captured -> commits 6–7Q, snaps back to 4Q
+    await callNative('stopRecordingInNode', id, false);
+    advanceBy(10 * Q);
+    const n = published(id);
+    assert.ok(n.pocket && n.pocket.verdict && n.pocket.verdict.length > 0,
+        'Auto-Pocket ran despite snap-back');
+});

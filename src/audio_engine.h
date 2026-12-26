@@ -1155,8 +1155,13 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool applyPocketPick(celestrian::AudioNode& node, PocketState& state,
                        int index, int length);
   /** After a first take settles: start the auto-pick of every lit node
-   * the take is the whole of (pocket.md §2.3). */
-  void startAutoPocket(const std::vector<celestrian::ClipNode*>& clips);
+   * the take is the whole of (pocket.md §2.3). `snap_back_maps` names any
+   * machine-authored snap-back loop applied to a node by this take so
+   * Pocket can refine it once its measurement lands. */
+  void startAutoPocket(
+      const std::vector<celestrian::ClipNode*>& clips,
+      const std::map<juce::String, celestrian::timing::TimeMap>&
+          snap_back_maps = {});
   /** Message thread: land the auto-picks the worker has finished. */
   void drainPocketJobs();
   std::map<juce::String, std::shared_ptr<PocketState>> pocket_cache_;

@@ -188,6 +188,33 @@ export function fitStopTarget(recordedLength, quantum, cycle) {
 }
 
 /**
+ * DOUBLE-STOP SNAP-BACK (timing::immediateStopLoopEnd; owner ruling
+ * 2026-12-25): a second stop while in PendingStop commits at the current
+ * head `recordedLength` and loops [0, loopEnd) to stay on-grid (and fit
+ * `cycle` when `!free`). Returns 0 when no snap-back loop is needed.
+ */
+export function immediateStopLoopEnd(recordedLength, quantum, cycle, free = false) {
+    if (!(quantum > 0) || recordedLength < quantum) return 0;
+    let target = Math.floor(recordedLength / quantum) * quantum;
+    if (!free && cycle > quantum && cycle % quantum === 0) {
+        if (recordedLength >= cycle) {
+            target = Math.floor(recordedLength / cycle) * cycle;
+        } else {
+            const cycleQ = cycle / quantum;
+            const maxK = Math.floor(recordedLength / quantum);
+            target = quantum;
+            for (let k = maxK; k >= 1; k--) {
+                if (cycleQ % k === 0) {
+                    target = k * quantum;
+                    break;
+                }
+            }
+        }
+    }
+    return target < recordedLength ? target : 0;
+}
+
+/**
  * The hysteresis snap of an imported take's length
  * (timing::snapCommittedDuration).
  *
