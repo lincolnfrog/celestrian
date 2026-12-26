@@ -36,6 +36,12 @@ void dropTakeFromComp(ClipNode& clip, int gone) {
     clip.setCompCells({}, 0);
   }
 }
+
+void clearPocketVerdictsUp(celestrian::AudioNode& node) {
+  for (celestrian::AudioNode* n = &node; n != nullptr; n = n->parent.load()) {
+    n->clearPocketVerdict();
+  }
+}
 }  // namespace
 
 Edit AudioEngine::applyTake(Edit e) {
@@ -115,6 +121,7 @@ Edit AudioEngine::applyTake(Edit e) {
         }
       }
     }
+    clearPocketVerdictsUp(clip);
     inv.takes.push_back(std::move(out));
   }
   // What rides a performance, both ways: the island's (Q, zero) — a
@@ -161,6 +168,7 @@ Edit AudioEngine::applySelectTake(Edit e) {
   inv.uuid = e.uuid;
   inv.index = clip->activeTake();
   if (!clip->selectTake(e.index)) return {};
+  clearPocketVerdictsUp(*clip);
   return inv;
 }
 
@@ -194,6 +202,7 @@ Edit AudioEngine::applyDeleteTake(Edit e) {
     payload.state = clip->removeTake(gone);
     dropTakeFromComp(*clip, gone);
     inv.takes.push_back(std::move(payload));
+    clearPocketVerdictsUp(*clip);
     return inv;
   }
   // With a payload: the record goes back where it was.
@@ -208,6 +217,7 @@ Edit AudioEngine::applyDeleteTake(Edit e) {
     clip->setCompCells(payload.cells, payload.cell_len, payload.cell_off);
   }
   inv.index = payload.take_index;
+  clearPocketVerdictsUp(*clip);
   return inv;
 }
 
@@ -220,5 +230,6 @@ Edit AudioEngine::applyComp(Edit e) {
   inv.cell_len = clip->compCellLength();
   inv.cell_off = clip->compCellOffset();
   clip->setCompCells(e.cells, e.cell_len, e.cell_off);
+  clearPocketVerdictsUp(*clip);
   return inv;
 }

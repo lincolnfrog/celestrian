@@ -205,6 +205,7 @@ bool AudioEngine::loadSession(const juce::String& path) {
   publishGraph();
 
   clearHistory();
+  resetPocketState();
   markSessionDirty();
   // A loaded island is not a move: the drift log starts over.
   origin_marks_.clear();

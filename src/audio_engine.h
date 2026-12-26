@@ -1153,7 +1153,11 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void startAutoPocket(const std::vector<celestrian::ClipNode*>& clips);
   /** Message thread: land the auto-picks the worker has finished. */
   void drainPocketJobs();
+  /** Drop cached measurements and invalidate in-flight auto-picks (on
+   * session load). */
+  void resetPocketState();
   std::map<juce::String, std::shared_ptr<PocketState>> pocket_cache_;
+  uint64_t pocket_session_gen_ = 0;
   std::mutex pocket_jobs_mutex_;
   std::vector<std::shared_ptr<PocketJob>> pocket_jobs_;  // in flight + done
   std::unique_ptr<juce::ThreadPool> pocket_pool_;

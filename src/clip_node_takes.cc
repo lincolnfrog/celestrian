@@ -120,6 +120,7 @@ void ClipNode::setCompCells(const std::vector<int>& cells, int64_t cell_len,
                             std::memory_order_relaxed);
     }
   });
+  bumpContentGeneration();
 }
 
 void ClipNode::shiftComp(int64_t delta) {
@@ -128,6 +129,7 @@ void ClipNode::shiftComp(int64_t delta) {
   take_lock_.write([&](int slot) {
     take_[slot].comp_off.store(moved, std::memory_order_relaxed);
   });
+  bumpContentGeneration();
 }
 
 std::vector<int> ClipNode::compCells() const {
@@ -175,6 +177,7 @@ ClipNode::TakeState ClipNode::exchangeLive(TakeState&& in) {
                                          : std::make_unique<MidiSequence>(0));
   out.buffer = swapContent(in.buffer != nullptr ? std::move(in.buffer)
                                                 : makeEmptyContent());
+  bumpContentGeneration();
   return out;
 }
 
@@ -383,6 +386,7 @@ void ClipNode::collapseContent(int64_t shift, int64_t len) {
     loop_top_.store(t - shift);
   }
   shiftComp(-shift);
+  bumpContentGeneration();
   take_files_dirty_ = true;
 }
 
@@ -397,6 +401,7 @@ void ClipNode::uncollapseContent(int64_t shift, int64_t old_duration) {
   shiftComp(shift);
   // Fully unwound — the content view back at 0 — is not collapsed.
   if (content_base_.load() == 0) collapsed_from_.store(0);
+  bumpContentGeneration();
   take_files_dirty_ = true;
 }
 
@@ -454,7 +459,9 @@ std::unique_ptr<juce::AudioBuffer<float>> ClipNode::spliceToMap(
   collapsed_from_.store(0);
   write_position.store(period);
   take_files_dirty_ = true;
-  return swapContent(std::move(spliced));
+  auto displaced = swapContent(std::move(spliced));
+  bumpContentGeneration();
+  return displaced;
 }
 
 std::unique_ptr<juce::AudioBuffer<float>> ClipNode::unspliceFromMap(
@@ -470,6 +477,7 @@ std::unique_ptr<juce::AudioBuffer<float>> ClipNode::unspliceFromMap(
   collapsed_from_.store(old_collapsed_from);
   write_position.store(old_recorded);
   take_files_dirty_ = true;
+  bumpContentGeneration();
   return displaced;
 }
 
@@ -535,6 +543,7 @@ void ClipNode::loadCommitted(const juce::AudioBuffer<float>& audio,
   write_position.store(audio.getNumSamples());
   take_context_cycle_.store(context_cycle);
   rec_state_.store((int)RecState::Idle);
+  bumpContentGeneration();
   is_playing.store(true);
 }
 
@@ -547,6 +556,7 @@ void ClipNode::loadCommittedMidi(std::vector<MidiEvent> events,
   write_position.store(duration_samples.load());
   take_context_cycle_.store(context_cycle);
   rec_state_.store((int)RecState::Idle);
+  bumpContentGeneration();
   is_playing.store(true);
 }
 

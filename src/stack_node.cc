@@ -311,8 +311,10 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
         const bool reads_ghost = above.kind == timing::SeamWindow::Tail ||
                                  above.kind == timing::SeamWindow::Lead;
         if (reads_ghost && seam.ghost && facts.fold.folds()) {
-          if (facts.seq != nullptr && facts.seq->any_cue) {
-            seam.ghost = false;  // a cue re-bases the clock: not followed
+          if (facts.seq != nullptr) {
+            // A song gates its children by the real clock (and a cue may
+            // re-base it): don't blend un-gated dry ghost audio across steps.
+            seam.ghost = false;
           } else {
             const timing::InnerAt g = timing::innerAt(
                 t + above.delta, facts.origin, facts.fold.eff, facts.fold.fold);

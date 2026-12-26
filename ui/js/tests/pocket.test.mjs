@@ -102,3 +102,41 @@ test('(d) refusals: too short, not one take, mid-take', async () => {
     assert.equal(await callNative('pocketPick', long, 0, 4), false, 'mid-take');
     assert.equal(await callNative('setPocket', long, true, 4), true, 'the fact stays live');
 });
+
+test('(e) negative index, bypassed region, and lit group + lit child', async () => {
+    await withQ();
+    const id = await recordTake('', 12000);
+    assert.equal(await callNative('pocketPick', id, -1, 4), false, 'negative index refused');
+    assert.equal(await callNative('pocketPick', id, 0, 4), true, 'picked');
+    assert.equal((await callNative('getPocketReport', id, 4)).playing, 0);
+    await callNative('toggleLoopWindow', id);
+    assert.equal((await callNative('getPocketReport', id, 4)).playing, -1, 'bypassed is not playing');
+    assert.equal(await callNative('pocketPick', id, 0, 4), true, 're-pick turns bypassed region back on');
+    assert.equal((await callNative('getPocketReport', id, 4)).playing, 0, 'playing again');
+
+    const g = await callNative('createNode', 'stack', '');
+    const c = await callNative('createNode', 'clip', g);
+    await callNative('setPocket', g, true, 4);
+    await callNative('setPocket', c, true, 4);
+    await callNative('startRecordingInNode', g);
+    advanceBy(12000 - 100);
+    await callNative('stopRecordingInNode', g);
+    advanceBy(2000);
+    assert.equal(regionOf(pub(g)), 1, 'outer group gets the region');
+    assert.equal(regionOf(pub(c)), 0, 'child does not get a stacked region');
+    await callNative('undo');
+    await callNative('setLoopPoints', c, 0, 4000);
+    assert.equal(await callNative('pocketPick', g, 0, 4), false, 'mapped child blocks group pick');
+
+    // Group refused as too short -> lit child still gets its own auto-pick.
+    const g2 = await callNative('createNode', 'stack', '');
+    const c2 = await callNative('createNode', 'clip', g2);
+    await callNative('setPocket', g2, true, 16);
+    await callNative('setPocket', c2, true, 4);
+    await callNative('startRecordingInNode', g2);
+    advanceBy(12000 - 100);
+    await callNative('stopRecordingInNode', g2);
+    advanceBy(2000);
+    assert.equal(regionOf(pub(g2)), 0, 'group refused as too short');
+    assert.equal(regionOf(pub(c2)), 1, 'child still got its 4Q auto-pick');
+});

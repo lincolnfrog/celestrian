@@ -13,6 +13,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include <map>
+
 namespace celestrian {
 
 class InputNames {
@@ -24,6 +26,11 @@ class InputNames {
                                 const juce::String& device) {
     return type + "|" + device;
   }
+
+  /** All user labels stored for `device_key` (driver channel -> label), read
+   * in a single file load. */
+  std::map<juce::String, juce::String> labelsForDevice(
+      const juce::String& device_key) const;
 
   /** The user's label for `channel` on `device_key`, or "" if none. */
   juce::String label(const juce::String& device_key,

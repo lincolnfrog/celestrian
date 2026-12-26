@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "../audio_engine.h"
 #include "../clip_node.h"
@@ -39,11 +40,12 @@ struct PocketKey {
   struct Member {
     juce::String uuid;
     int take = 0;
+    uint64_t content_gen = 0;
     int64_t base = 0;
     int64_t align = 0;
     bool polarity = false;
     float gain = 1.0f;
-    const void* content = nullptr;  // only for the copy, never compared
+    const ClipNode* clip = nullptr;  // only for the copy, never compared
   };
   std::vector<Member> members;
   int64_t duration = 0;
@@ -59,7 +61,8 @@ struct PocketKey {
     }
     for (size_t i = 0; i < members.size(); ++i) {
       const Member &a = members[i], &b = o.members[i];
-      if (a.uuid != b.uuid || a.take != b.take || a.base != b.base ||
+      if (a.uuid != b.uuid || a.take != b.take ||
+          a.content_gen != b.content_gen || a.base != b.base ||
           a.align != b.align || a.polarity != b.polarity || a.gain != b.gain) {
         return false;
       }
@@ -108,6 +111,10 @@ PocketKey keyOf(AudioNode& node, const StackNode& root, juce::String& why) {
         why = child->getName() + " is not an audio loop";
         return key;
       }
+      if (child->storedMap().n > 0) {
+        why = child->getName() + " has its own loop region";
+        return key;
+      }
       clips.push_back(static_cast<ClipNode*>(child.get()));
     }
     if (clips.empty()) {
@@ -147,11 +154,12 @@ PocketKey keyOf(AudioNode& node, const StackNode& root, juce::String& why) {
     PocketKey::Member m;
     m.uuid = clip->getUuid();
     m.take = clip->activeTake();
+    m.content_gen = clip->contentGeneration();
     m.base = clip->getContentBase();
     m.align = unaligned ? 0 : clip->align();
     m.polarity = !unaligned && clip->polarity();
     m.gain = clip->gain.load();
-    m.content = &clip->activeContent();
+    m.clip = clip;
     key.members.push_back(m);
   }
   key.duration = D;
@@ -169,16 +177,44 @@ std::vector<float> monoSum(const PocketKey& key) {
   const int64_t D = key.duration;
   std::vector<float> sum((size_t)D, 0.0f);
   for (const auto& m : key.members) {
-    const auto& buffer =
-        *static_cast<const juce::AudioBuffer<float>*>(m.content);
-    const int channels = std::min(2, buffer.getNumChannels());
-    if (channels <= 0 || buffer.getNumSamples() < m.base + D) continue;
-    const float g = (m.polarity ? -m.gain : m.gain) / (float)channels;
-    for (int c = 0; c < channels; ++c) {
-      const float* src = buffer.getReadPointer(c) + m.base;
+    if (m.clip == nullptr) continue;
+    const auto& buffer = m.clip->activeContent();
+    const int64_t comp_len = m.clip->compCellLength();
+    const int64_t comp_off = m.clip->compCellOffset();
+    const std::vector<int> comp_cells =
+        comp_len > 0 ? m.clip->compCells() : std::vector<int>{};
+    if (comp_cells.empty()) {
+      const int channels = std::min(2, buffer.getNumChannels());
+      if (channels <= 0 || buffer.getNumSamples() < m.base + D) continue;
+      const float g = (m.polarity ? -m.gain : m.gain) / (float)channels;
+      for (int c = 0; c < channels; ++c) {
+        const float* src = buffer.getReadPointer(c) + m.base;
+        for (int64_t i = 0; i < D; ++i) {
+          const int64_t r = celestrian::timing::posMod(i + m.align, D);
+          sum[(size_t)i] += g * src[r];
+        }
+      }
+    } else {
       for (int64_t i = 0; i < D; ++i) {
+        const juce::AudioBuffer<float>* buf = &buffer;
+        if (i >= comp_off) {
+          const int64_t cell = (i - comp_off) / comp_len;
+          if (cell >= 0 && cell < (int64_t)comp_cells.size()) {
+            const int pick = comp_cells[(size_t)cell];
+            if (const auto* taken = m.clip->takeBuffer(pick);
+                taken != nullptr && taken->getNumChannels() > 0 &&
+                taken->getNumSamples() >= m.base + D) {
+              buf = taken;
+            }
+          }
+        }
+        const int channels = std::min(2, buf->getNumChannels());
+        if (channels <= 0 || buf->getNumSamples() < m.base + D) continue;
+        const float g = (m.polarity ? -m.gain : m.gain) / (float)channels;
         const int64_t r = celestrian::timing::posMod(i + m.align, D);
-        sum[(size_t)i] += g * src[r];
+        for (int c = 0; c < channels; ++c) {
+          sum[(size_t)i] += g * buf->getReadPointer(c)[m.base + r];
+        }
       }
     }
   }
@@ -200,6 +236,17 @@ celestrian::timing::TimeMap mapOf(const pocket::Candidate& c) {
     map.segs[map.n++] = {piece.start, piece.end};
   }
   return map;
+}
+
+bool sameSegments(const celestrian::timing::TimeMap& a,
+                  const celestrian::timing::TimeMap& b) {
+  if (a.n != b.n) return false;
+  for (int s = 0; s < a.n; ++s) {
+    if (a.segs[s].start != b.segs[s].start || a.segs[s].end != b.segs[s].end) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** The tail of a refusal's verdict (pocket.md §3.7). */
@@ -236,6 +283,7 @@ struct AudioEngine::PocketState {
 struct AudioEngine::PocketJob {
   juce::String uuid;
   int length = 0;  // the node's own when the job began (0 = default)
+  uint64_t session_gen = 0;
   std::shared_ptr<PocketState> state;  // the key on start; all once done
   std::vector<float> sum;
   std::atomic<bool> done{false};
@@ -297,7 +345,20 @@ bool AudioEngine::applyPocketPick(AudioNode& node, PocketState& state,
     return false;
   }
   const pocket::Candidate& c = candidates[(size_t)index];
-  if (!commitMap(node, mapOf(c), /*live=*/false, c.top)) return false;
+  const celestrian::timing::TimeMap map = mapOf(c);
+  if (!commitMap(node, map, /*live=*/false, c.top)) {
+    if (sameSegments(node.storedMap(), map)) {
+      if (node.isLoopWindowBypassed()) {
+        // Re-picking a bypassed candidate turns the loop window back on.
+        if (!toggleLoopWindow(node.getUuid())) return false;
+        node.setPocketVerdict(utf8(pocket::verdictOf(m, c)));
+        return true;
+      }
+      // Clear any stale refusal verdict so the UI reads an identity cleanly.
+      node.setPocketVerdict(utf8(pocket::verdictOf(m, c)));
+    }
+    return false;
+  }
   node.setPocketVerdict(utf8(pocket::verdictOf(m, c)));
   return true;
 }
@@ -364,18 +425,15 @@ juce::var AudioEngine::getPocketReport(const juce::String& uuid, int length) {
   }
   o->setProperty("grooves", grooves);
   const celestrian::timing::TimeMap stored = node->storedMap();
+  const bool region_active = !node->isLoopWindowBypassed();
   int playing = -1;
   juce::Array<juce::var> list;
   const auto& candidates = state->candidates(len);
   for (size_t i = 0; i < candidates.size(); ++i) {
     const pocket::Candidate& c = candidates[i];
-    const celestrian::timing::TimeMap map = mapOf(c);
-    bool same = map.n == stored.n;
-    for (int s = 0; same && s < map.n; ++s) {
-      same = map.segs[s].start == stored.segs[s].start &&
-             map.segs[s].end == stored.segs[s].end;
+    if (region_active && playing < 0 && sameSegments(mapOf(c), stored)) {
+      playing = (int)i;
     }
-    if (same && playing < 0) playing = (int)i;
     auto* co = new juce::DynamicObject();
     juce::Array<juce::var> cs, pieces, seams;
     for (int cell : c.cells) cs.add(cell);
@@ -417,26 +475,36 @@ juce::var AudioEngine::getPocketReport(const juce::String& uuid, int length) {
 
 void AudioEngine::startAutoPocket(const std::vector<ClipNode*>& clips) {
   if (clips.empty()) return;
-  // The lit nodes the take may be the whole of: each clip, and every
-  // group above it short of the root.
+  // The lit nodes the take may be the whole of: outermost first, so a lit
+  // group owning the whole take wins over lit child clips beneath it
+  // (avoiding stacked child + group regions).
   std::vector<AudioNode*> lit;
   for (ClipNode* clip : clips) {
+    std::vector<AudioNode*> chain;
     for (AudioNode* n = clip; n != nullptr && n != root_node.get();
          n = n->parent.load()) {
-      if (n->pocketAuto() && std::find(lit.begin(), lit.end(), n) == lit.end())
-        lit.push_back(n);
+      if (n->pocketAuto()) chain.push_back(n);
+    }
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+      if (std::find(lit.begin(), lit.end(), *it) == lit.end())
+        lit.push_back(*it);
     }
   }
+  std::set<juce::String> covered;
   for (AudioNode* node : lit) {
     // No region stored: a region is the user's, or an earlier pick's.
     if (node->storedMap().n > 0) continue;
     juce::String why;
     PocketKey key = keyOf(*node, *root_node, why);
     if (key.members.empty()) continue;
-    // Every track of the node's take is of THIS take (its clips are
-    // every committed clip beneath the node, as one take).
+    // Every track of the node's take is of THIS take, and not already
+    // claimed by a lit ancestor group.
     bool all_new = true;
     for (const auto& m : key.members) {
+      if (covered.count(m.uuid) > 0) {
+        all_new = false;
+        break;
+      }
       bool found = false;
       for (ClipNode* clip : clips) found = found || clip->getUuid() == m.uuid;
       all_new = all_new && found;
@@ -449,9 +517,11 @@ void AudioEngine::startAutoPocket(const std::vector<ClipNode*>& clips) {
           juce::String(node->pocketLength()) + "Q" + kLeftAsPlayed);
       continue;
     }
+    for (const auto& m : key.members) covered.insert(m.uuid);
     auto job = std::make_shared<PocketJob>();
     job->uuid = node->getUuid();
     job->length = node->pocketLength();
+    job->session_gen = pocket_session_gen_;
     job->state = std::make_shared<PocketState>();
     job->sum = monoSum(key);  // copied here: compaction may move the take
     job->state->key = std::move(key);
@@ -495,6 +565,7 @@ void AudioEngine::drainPocketJobs() {
     }
   }
   for (const auto& job : finished) {
+    if (job->session_gen != pocket_session_gen_) continue;
     AudioNode* node = findNodeByUuid(job->uuid);
     if (node == nullptr || !node->pocketAuto()) continue;
     // Still the take it measured, and still no region: an undo, a new
@@ -506,14 +577,77 @@ void AudioEngine::drainPocketJobs() {
     // An arm meanwhile: dropped (pocket.md §6), Pick now is one press
     // later. The measurement stays cached for it.
     if (refusedUnderLiveTake("pocketPick")) continue;
-    applyPocketPick(*node, *job->state, 0,
-                    lengthFor(job->state->measurement, 0, job->length));
+    const int len = lengthFor(job->state->measurement, 0, node->pocketLength());
+    if (!applyPocketPick(*node, *job->state, 0, len) &&
+        node->getNodeType() == celestrian::NodeType::Stack &&
+        node->storedMap().n == 0) {
+      // Group pick was refused in the worker: let any lit child clip beneath
+      // it still take its own auto-pick.
+      std::vector<ClipNode*> fallback;
+      for (const auto& m : job->state->key.members) {
+        if (auto* clip = dynamic_cast<ClipNode*>(findNodeByUuid(m.uuid))) {
+          if (clip->pocketAuto() && clip->storedMap().n == 0)
+            fallback.push_back(clip);
+        }
+      }
+      for (ClipNode* clip : fallback) {
+        juce::String clip_why;
+        PocketKey ckey = keyOf(*clip, *root_node, clip_why);
+        if (ckey.members.empty()) continue;
+        const int cells = (int)(ckey.duration / ckey.quantum);
+        if (clip->pocketLength() > 0 && cells < clip->pocketLength() + 2) {
+          clip->setPocketVerdict("Pocket: the take is " + juce::String(cells) +
+                                 "Q, too short for " +
+                                 juce::String(clip->pocketLength()) + "Q" +
+                                 kLeftAsPlayed);
+          continue;
+        }
+        auto cjob = std::make_shared<PocketJob>();
+        cjob->uuid = clip->getUuid();
+        cjob->length = clip->pocketLength();
+        cjob->session_gen = pocket_session_gen_;
+        cjob->state = std::make_shared<PocketState>();
+        cjob->sum = monoSum(ckey);
+        cjob->state->key = std::move(ckey);
+        {
+          const std::lock_guard<std::mutex> lock(pocket_jobs_mutex_);
+          pocket_jobs_.push_back(cjob);
+        }
+        if (pocket_pool_ == nullptr)
+          pocket_pool_ = std::make_unique<juce::ThreadPool>(1);
+        pocket_pool_->addJob([cjob] {
+          const PocketKey& k = cjob->state->key;
+          pocket::Take take;
+          take.samples = cjob->sum.data();
+          take.sample_count = (int64_t)cjob->sum.size();
+          take.sample_rate = k.sample_rate;
+          take.quantum = k.quantum;
+          take.company_cells = k.company_cells;
+          cjob->state->measurement = pocket::measure(take);
+          const int clen = lengthFor(cjob->state->measurement, 0, cjob->length);
+          if (cjob->state->measurement.refusal == pocket::Refusal::NONE)
+            cjob->state->candidates(clen);
+          cjob->sum.clear();
+          cjob->sum.shrink_to_fit();
+          cjob->done.store(true);
+        });
+      }
+    }
   }
 }
 
+void AudioEngine::resetPocketState() {
+  pocket_cache_.clear();
+  ++pocket_session_gen_;
+}
+
 void AudioEngine::finishPocketJobsForTest() {
-  if (pocket_pool_ != nullptr) {
-    while (pocket_pool_->getNumJobs() > 0) juce::Thread::sleep(1);
+  for (;;) {
+    if (pocket_pool_ != nullptr) {
+      while (pocket_pool_->getNumJobs() > 0) juce::Thread::sleep(1);
+    }
+    drainPocketJobs();
+    const std::lock_guard<std::mutex> lock(pocket_jobs_mutex_);
+    if (pocket_jobs_.empty()) break;
   }
-  drainPocketJobs();
 }
