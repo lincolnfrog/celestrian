@@ -111,6 +111,8 @@ test('(e) negative index, bypassed region, and lit group + lit child', async () 
     assert.equal((await callNative('getPocketReport', id, 4)).playing, 0);
     await callNative('toggleLoopWindow', id);
     assert.equal((await callNative('getPocketReport', id, 4)).playing, -1, 'bypassed is not playing');
+    assert.equal(await callNative('pocketPick', id, 0, 4), true, 're-pick turns bypassed region back on');
+    assert.equal((await callNative('getPocketReport', id, 4)).playing, 0, 'playing again');
 
     const g = await callNative('createNode', 'stack', '');
     const c = await callNative('createNode', 'clip', g);
@@ -125,4 +127,16 @@ test('(e) negative index, bypassed region, and lit group + lit child', async () 
     await callNative('undo');
     await callNative('setLoopPoints', c, 0, 4000);
     assert.equal(await callNative('pocketPick', g, 0, 4), false, 'mapped child blocks group pick');
+
+    // Group refused as too short -> lit child still gets its own auto-pick.
+    const g2 = await callNative('createNode', 'stack', '');
+    const c2 = await callNative('createNode', 'clip', g2);
+    await callNative('setPocket', g2, true, 16);
+    await callNative('setPocket', c2, true, 4);
+    await callNative('startRecordingInNode', g2);
+    advanceBy(12000 - 100);
+    await callNative('stopRecordingInNode', g2);
+    advanceBy(2000);
+    assert.equal(regionOf(pub(g2)), 0, 'group refused as too short');
+    assert.equal(regionOf(pub(c2)), 1, 'child still got its 4Q auto-pick');
 });

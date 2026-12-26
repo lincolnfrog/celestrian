@@ -185,6 +185,12 @@ function pick(node, index, length) {
     const c = m.candidates[index];
     if (!c) return false;
     if (plays(storedMap(node), c)) {
+        if (node.loopBypassed) {
+            node.loopBypassed = false;
+            node.storedTop = c.top;
+            verdictOn(c.verdict);
+            return true;
+        }
         verdictOn(c.verdict);
         return false;
     }
@@ -248,8 +254,10 @@ export function autoPocket(clips) {
         if (storedMap(node).segs.length > 0) continue;
         const take = pocketTake(node);
         if (take.why || !take.clips.every(c => ids.has(c.id) && !covered.has(c.id))) continue;
-        for (const c of take.clips) covered.add(c.id);
-        landed = pick(node, 0, 0) || landed;
+        if (pick(node, 0, 0)) {
+            for (const c of take.clips) covered.add(c.id);
+            landed = true;
+        }
     }
     return landed;
 }

@@ -219,6 +219,11 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
     const bool anchored = stack == nullptr || target.isAnchored();
     const int64_t origin =
         anchored ? target.origin_samples.load() : root_node->getZero();
+    const auto zeroFor = [&](int64_t base_origin) {
+      const int64_t a0 = map.mapOffset(0);
+      const int64_t h = top.has_value() ? map.heardOffsetOf(*top) : -1;
+      return base_origin + a0 + (h >= 0 ? h : 0);
+    };
     e.setsIsland = true;
     if (map.n == 0) {
       // CLEARED: the whole take (or the group's whole inner cycle) is
@@ -233,7 +238,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
       // — and company that no longer fits the grid drifts
       // (period_law.h).
       e.iq = map.period();
-      e.izero = origin + top.value_or(map.mapOffset(0));
+      e.izero = zeroFor(origin);
     } else {
       // SOLE: the origin re-anchors so the audio flows through the trim,
       // and the grid derives from it. A stack's origin moves its whole
@@ -245,7 +250,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
         e.liftsAncestors = true;
       }
       e.iq = map.period();
-      e.izero = re_anchored + top.value_or(map.mapOffset(0));
+      e.izero = zeroFor(re_anchored);
     }
     if (stack != nullptr) attachMembersWholeRiders(*stack, e);
   } else if (duration > 0) {
