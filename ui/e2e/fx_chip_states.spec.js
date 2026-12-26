@@ -89,8 +89,7 @@ test.describe('Plugin chip states', () => {
             'the chain plays on without it');
         // It is loaded all the same: its own editor still opens.
         const asked = recordEditorCalls(page);
-        const at = await name.boundingBox();
-        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await name.click();
         await consoleDrained(page);
         expect(asked.length).toBe(1);
 
@@ -100,7 +99,7 @@ test.describe('Plugin chip states', () => {
         await expect(chip).toHaveClass(/\bmissing\b/);
         await expect(chip).not.toHaveClass(/\bunsupported\b/);
         await expect(badge).toHaveAttribute('title', '');
-        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await name.click({ force: true });
         await consoleDrained(page);
         expect(asked.length).toBe(1);
 
