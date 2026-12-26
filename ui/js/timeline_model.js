@@ -159,6 +159,62 @@ export function nextStopBoundary(recordedLength, quantum) {
 }
 
 /**
+ * THE FITTING STOP (timing::fitStopTarget; owner ruling 2026-12-22): a
+ * plain take over a frame `cycle` lands on a length that fits it — the
+ * next whole-Q divisor when shorter than the cycle, else the nearest
+ * multiple. A multiple BEHIND the head is a snap-back: recording runs to
+ * the next whole Q (the tail is kept) and the take loops [0, loopEnd).
+ *
+ * @returns {{boundary: number, loopEnd: number}} loopEnd 0: no snap-back
+ */
+export function fitStopTarget(recordedLength, quantum, cycle) {
+    const plain = nextStopBoundary(recordedLength, quantum);
+    if (!(quantum > 0) || !(cycle > quantum) || cycle % quantum !== 0 ||
+        recordedLength < subdivisionSamples(quantum, 2)) {
+        return { boundary: plain, loopEnd: 0 };
+    }
+    const L = recordedLength;
+    if (L < cycle) {
+        const cycleQ = cycle / quantum;
+        for (let k = Math.floor(L / quantum) + 1; k <= cycleQ; k++) {
+            if (cycleQ % k === 0) return { boundary: k * quantum, loopEnd: 0 };
+        }
+        return { boundary: cycle, loopEnd: 0 };
+    }
+    const back = Math.floor(L / cycle) * cycle;
+    const fwd = back + cycle;
+    if (L - back < fwd - L) return { boundary: plain, loopEnd: back };
+    return { boundary: fwd, loopEnd: 0 };
+}
+
+/**
+ * DOUBLE-STOP SNAP-BACK (timing::immediateStopLoopEnd; owner ruling
+ * 2026-12-25): a second stop while in PendingStop commits at the current
+ * head `recordedLength` and loops [0, loopEnd) to stay on-grid (and fit
+ * `cycle` when `!free`). Returns 0 when no snap-back loop is needed.
+ */
+export function immediateStopLoopEnd(recordedLength, quantum, cycle, free = false) {
+    if (!(quantum > 0) || recordedLength < quantum) return 0;
+    let target = Math.floor(recordedLength / quantum) * quantum;
+    if (!free && cycle > quantum && cycle % quantum === 0) {
+        if (recordedLength >= cycle) {
+            target = Math.floor(recordedLength / cycle) * cycle;
+        } else {
+            const cycleQ = cycle / quantum;
+            const maxK = Math.floor(recordedLength / quantum);
+            target = quantum;
+            for (let k = maxK; k >= 1; k--) {
+                if (cycleQ % k === 0) {
+                    target = k * quantum;
+                    break;
+                }
+            }
+        }
+    }
+    return target < recordedLength ? target : 0;
+}
+
+/**
  * The hysteresis snap of an imported take's length
  * (timing::snapCommittedDuration).
  *

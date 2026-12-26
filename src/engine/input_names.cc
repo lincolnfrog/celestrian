@@ -9,6 +9,20 @@ juce::var InputNames::load() const {
   return juce::JSON::parse(file_.loadFileAsString());
 }
 
+std::map<juce::String, juce::String> InputNames::labelsForDevice(
+    const juce::String& device_key) const {
+  std::map<juce::String, juce::String> out;
+  const juce::var root = load();
+  const juce::var device = root.getProperty(device_key, {});
+  if (auto* obj = device.getDynamicObject()) {
+    for (const auto& entry : obj->getProperties()) {
+      const juce::String val = entry.value.toString();
+      if (val.isNotEmpty()) out[entry.name.toString()] = val;
+    }
+  }
+  return out;
+}
+
 juce::String InputNames::label(const juce::String& device_key,
                                const juce::String& channel) const {
   const juce::var root = load();

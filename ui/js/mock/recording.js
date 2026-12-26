@@ -11,7 +11,7 @@
  */
 
 import { posMod } from '../math_utils.js';
-import { nextStopBoundary, armTarget } from '../timeline_model.js';
+import { nextStopBoundary, fitStopTarget, immediateStopLoopEnd, armTarget } from '../timeline_model.js';
 import { periodDrifts } from '../period_law.js';
 import { mapPeriod, mapOffset, seamDistance } from '../time_map.js';
 import {
@@ -307,12 +307,12 @@ export function newTake(id) {
 /** Ask every live take at or under `id` to stop: an armed one cancels
  * here, a capturing one ends at an audio callback (stopClip). False when
  * there was none. */
-export function stopRecordingInNode(id) {
+export function stopRecordingInNode(id, free = false) {
     const node = nodeOrRoot(id);
     if (!node) return false;
     const hadQ = state.islandQ > 0;
     const live = clipsUnder(node).filter(c => c.isRecording);
-    live.forEach(c => stopClip(c, hadQ));
+    live.forEach(c => stopClip(c, hadQ, !!free));
     reconcileTakes();
     return live.length > 0;
 }
@@ -332,7 +332,7 @@ function cancelRetake(node) {
 }
 
 /** Engine ClipNode::stopRecording. */
-function stopClip(node, hadQ) {
+function stopClip(node, hadQ, free = false) {
     if (node._retake) {
         // A new take stopped short of its period cancels: at once while
         // armed, at the next block once it captures.
@@ -350,13 +350,42 @@ function stopClip(node, hadQ) {
     const length = Math.max(node.duration || 0,
         state.masterPos - (node.recordingStartPos || 0));
     node.duration = length;
+    if (node.isAwaitingStop) {
+        // A SECOND STOP while waiting for the boundary: commit on the next
+        // block at `length` and snap back to fit the frame (engine
+        // ClipNode::consumeStopRequest). Before 1Q, retarget to the nearest
+        // clean boundary (< 1Q away) rather than committing an off-grid loop.
+        if (!node._mapArm && hadQ && length < state.islandQ) {
+            const nextB = nextStopBoundary(length, state.islandQ);
+            if (nextB < node.awaitingStopAt) {
+                node.awaitingStopAt = nextB;
+                node._fitLoopEnd = 0;
+            }
+            return;
+        }
+        node.awaitingStopAt = length;
+        node._fitLoopEnd = (!node._mapArm && hadQ)
+            ? immediateStopLoopEnd(length, state.islandQ, recView.heardAtArm, free)
+            : 0;
+        return;
+    }
     // A REQUEST: the take ends at an audio callback (growRecordingClips).
     // With Q it pads forward to its boundary — a through-map take's
     // ceiling is one map pass; an island's first take has no boundary and
     // ends at the next callback, at the length it has now.
     node.isAwaitingStop = true;
     node.awaitingStopAt = hadQ ? nextStopBoundary(length, state.islandQ) : length;
-    if (node._mapArm) node.awaitingStopAt = Math.min(node.awaitingStopAt, node._mapArm.period);
+    node._fitLoopEnd = 0;
+    if (node._mapArm) {
+        node.awaitingStopAt = Math.min(node.awaitingStopAt, node._mapArm.period);
+    } else if (hadQ && !free) {
+        // THE FITTING STOP (engine timing::fitStopTarget): the take fits
+        // the cycle heard at arm; a snap-back keeps its tail and loops
+        // the multiple once it commits.
+        const fit = fitStopTarget(length, state.islandQ, recView.heardAtArm);
+        node.awaitingStopAt = fit.boundary;
+        node._fitLoopEnd = fit.loopEnd;
+    }
 }
 
 /** The island's first content establishes (Q, zero) together; every song
@@ -378,10 +407,16 @@ export function establishIsland(q, zero) {
 function commitClip(node, duration) {
     const mapArm = node._mapArm || null;
     const origin = mapArm ? mapArm.innerOrigin : (node.recordingStartPos || 0);
+    const fitLoopEnd = mapArm ? 0 : (node._fitLoopEnd || 0);
+    delete node._fitLoopEnd;
     endLiveTake(node);
     node.duration = mapArm ? mapArm.C : duration;
     node.origin = origin;
     setStoredMap(node, []);
+    // Deferred to reconcileTakes so multi-mic groups loop as one group and
+    // autoPocket knows which map came from snap-back.
+    node._pendingFitLoopEnd =
+        fitLoopEnd > 0 && fitLoopEnd < node.duration ? fitLoopEnd : 0;
     // A graft holds its pass at the group's inner positions, silence
     // elsewhere (the mock's waveform draws `spans`).
     if (mapArm && mapArm.pass) {
@@ -418,13 +453,47 @@ function reconcileTakes() {
         // A sole track's graft: its map moves up onto its group, inside
         // the take's step (the snapshot is the graph before the arm).
         if (p.hoist) hoistOntoGroup(p.hoist.clip, p.hoist.group);
+        // THE SNAP-BACK (engine reconcileTakes): group takes loop the
+        // group when it holds only this take; else each clip loops [0, fit).
+        const snapBackMaps = new Map();
+        if (!p.retake) {
+            const snapped = [];
+            for (const c of committed) {
+                const fit = c._pendingFitLoopEnd || 0;
+                delete c._pendingFitLoopEnd;
+                if (fit > 0 && fit < c.duration) snapped.push([c, fit]);
+            }
+            let groupTarget = null;
+            if (snapped.length && snapped.length === committed.length) {
+                const parent = findParent(snapped[0][0].id);
+                const parentClips = parent ? clipsUnder(parent).filter(isCommittedClip) : [];
+                if (parent && parent !== state.root &&
+                    (snapped.length > 1 || (parent.pocket && parent.pocket.auto)) &&
+                    storedMap(parent).segs.length === 0 &&
+                    parentClips.length === snapped.length &&
+                    snapped.every(([c, fit]) => findParent(c.id) === parent && fit === snapped[0][1])) {
+                    groupTarget = parent;
+                }
+            }
+            if (groupTarget) {
+                const segs = [[0, snapped[0][1]]];
+                setStoredMap(groupTarget, segs);
+                snapBackMaps.set(groupTarget.id, segs);
+            } else {
+                for (const [c, fit] of snapped) {
+                    const segs = [[0, fit]];
+                    setStoredMap(c, segs);
+                    snapBackMaps.set(c.id, segs);
+                }
+            }
+        }
         pushTakeStep(p.snap);
         // POCKET (engine startAutoPocket, docs/pocket.md §2.3): a lit node
         // this first take is the whole of gets its pick — its own step
         // after the take's, as the engine logs it.
         if (!p.retake) {
             const before = serializeGraph();
-            if (autoPocket(committed)) pushUndoSnapshot(before);
+            if (autoPocket(committed, snapBackMaps)) pushUndoSnapshot(before);
         }
     }
 }

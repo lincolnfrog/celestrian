@@ -364,7 +364,7 @@ the OS default:
 
 ```cpp
 device_manager.initialise(kPreRecordRingChannels, outputs, saved.get(), true);
-enableAllInputChannels();
+enableAllChannels();
 ```
 
 ### Why the default device is the wrong answer on Windows
@@ -383,7 +383,7 @@ only "input 1" and "input 2". Three compounding causes, all fixed:
    presents the interface whole (measured: 22 of 22 channels).
 3. **Channel masks default to the requested count.** The callback's
    `input_channel_data` is indexed by *active* channel, so a channel the
-   setup left inactive is not addressable at all. `enableAllInputChannels`
+   setup left inactive is not addressable at all. `enableAllChannels`
    turns on every channel the open device exposes, and `getInputList`
    reports active channels in active order so the index the UI sends *is*
    the callback index.
@@ -404,8 +404,20 @@ JACK (PipeWire's, on a modern distro) the device with the most inputs.
 PipeWire's JACK gives an interface's playback node the same client name
 as its capture node and exposes the playback node's `monitor_` ports as
 physical outputs, so JUCE lists them as inputs (44 on the 828mk2).
-`enableAllInputChannels` leaves `monitor_` ports off: 22 of 44, which
+`enableAllChannels` leaves `monitor_` ports off: 22 of 44, which
 matches what ASIO shows on Windows for the same box.
+
+### Every output pair plays the master (2026-12-22)
+
+Owner ruling: on an interface with headphones, mains and more, every pair
+plays, with no routing to set up. `enableAllChannels` turns on every
+output too; the graph still renders the stereo master into the first
+pair only (its mix buffers stay 2 wide), and the callback, last of all
+(after the car check), **copies** that pair onto every other pair:
+channel k = master channel k % 2. Copy, not add, so the calibration
+click, already on the left of the first pair, lands once on the left of
+every pair. On the MOTU 828mk2 under PipeWire's JACK that is phones
+(AUX0/1), analog 1-8, mains (AUX10/11), S/PDIF and ADAT.
 
 ### 4.1 Input names
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Full build script for Celestrian — macOS and Windows (Git Bash).
+# Full build script for Celestrian — macOS, Linux and Windows (Git Bash).
 #
 # Wipes build/Celestrian_artefacts before building so the POST_BUILD
 # ui/ copy always reruns — UI-only edits never reach the app otherwise
@@ -34,6 +34,7 @@ BUILD_TYPE="${ARG:-Release}"
 
 case "$(uname -s)" in
     Darwin) PLATFORM=mac ;;
+    Linux) PLATFORM=linux ;;
     MINGW*|MSYS*|CYGWIN*) PLATFORM=windows ;;
     *) echo "ERROR: unsupported platform: $(uname -s)"; exit 1 ;;
 esac
@@ -164,7 +165,7 @@ else
         cmake -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
     fi
     echo "Building..."
-    cmake --build build --target Celestrian -j8
+    cmake --build build --target Celestrian -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)"
 fi
 
 echo "=== Build Complete ==="
@@ -172,6 +173,8 @@ echo "=== Build Complete ==="
 # hardcoding the build type this tree happens to be configured with.
 if [ "$PLATFORM" = "windows" ]; then
     find build/Celestrian_artefacts -name 'Celestrian.exe' | head -1 | sed 's/^/Run it:  /'
+elif [ "$PLATFORM" = "linux" ]; then
+    find build/Celestrian_artefacts -maxdepth 2 -name Celestrian -type f | head -1 | sed 's/^/Run it:  /'
 else
     find build/Celestrian_artefacts -name 'Celestrian.app' -maxdepth 2 | head -1 | sed 's/^/App bundle: /'
 fi

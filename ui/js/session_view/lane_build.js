@@ -195,8 +195,10 @@ export function buildLane(lane) {
     // verb. State is set in patchRail; the click hands the current lane
     // back to the app.
     const arm = el('button', 'rail-btn arm-btn', {
-        title: 'Record into this track' });
-    arm.addEventListener('click', () => ctx.cb.onArm(row._lane));
+        title: 'Record into this track. While recording: stop — the take '
+            + 'fits the loop it plays with; ⌥-click stops at the next Q '
+            + 'even if the loop grows' });
+    arm.addEventListener('click', ev => ctx.cb.onArm(row._lane, { free: ev.altKey }));
 
     const mute = el('button', 'rail-btn mute-btn', {
         textContent: 'M', title: 'Mute' });

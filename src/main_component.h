@@ -3,21 +3,25 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 
 #include "audio_engine.h"
+#include "bridge_dispatch.h"
+#include "browser_ui.h"
 #include "plugin_editor_windows.h"
 #include "plugin_host_service.h"
 #include "project_manager.h"
 
 /**
- * The app shell: owns the engine and its services and hosts the WebView
- * UI. All UI↔engine traffic crosses the bridge browserOptions()
- * registers — the shared table plus the verbs that need a window
- * (src/bridge_dispatch.h says how a method is added). UI assets are
- * served through getResource under a custom scheme (not file://, which
- * CORS blocks). The timer is the project heartbeat
+ * The app shell: owns the engine and its services and shows the UI —
+ * in the BROWSER UI (src/browser_ui.h; the Linux default) or the
+ * embedded WebView. All UI↔engine traffic crosses the bridge methods()
+ * builds: the shared table plus the verbs that need a window
+ * (src/bridge_dispatch.h says how a method is added). The WebView is
+ * served UI assets through getResource under a custom scheme (not
+ * file://, which CORS blocks). The timer is the project heartbeat
  * (ProjectManager::tick).
  */
 class MainComponent : public juce::Component, public juce::Timer {
@@ -32,6 +36,10 @@ class MainComponent : public juce::Component, public juce::Timer {
   /** Hand keyboard focus to the web page (the whole UI lives there).
    * Called whenever the main window becomes active. */
   void focusWebView();
+
+  /** True when the UI is in the browser: the shell's own window then
+   * stays hidden. */
+  bool usesBrowserUi() const { return browser_ui_ != nullptr; }
 
  private:
   using Completion = juce::WebBrowserComponent::NativeFunctionCompletion;
@@ -54,14 +62,24 @@ class MainComponent : public juce::Component, public juce::Timer {
   // Plugin editor windows (docs/vst3.md §5). Declared after the engine:
   // they close before it tears down.
   celestrian::PluginEditorWindows plugin_editor_windows_;
-  // Declared LAST: its options capture references to the members above,
-  // which must exist before browserOptions() runs in the initializer
-  // list.
-  juce::WebBrowserComponent web_browser;
+  // Exactly one of these shows the UI. Declared LAST: their handlers
+  // capture references to the members above.
+  std::unique_ptr<celestrian::BrowserUi> browser_ui_;
+  std::unique_ptr<juce::WebBrowserComponent> web_browser_;
 
-  /** The WebView options: the resource provider, the window verbs, and
-   * every entry of the shared bridge table no window verb overrides. */
+  /** Every bridge method by name: the shared table, with the window
+   * verbs added and overriding. */
+  std::map<juce::String, celestrian::bridge::Handler> methods();
+
+  /** The WebView options: the resource provider and methods(). */
   juce::WebBrowserComponent::Options browserOptions();
+
+  /** The browser UI's window closed (BrowserUi's on_closed). */
+  void browserUiClosed();
+
+  /** Where ui/ (index.html) is: beside the executable, else in the
+   * working directory. */
+  static juce::File uiDirectory();
 
   std::optional<juce::WebBrowserComponent::Resource> getResource(
       const juce::String& path);

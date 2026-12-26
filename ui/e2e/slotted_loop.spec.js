@@ -55,13 +55,13 @@ test.describe('A loop that slots into the frame', () => {
         const bBefore = await marks(page, b);
         expect(bBefore).toEqual(['top@0', 'wrap@0', 'wrap@4']);
 
-        // DRAG ITS SPLICE −1Q (whole-Q relative): [5, 9). Held, the lane
-        // shows the swap; the ↺ does not move.
-        await gripDrag(page, c, 'wrap', -1.2, { hold: true });
+        // ⌥-DRAG ITS SPLICE −1Q (whole-Q relative): [5, 9). Held, the
+        // lane shows the swap; the ↺ does not move.
+        await gripDrag(page, c, 'wrap', -1.2, { hold: true, mods: ['Alt'] });
         await expect(laneOf(page, c).locator('.lr-badge')).toHaveText(/swap · splice −1Q/);
         await expect.poll(async () => (await laneHandles(page, c))
             .filter(h => h.kind === 'top' && !h.ghost).map(h => h.x)).toEqual([0]);
-        await release(page);
+        await release(page, ['Alt']);
         await expect.poll(() => loopOf(page, c, Q)).toBe('5,9');
         // The same sample starts it (a swap never moves audio), the
         // engine's top is the one it had (the region still plays raw 6),
@@ -88,9 +88,9 @@ test.describe('A loop that slots into the frame', () => {
         // until a poll MATCHES it, and after an undo none will — the
         // keystroke drops it, and the edit's queued verdict with it
         // (which would call the undone edit "refused").
-        await gripDrag(page, c, 'wrap', -1.2, { hold: true });
+        await gripDrag(page, c, 'wrap', -1.2, { hold: true, mods: ['Alt'] });
         await expect.poll(() => loopOf(page, c, Q)).toBe('5,9');   // a live commit
-        await page.mouse.up();
+        await release(page, ['Alt']);
         await undo(page);                                          // no pause at all
         await expect.poll(() => loopOf(page, c, Q)).toBe('6,10');
         await expect.poll(() => marks(page, c), { timeout: AT_ONCE_MS })
@@ -99,7 +99,7 @@ test.describe('A loop that slots into the frame', () => {
         await expect(log).toHaveText('Undo');
     });
 
-    test('a whole-Q drag of a cut never leaves a sliver: no room, no move', async ({ page }) => {
+    test('a whole-Q ⌥ drag of a cut never leaves a sliver: no room, no move', async ({ page }) => {
         const { Q, c } = await setup(page);
         // [6, 8) ∪ [9, 10): a 1Q cut whose neighbour after it is 1Q long.
         await call(page, 'setSegments', c, [6, 8, 9, 10].map(q => q * Q));
@@ -110,13 +110,13 @@ test.describe('A loop that slots into the frame', () => {
         // +1.2Q of hand toward it: a whole Q would swallow the 1Q
         // segment, so nothing moves — no sliver is left playing at the
         // splice.
-        await gripDrag(page, c, 'cut', 1.2, { hold: true });
+        await gripDrag(page, c, 'cut', 1.2, { hold: true, mods: ['Alt'] });
         await expect(laneOf(page, c).locator('.lr-badge')).toHaveText(/swap · move cut \+0Q/);
-        await release(page);
+        await release(page, ['Alt']);
         await settled(page);
         expect(await segsOf(page, c, Q)).toBe('6,8,9,10');
         // −1.2Q: a whole Q the other way has room — [6, 7) ∪ [8, 10).
-        await gripDrag(page, c, 'cut', -1.2);
+        await gripDrag(page, c, 'cut', -1.2, { mods: ['Alt'] });
         await expect.poll(() => segsOf(page, c, Q)).toBe('6,7,8,10');
     });
 
@@ -196,10 +196,10 @@ test.describe('A loop that slots into the frame', () => {
         const watch = await watchFrames(page, () => ({
             moving: document.getElementById('lanes').classList.contains('frame-tweening'),
         }));
-        await gripDrag(page, b, 'wrap', -1.1, { end: true, mods: ['Shift'], hold: true });
+        await gripDrag(page, b, 'wrap', -1.1, { end: true, hold: true });
         await expect(readout).toHaveText(/· loop 4Q/);
         expect(await boxes()).toEqual(rest);
-        await release(page, ['Shift']);
+        await release(page);
         await expect(readout).not.toHaveText(/· loop/);
         expect((await boxes()).odometer).toBe(rest.odometer);
         // [4, 7): the frame is re-laid out (3Q against C's 4Q: 12Q). A
@@ -302,8 +302,8 @@ test.describe('An unselected track', () => {
         await expect(panelOf(page, c)).toBeVisible();
         await expect(panelOf(page, b)).toBeHidden();
         expect(await tops(), 'after: still no lane moved').toEqual(tops0);
-        // Now selected, the same splice drags: −1Q, a swap.
-        await gripDrag(page, c, 'wrap', -1.2);
+        // Now selected, the same splice drags: ⌥ −1Q, a swap.
+        await gripDrag(page, c, 'wrap', -1.2, { mods: ['Alt'] });
         await expect.poll(() => loopOf(page, c, Q)).toBe('5,9');
         await consoleDrained(page);
         expect(calls.length).toBeGreaterThan(0);

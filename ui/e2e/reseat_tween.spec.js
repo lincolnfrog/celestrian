@@ -89,7 +89,11 @@ async function through(page, ids, act, { moves = true } = {}) {
  * to the new region start, which sounds 1Q into the PINNED frame — the
  * seat is 1Q on, and C's ↺ (the sample at the frame's top) says so. */
 async function holdSwap(page, t) {
-    await gripDrag(page, t.b, 'wrap', 1.2, { hold: true });
+    // ⌥ at the press makes it a swap (a plain drag trims); the key can
+    // go at once — the drag stays a swap — so every release below is a
+    // bare mouse.up.
+    await gripDrag(page, t.b, 'wrap', 1.2, { hold: true, mods: ['Alt'] });
+    await page.keyboard.up('Alt');
     await expect.poll(async () => (await frameNow(page, t)).topC).toBeCloseTo(1, 2);
 }
 

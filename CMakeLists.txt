@@ -163,6 +163,7 @@ set(CELESTRIAN_ENGINE_SOURCES
 target_sources(Celestrian PRIVATE
     src/main.cc
     src/main_component.cc
+    src/browser_ui.cc
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 
@@ -325,6 +326,7 @@ target_sources(CelestrianTests PRIVATE
     tests/undo_symmetry_tests.cc
     tests/engine_bridge_tests.cc
     tests/bridge_dispatch_tests.cc
+    tests/browser_ui_tests.cc
     tests/qtime_lock_tests.cc
     tests/definer_handoff_tests.cc
     tests/graph_snapshot_tests.cc
@@ -350,6 +352,7 @@ target_sources(CelestrianTests PRIVATE
     tests/group_arm_tests.cc
     tests/graft_tests.cc
     tests/take_undo_tests.cc
+    tests/fit_stop_tests.cc
     tests/take_lifecycle_tests.cc
     tests/rack_rate_tests.cc
     tests/takes_tests.cc
@@ -372,6 +375,7 @@ target_sources(CelestrianTests PRIVATE
     tests/mic_align_tests.cc
     tests/pocket_tests.cc
     tests/pocket_engine_tests.cc
+    src/browser_ui.cc
     ${CELESTRIAN_ENGINE_SOURCES}
 )
 

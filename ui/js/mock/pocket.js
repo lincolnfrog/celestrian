@@ -63,6 +63,9 @@ export function pocketTake(node) {
             if (c.contentKind === 'midi' || c.periodSource === 'context') {
                 return { why: `${c.name || c.id} is not an audio loop` };
             }
+            if (storedMap(c).segs.length > 0) {
+                return { why: `${c.name || c.id} has its own loop region` };
+            }
             clips.push(c);
         }
         if (!clips.length) return { why: `nothing recorded in ${node.name}` };
@@ -181,7 +184,16 @@ function pick(node, index, length) {
     if (!m.candidates.length) { verdictOn(`Pocket: no loop of ${m.length}Q found${LEFT}`); return false; }
     const c = m.candidates[index];
     if (!c) return false;
-    if (plays(storedMap(node), c)) return false;
+    if (plays(storedMap(node), c)) {
+        if (node.loopBypassed) {
+            node.loopBypassed = false;
+            node.storedTop = c.top;
+            verdictOn(c.verdict);
+            return true;
+        }
+        verdictOn(c.verdict);
+        return false;
+    }
     if (c.pieces.length === 1) setLoopPoints(node.id, c.pieces[0][0], c.pieces[0][1]);
     else setSegments(node.id, c.pieces.flat());
     if (!plays(storedMap(node), c)) return false;  // refused (coherence)
@@ -193,7 +205,9 @@ function pick(node, index, length) {
 export function pocketPick(id, index = 0, length = 0) {
     const node = findNode(id);
     if (!node || node === state.root) return false;
-    return pick(node, Math.max(0, Math.round(Number(index) || 0)), length);
+    const idx = (index === undefined || index === null) ? 0 : Math.round(Number(index));
+    if (!Number.isFinite(idx) || idx < 0) return false;
+    return pick(node, idx, length);
 }
 
 export function getPocketReport(id, length = 0) {
@@ -211,30 +225,45 @@ export function getPocketReport(id, length = 0) {
             ({ groove: 0, odd: false, leanMs: 0, scatterMs: 6, cost: 6 })),
         grooves: [{ cellCount: m.cellCount, lineLeanMs: 0 }],
         candidates: m.candidates,
-        playing: m.candidates.findIndex(c => plays(stored, c)),
+        playing: node.loopBypassed ? -1 : m.candidates.findIndex(c => plays(stored, c)),
     };
+}
+
+function sameSegs(a, b) {
+    return a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
 }
 
 /** THE AUTO-PICK (engine startAutoPocket, pocket.md §2.3): a FIRST take
  * settled whose clips are `clips`. Every lit node above them it is the
- * whole of, with no region stored, gets its pick. Answers whether any
- * pick landed (the caller logs it as its own step). */
-export function autoPocket(clips) {
+ * whole of, with no user region stored (a snap-back loop from THIS take
+ * may be refined), gets its pick — outermost first so a lit group wins
+ * over lit child clips beneath it. Answers whether any pick landed (the
+ * caller logs it as its own step). */
+export function autoPocket(clips, snapBackMaps = new Map()) {
     const ids = new Set(clips.map(c => c.id));
     const lit = [];
     const parentOf = new Map();
     eachNode(n => (n.nodes || []).forEach(c => parentOf.set(c, n)));
     for (const clip of clips) {
+        const chain = [];
         for (let n = clip; n && n !== state.root; n = parentOf.get(n)) {
-            if (n.pocket && n.pocket.auto && !lit.includes(n)) lit.push(n);
+            if (n.pocket && n.pocket.auto) chain.push(n);
+        }
+        for (let i = chain.length - 1; i >= 0; --i) {
+            if (!lit.includes(chain[i])) lit.push(chain[i]);
         }
     }
+    const covered = new Set();
     let landed = false;
     for (const node of lit) {
-        if (storedMap(node).segs.length > 0) continue;
+        const expected = snapBackMaps.get(node.id) || [];
+        if (!sameSegs(storedMap(node).segs, expected)) continue;
         const take = pocketTake(node);
-        if (take.why || !take.clips.every(c => ids.has(c.id))) continue;
-        landed = pick(node, 0, 0) || landed;
+        if (take.why || !take.clips.every(c => ids.has(c.id) && !covered.has(c.id))) continue;
+        if (pick(node, 0, 0)) {
+            for (const c of take.clips) covered.add(c.id);
+            landed = true;
+        }
     }
     return landed;
 }

@@ -41,7 +41,9 @@ void ClipNode::control(const float* const* input_channels,
 }
 
 bool ClipNode::consumeStopRequest(const ProcessContext& context) {
-  if (recState() != RecState::Capturing) return false;
+  const RecState state = recState();
+  if (state != RecState::Capturing && state != RecState::PendingStop)
+    return false;
   // A parked group stop becomes a request at the first block top whose
   // context carries its generation: every member sees it in one block.
   if (!stop_requested_.load()) {
@@ -52,6 +54,40 @@ bool ClipNode::consumeStopRequest(const ProcessContext& context) {
     }
   }
   if (!stop_requested_.load()) return false;
+
+  if (state == RecState::PendingStop) {
+    // A SECOND STOP while waiting for the boundary commits on this block
+    // top (owner ruling 2026-12-25): the raw tail stays in the buffer and
+    // a fitting snap-back loop keeps the frame intact. Before one full Q
+    // there is no on-grid length behind the head to snap back to, so
+    // retarget to the nearest clean boundary (< 1Q away) instead of
+    // committing an off-grid loop.
+    stop_requested_.store(false);
+    const bool free = stop_free_.exchange(false);
+    const int64_t L = write_position.load();
+    if (L <= 0) return false;
+    if (!through_map_capture_ && context.quantum > 0 && L < context.quantum) {
+      const int64_t next_b = timing::nextStopBoundary(L, context.quantum);
+      if (next_b < awaiting_stop_at.load()) {
+        awaiting_stop_at.store(next_b);
+        fit_loop_end_.store(0);
+      }
+      return false;
+    }
+    fit_loop_end_.store(0);
+    if (!through_map_capture_ && context.quantum > 0) {
+      const int64_t heard = take_context_cycle_.load();
+      const int64_t cycle = heard > 0 ? heard : context.context_cycle;
+      fit_loop_end_.store(
+          timing::immediateStopLoopEnd(L, context.quantum, cycle, free));
+    }
+    RtLog::instance().post(
+        "ClipNode: Immediate double-stop at L=%lld (fit loop %lld)",
+        (long long)L, (long long)fit_loop_end_.load());
+    commitRecording(context);
+    committed_this_block_.store(false);
+    return true;
+  }
 
   if (retake_period_.load() > 0) {
     // A NEW TAKE stopped short (takes.md): nothing shorter than the
@@ -84,12 +120,28 @@ bool ClipNode::consumeStopRequest(const ProcessContext& context) {
   // The boundary is chosen HERE, from the audio thread's own write head:
   // one computed on the message thread could already lie behind it.
   int64_t boundary = timing::nextStopBoundary(write_position.load(), Q);
-  // A through-map take never passes one map pass.
-  if (through_map_capture_) boundary = std::min(boundary, take_map_.period());
+  fit_loop_end_.store(0);
+  const bool free = stop_free_.exchange(false);
+  if (through_map_capture_) {
+    // A through-map take never passes one map pass.
+    boundary = std::min(boundary, take_map_.period());
+  } else if (!free) {
+    // A PLAIN TAKE FITS THE FRAME it was performed against (owner ruling
+    // 2026-12-22, timing::fitStopTarget): the cycle heard at arm. A
+    // snap-back keeps the tail and leaves its loop for the settle to
+    // apply (AudioEngine::reconcileTakes), inside the take's undo step.
+    const int64_t heard = take_context_cycle_.load();
+    const auto fit = timing::fitStopTarget(
+        write_position.load(), Q, heard > 0 ? heard : context.context_cycle);
+    boundary = fit.boundary;
+    fit_loop_end_.store(fit.loop_end);
+  }
   awaiting_stop_at.store(boundary);
   rec_state_.store((int)RecState::PendingStop);
-  RtLog::instance().post("ClipNode: PendingStop at B=%lld (L=%lld)",
-                         (long long)boundary, (long long)write_position.load());
+  RtLog::instance().post(
+      "ClipNode: PendingStop at B=%lld (L=%lld, fit loop %lld)",
+      (long long)boundary, (long long)write_position.load(),
+      (long long)fit_loop_end_.load());
   stop_requested_.store(false);
   return false;
 }
@@ -677,7 +729,7 @@ void ClipNode::publishArm() {
   rootNode()->takeArmed();
 }
 
-void ClipNode::stopRecording(uint32_t group_generation) {
+void ClipNode::stopRecording(uint32_t group_generation, bool free) {
   switch (recState()) {
     case RecState::Armed: {
       // Never captured: a CANCEL, one exchange Armed → Idle made before
@@ -705,20 +757,24 @@ void ClipNode::stopRecording(uint32_t group_generation) {
     }
 
     case RecState::Capturing:
+    case RecState::PendingStop:
       // A REQUEST: the take is the audio thread's to end, at a block top
       // (consumeStopRequest) — on to the boundary it chooses there, or,
-      // for an island's first take, at that top.
+      // for an island's first take or a second stop in PendingStop, right
+      // at that block top.
+      stop_free_.store(free);
       if (group_generation != 0) {
         stop_pending_gen_.store(group_generation);
       } else {
         stop_requested_.store(true);
       }
-      juce::Logger::writeToLog("ClipNode: Stop requested");
+      juce::Logger::writeToLog(recState() == RecState::PendingStop
+                                   ? "ClipNode: Immediate stop requested"
+                                   : "ClipNode: Stop requested");
       break;
 
-    case RecState::PendingStop:
     case RecState::Idle:
-      break;  // already stopping / nothing to stop
+      break;  // nothing to stop
   }
 }
 
@@ -776,6 +832,7 @@ void ClipNode::commitRecording(const ProcessContext& context,
     capture_held_.clear();
   }
 
+  bumpContentGeneration();
   duration_samples.store(duration);  // > 0 is what "committed" means
 
   // The island's first commit establishes Q, stored once at the root

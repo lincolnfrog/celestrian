@@ -100,7 +100,8 @@ test('●: each row is one bridge call on the lane\'s own id', async () => {
     for (const [nodes, id, method, said] of cases) {
         const { verbs, calls, lines } = harness(nodes);
         await verbs.onArm({ id });
-        assert.deepEqual(calls, [[method, id]], said);
+        assert.deepEqual(calls, [method === 'stopRecordingInNode' ? [method, id, false]
+                                                                  : [method, id]], said);
         assert.deepEqual(lines, [said]);
     }
 });
@@ -108,7 +109,7 @@ test('●: each row is one bridge call on the lane\'s own id', async () => {
 test('●: stopping a new take says the previous take sounds again', async () => {
     const { verbs, calls, lines } = harness([hot('a')], { retakes: ['a'] });
     await verbs.onArm({ id: 'a' });
-    assert.deepEqual(calls, [['stopRecordingInNode', 'a']]);
+    assert.deepEqual(calls, [['stopRecordingInNode', 'a', false]]);
     assert.deepEqual(lines, ['New take cancelled — the previous take sounds again']);
 });
 
@@ -122,10 +123,20 @@ test('●: nothing to record makes no bridge call; an unknown lane does nothing'
 
 /* ---------- R ---------- */
 
+test('⌥ on a stop is the free stop: ● and R pass it, and say the frame may grow', async () => {
+    let h = harness([hot('a')]);
+    await h.verbs.onArm({ id: 'a' }, { free: true });
+    assert.deepEqual(h.calls, [['stopRecordingInNode', 'a', true]]);
+    assert.deepEqual(h.lines, ['Stopped recording at the next Q (⌥: the frame may grow)']);
+    h = harness([empty('a'), group('g', [hot('b')])]);
+    await h.verbs.onRecordKey('a', { free: true });
+    assert.deepEqual(h.calls, [['stopRecordingInNode', 'root', true]]);
+});
+
 test('R: with a take live anywhere, it stops everything on the root — whatever is selected', async () => {
     const { verbs, calls, lines } = harness([empty('a'), group('g', [hot('b')])]);
     await verbs.onRecordKey('a');
-    assert.deepEqual(calls, [['stopRecordingInNode', 'root']]);
+    assert.deepEqual(calls, [['stopRecordingInNode', 'root', false]]);
     assert.deepEqual(lines, ['Stopped recording']);
 });
 
@@ -247,7 +258,7 @@ test('Space with no take live is the transport toggle', async () => {
 test('Space under a live take stops it and queues the pause; a second Space changes nothing', async () => {
     const { verbs, calls, lines, state, repoll } = harness([hot('a')], { isPlaying: true });
     await verbs.onSpace();
-    assert.deepEqual(calls, [['stopRecordingInNode', 'root']]);
+    assert.deepEqual(calls, [['stopRecordingInNode', 'root', false]]);
     assert.deepEqual(lines, ['Stopping recording at the boundary, then pausing']);
 
     await verbs.onSpace();  // the take is still finishing

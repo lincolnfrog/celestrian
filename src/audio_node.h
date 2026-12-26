@@ -544,6 +544,7 @@ class AudioNode {
   }
   const juce::String& pocketVerdict() const { return pocket_verdict_; }
   void setPocketVerdict(const juce::String& v) { pocket_verdict_ = v; }
+  void clearPocketVerdict() { pocket_verdict_.clear(); }
 
   // --- Loop window state: on the base, shared by clip and stack (I5) ---
   /** Whether the map is bypassed. A map is ACTIVE iff it has segments

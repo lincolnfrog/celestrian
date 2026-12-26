@@ -70,7 +70,7 @@ function render(menu, id) {
         now.disabled = true;
         const v = lengthNow();
         await ctx.cb.onPocketPick(id, v === null ? length : v);
-        render(menu, id);
+        if (menu.isConnected) render(menu, id);
     });
     actions.append(now);
     menu.appendChild(actions);

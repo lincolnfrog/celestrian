@@ -4,80 +4,55 @@
 
 #include <cstddef>
 #include <cstring>
-#include <set>
+#include <map>
 #include <utility>
 #include <vector>
 
 #include "bridge_dispatch.h"
+#include "browser_ui.h"
 #include "master_report.h"
 
 // ---------------------------------------------------------------------------
-// The WebView bridge: every entry of the shared table
-// (src/bridge_dispatch.h), plus the verbs that need a WINDOW — native
-// file choosers, plugin editor windows, the OS pointer — bound here.
+// The bridge: every entry of the shared table (src/bridge_dispatch.h),
+// plus the verbs that need a WINDOW — native file choosers, plugin editor
+// windows, the OS pointer — bound here. One map, served either to the
+// embedded WebView or to the browser UI over HTTP (src/browser_ui.h).
 // ---------------------------------------------------------------------------
 
-juce::WebBrowserComponent::Options MainComponent::browserOptions() {
-  using Options = juce::WebBrowserComponent::Options;
+std::map<juce::String, celestrian::bridge::Handler> MainComponent::methods() {
   using Args = juce::Array<juce::var>;
   using celestrian::bridge::Handler;
   using celestrian::bridge::optSamples;
   using celestrian::bridge::strArg;
-  Options opts =
-      Options{}
-          .withNativeIntegrationEnabled()
-#if JUCE_WINDOWS
-          // On Windows JUCE's default backend is Internet Explorer, which
-          // ignores the resource provider entirely (the UI would never
-          // load). WebView2 has to be opted into explicitly, with a writable
-          // user-data folder so installs under Program Files never hit
-          // E_ACCESSDENIED.
-          .withBackend(Options::Backend::webview2)
-          .withWinWebView2Options(Options::WinWebView2{}.withUserDataFolder(
-              juce::File::getSpecialLocation(
-                  juce::File::userApplicationDataDirectory)
-                  .getChildFile("Celestrian")
-                  .getChildFile("WebView2")))
-#endif
-          .withResourceProvider(
-              [this](const juce::String& path)
-                  -> std::optional<juce::WebBrowserComponent::Resource> {
-                return getResource(path);
-              });
-
-  const auto table = celestrian::bridge::engineMethods(
-      {audio_engine, project_manager_, plugin_host_, alive_});
-  std::set<juce::String> bound;
+  std::map<juce::String, Handler> methods;
+  for (auto& m : celestrian::bridge::engineMethods(
+           {audio_engine, project_manager_, plugin_host_, alive_}))
+    methods[m.name] = std::move(m.handler);
 
   // A verb the table does not have: traced, and answered `missing` when
   // fewer than `min_args` arrived.
   auto bindWindowVerb = [&](const char* name, int min_args, juce::var missing,
                             auto fn) {
-    bound.insert(name);
-    opts = opts.withNativeFunction(
-        name, [name, min_args, missing, fn = std::move(fn)](
-                  const Args& args, Completion completion) {
-          celestrian::bridge::logCall(name);
-          if (args.size() < min_args) {
-            completion(missing);
-            return;
-          }
-          fn(args, std::move(completion));
-        });
+    methods[name] = [name, min_args, missing, fn = std::move(fn)](
+                        const Args& args, Completion completion) {
+      celestrian::bridge::logCall(name);
+      if (args.size() < min_args) {
+        completion(missing);
+        return;
+      }
+      fn(args, std::move(completion));
+    };
   };
   // A verb that OVERRIDES the table entry of the same name: `fn` does
   // the window part and hands the call on to that entry.
   auto bindOverTable = [&](const char* name, auto fn) {
-    Handler entry;
-    for (const auto& m : table)
-      if (m.name == name) entry = m.handler;
-    jassert(entry != nullptr);  // the name is not in the table
-    bound.insert(name);
-    opts = opts.withNativeFunction(
-        name, [fn = std::move(fn), entry = std::move(entry)](
-                  const Args& args, Completion completion) {
-          fn(args, std::move(completion), entry);
-        });
+    const auto it = methods.find(name);
+    jassert(it != methods.end());  // the name is not in the table
+    if (it == methods.end()) return;
+    it->second = [fn = std::move(fn), entry = it->second](
+                     const Args& args, Completion completion) {
+      fn(args, std::move(completion), entry);
+    };
   };
 
   // saveSession / loadSession: the window part is the EMPTY path — a
@@ -145,47 +120,110 @@ juce::WebBrowserComponent::Options MainComponent::browserOptions() {
   // (x, y, viewportWidth?, viewportHeight?) — moves the OS cursor to a
   // page position. CSS px become JUCE points through the viewport size
   // the page sends, which keeps the landing exact under any browser
-  // zoom or display scale; without the size the mapping is 1:1.
-  bindWindowVerb("warpPointer", 2, false,
-                 [this](const Args& args, Completion completion) {
-                   double sx = 1.0, sy = 1.0;
-                   if (args.size() >= 4) {
-                     const double iw = (double)args[2];
-                     const double ih = (double)args[3];
-                     if (iw > 0 && web_browser.getWidth() > 0)
-                       sx = web_browser.getWidth() / iw;
-                     if (ih > 0 && web_browser.getHeight() > 0)
-                       sy = web_browser.getHeight() / ih;
-                   }
-                   const auto global =
-                       web_browser.localPointToGlobal(juce::Point<float>(
-                           (float)((double)args[0] * sx),
-                           (float)((double)args[1] * sy)));
-                   juce::Desktop::setMousePosition(global.roundToInt());
-                   completion(true);
-                 });
+  // zoom or display scale; without the size the mapping is 1:1. The
+  // browser UI's window is not ours to map: false there.
+  bindWindowVerb(
+      "warpPointer", 2, false, [this](const Args& args, Completion completion) {
+        if (web_browser_ == nullptr) {
+          completion(false);
+          return;
+        }
+        auto& view = *web_browser_;
+        double sx = 1.0, sy = 1.0;
+        if (args.size() >= 4) {
+          const double iw = (double)args[2];
+          const double ih = (double)args[3];
+          if (iw > 0 && view.getWidth() > 0) sx = view.getWidth() / iw;
+          if (ih > 0 && view.getHeight() > 0) sy = view.getHeight() / ih;
+        }
+        const auto global = view.localPointToGlobal(juce::Point<float>(
+            (float)((double)args[0] * sx), (float)((double)args[1] * sy)));
+        juce::Desktop::setMousePosition(global.roundToInt());
+        completion(true);
+      });
+  return methods;
+}
 
-  for (const auto& m : table)
-    if (!bound.count(m.name)) opts = opts.withNativeFunction(m.name, m.handler);
+juce::WebBrowserComponent::Options MainComponent::browserOptions() {
+  using Options = juce::WebBrowserComponent::Options;
+  Options opts =
+      Options{}
+          .withNativeIntegrationEnabled()
+#if JUCE_WINDOWS
+          // On Windows JUCE's default backend is Internet Explorer, which
+          // ignores the resource provider entirely (the UI would never
+          // load). WebView2 has to be opted into explicitly, with a writable
+          // user-data folder so installs under Program Files never hit
+          // E_ACCESSDENIED.
+          .withBackend(Options::Backend::webview2)
+          .withWinWebView2Options(Options::WinWebView2{}.withUserDataFolder(
+              juce::File::getSpecialLocation(
+                  juce::File::userApplicationDataDirectory)
+                  .getChildFile("Celestrian")
+                  .getChildFile("WebView2")))
+#endif
+          .withResourceProvider(
+              [this](const juce::String& path)
+                  -> std::optional<juce::WebBrowserComponent::Resource> {
+                return getResource(path);
+              });
+  for (auto& [name, handler] : methods())
+    opts = opts.withNativeFunction(name, std::move(handler));
   return opts;
 }
 
-MainComponent::MainComponent() : web_browser(browserOptions()) {
+namespace {
+
+/** The browser UI unless the command line or $CELESTRIAN_UI says
+ * otherwise: on by default on Linux, where the embedded view is
+ * WebKitGTK (src/browser_ui.h); opt-in elsewhere. */
+bool wantsBrowserUi(const juce::StringArray& args) {
+  if (args.contains("--webview")) return false;
+  if (args.contains("--browser-ui")) return true;
+  const auto ui =
+      juce::SystemStats::getEnvironmentVariable("CELESTRIAN_UI", "");
+  if (ui == "webview") return false;
+  if (ui == "browser") return true;
+#if JUCE_LINUX
+  return true;
+#else
+  return false;
+#endif
+}
+
+}  // namespace
+
+MainComponent::MainComponent() {
   audio_engine.initialiseAudioDevice();
 
-  addAndMakeVisible(web_browser);
-
+  juce::StringArray args;
+  if (auto* app = juce::JUCEApplication::getInstance())
+    args = app->getCommandLineParameterArray();
   // --debug-ui puts ?debug=true on the page URL (ui/js/debug_flags.js:
   // the verbose log and the map-gesture recorder). getResource strips
   // the query back off.
-  juce::String url = juce::WebBrowserComponent::getResourceProviderRoot();
-  if (auto* app = juce::JUCEApplication::getInstance();
-      app != nullptr && app->getCommandLineParameterArray().contains("--debug-ui")) {
-    if (!url.endsWithChar('/')) url << "/";
-    url << "?debug=true";
-    juce::Logger::writeToLog("Debug UI enabled: " + url);
+  const bool debug_ui = args.contains("--debug-ui");
+
+  if (wantsBrowserUi(args)) {
+    browser_ui_ = std::make_unique<celestrian::BrowserUi>(
+        methods(), uiDirectory(), [this] { browserUiClosed(); });
+    if (!browser_ui_->start(debug_ui ? "&debug=true" : "")) {
+      juce::Logger::writeToLog("Browser UI unavailable: using the WebView");
+      browser_ui_.reset();
+    }
   }
-  web_browser.goToURL(url);
+  if (browser_ui_ == nullptr) {
+    web_browser_ =
+        std::make_unique<juce::WebBrowserComponent>(browserOptions());
+    addAndMakeVisible(*web_browser_);
+    juce::String url = juce::WebBrowserComponent::getResourceProviderRoot();
+    if (debug_ui) {
+      if (!url.endsWithChar('/')) url << "/";
+      url << "?debug=true";
+      juce::Logger::writeToLog("Debug UI enabled: " + url);
+    }
+    web_browser_->goToURL(url);
+  }
 
   setSize(800, 600);
 
@@ -209,6 +247,8 @@ MainComponent::MainComponent() : web_browser(browserOptions()) {
 
 MainComponent::~MainComponent() {
   alive_.reset();
+  // The page goes first: no call reaches the engine past this point.
+  browser_ui_.reset();
   stopTimer();
   // The heartbeat is the only other writer of the mirror: whatever
   // changed since its last tick (a committed take, an edit) reaches the
@@ -368,27 +408,49 @@ void MainComponent::paint(juce::Graphics& g) {
   g.fillAll(
       getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
 }
-void MainComponent::resized() { web_browser.setBounds(getLocalBounds()); }
+void MainComponent::resized() {
+  if (web_browser_ != nullptr) web_browser_->setBounds(getLocalBounds());
+}
 
 void MainComponent::focusWebView() {
-  if (!web_browser.isShowing()) return;
+  if (web_browser_ == nullptr || !web_browser_->isShowing()) return;
   // Drop, then re-take: grabbing a component JUCE already records as
   // focused is a no-op, and only a real focus gain makes the embedded
   // WebView2 component call MoveFocus into the page.
   juce::Component::unfocusAllComponents();
-  web_browser.grabKeyboardFocus();
+  web_browser_->grabKeyboardFocus();
 }
 
-std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
-    const juce::String& path) {
-  // Resources resolve by PATH only. The document request carries the
-  // page's query string and fragment (?debug=true); left on, the file
-  // lookup misses and the window stays blank.
-  juce::String cleanPath = path.upToFirstOccurrenceOf("?", false, false)
-                               .upToFirstOccurrenceOf("#", false, false);
-  if (cleanPath.startsWith("/")) cleanPath = cleanPath.substring(1);
-  if (cleanPath.isEmpty()) cleanPath = "index.html";
+void MainComponent::browserUiClosed() {
+  // Closing the window is quitting the app — except mid-take, where the
+  // window comes back and the take runs on (stop it from the page). If
+  // relaunching the browser fails, surface the embedded WebView so the
+  // app is never stranded without controls.
+  if (audio_engine.hasActiveTake()) {
+    juce::Logger::writeToLog("Browser UI closed during a take: reopening");
+    if (browser_ui_->reopen()) return;
+    juce::Logger::writeToLog(
+        "Browser UI reopen failed during a take: falling back to WebView");
+    browser_ui_.reset();
+    if (web_browser_ == nullptr) {
+      web_browser_ =
+          std::make_unique<juce::WebBrowserComponent>(browserOptions());
+      addAndMakeVisible(*web_browser_);
+      web_browser_->setBounds(getLocalBounds());
+      web_browser_->goToURL(
+          juce::WebBrowserComponent::getResourceProviderRoot());
+    }
+    if (auto* window = getTopLevelComponent()) {
+      window->setVisible(true);
+      window->toFront(true);
+    }
+    return;
+  }
+  if (auto* app = juce::JUCEApplication::getInstance())
+    app->systemRequestedQuit();
+}
 
+juce::File MainComponent::uiDirectory() {
   // On macOS, runtime UI files are staged into Contents/Resources/ui (standard
   // bundle layout for notarization); on Windows/Linux they sit beside the
   // executable, falling back to CWD/ui during development.
@@ -403,7 +465,20 @@ std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
   if (!uiDir.isDirectory()) {
     uiDir = juce::File::getCurrentWorkingDirectory().getChildFile("ui");
   }
+  return uiDir;
+}
 
+std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
+    const juce::String& path) {
+  // Resources resolve by PATH only. The document request carries the
+  // page's query string and fragment (?debug=true); left on, the file
+  // lookup misses and the window stays blank.
+  juce::String cleanPath = path.upToFirstOccurrenceOf("?", false, false)
+                               .upToFirstOccurrenceOf("#", false, false);
+  if (cleanPath.startsWith("/")) cleanPath = cleanPath.substring(1);
+  if (cleanPath.isEmpty()) cleanPath = "index.html";
+
+  const juce::File uiDir = uiDirectory();
   const juce::File file = uiDir.getChildFile(cleanPath);
   if (!file.isAChildOf(uiDir)) return std::nullopt;
   juce::MemoryBlock mb;
@@ -419,7 +494,8 @@ std::optional<juce::WebBrowserComponent::Resource> MainComponent::getResource(
   // A byte-order mark outranks every other encoding signal; prefix one.
   const bool starts_with_bom =
       mb.getSize() >= 3 && std::memcmp(mb.getData(), "\xEF\xBB\xBF", 3) == 0;
-  if (mime.contains("charset=utf-8") && !starts_with_bom) {
+  if (mime.contains("charset=utf-8") && !mime.startsWith("application/json") &&
+      !starts_with_bom) {
     for (const unsigned char b : {0xEF, 0xBB, 0xBF})
       data.push_back(static_cast<std::byte>(b));
   }

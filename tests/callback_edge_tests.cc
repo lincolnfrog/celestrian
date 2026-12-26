@@ -220,6 +220,36 @@ class CallbackEdgeTests : public juce::UnitTest {
       }
     }
 
+    beginTest(
+        "every output pair plays the master: headphones, mains and "
+        "any other pair hear the same stereo mix");
+    {
+      Device device;
+      expect(device.playConstantTake(0.5f), "take committed");
+
+      // A 6-out interface (phones, mains, one more pair), the extra
+      // channels holding junk from the last block: the callback owns them.
+      constexpr int kOuts = 6;
+      std::vector<std::vector<float>> outs(
+          kOuts, std::vector<float>((size_t)kBlockSize, 0.0f));
+      std::vector<float*> ptrs;
+      for (auto& o : outs) ptrs.push_back(o.data());
+      float* inputs[] = {device.input.data()};
+      for (int block = 0; block < 20; ++block) {
+        for (auto& o : outs) std::fill(o.begin(), o.end(), 7.0f);
+        device.engine.audioDeviceIOCallbackWithContext(inputs, 1, ptrs.data(),
+                                                       kOuts, kBlockSize, {});
+      }
+
+      float peak = 0.0f;
+      for (float v : outs[0]) peak = std::max(peak, std::abs(v));
+      expect(peak > 0.05f, "the master pair carries the clip");
+      bool same = true;
+      for (int ch = 2; ch < kOuts; ++ch)
+        same = same && outs[(size_t)ch] == outs[(size_t)(ch % 2)];
+      expect(same, "each further pair is sample-identical to the master");
+    }
+
     beginTest("no inputs (num_input_channels == 0) while a clip is armed");
     {
       auto owned = std::make_unique<AudioEngine>();
