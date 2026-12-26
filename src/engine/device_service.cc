@@ -102,8 +102,12 @@ void AudioEngine::openLinuxInterfaceViaJack() {
   int best_inputs = 0;
   for (const auto& name : jack->getDeviceNames(true)) {
     std::unique_ptr<juce::AudioIODevice> probe{jack->createDevice(name, name)};
-    const int inputs =
-        probe != nullptr ? probe->getInputChannelNames().size() : 0;
+    int inputs = 0;
+    if (probe != nullptr) {
+      for (const auto& ch : probe->getInputChannelNames()) {
+        if (!ch.startsWith("monitor_")) ++inputs;
+      }
+    }
     if (inputs > best_inputs) {
       best = name;
       best_inputs = inputs;
@@ -175,9 +179,9 @@ juce::var AudioEngine::getInputList() const {
   juce::Array<juce::var> names;
   juce::Array<juce::var> channels;
   if (auto* device = device_manager.getCurrentAudioDevice()) {
-    const celestrian::InputNames labels(inputNamesFile());
-    const auto key = celestrian::InputNames::deviceKey(
-        device_manager.getCurrentAudioDeviceType(), device->getName());
+    const celestrian::InputNames store(inputNamesFile());
+    const auto labels = store.labelsForDevice(celestrian::InputNames::deviceKey(
+        device_manager.getCurrentAudioDeviceType(), device->getName()));
     auto inputNames = device->getInputChannelNames();
     const auto active = device->getActiveInputChannels();
     // Only ACTIVE channels, in active order: the callback's
@@ -187,8 +191,8 @@ juce::var AudioEngine::getInputList() const {
     // same list — this stays correct when it can't.
     for (int i = 0; i < inputNames.size(); ++i) {
       if (!active[i]) continue;
-      const auto label = labels.label(key, inputNames[i]);
-      names.add(label.isNotEmpty() ? label : inputNames[i]);
+      const auto it = labels.find(inputNames[i]);
+      names.add(it != labels.end() ? it->second : inputNames[i]);
       channels.add(inputNames[i]);
     }
     juce::Logger::writeToLog("AudioEngine: Found " +
@@ -410,6 +414,7 @@ bool AudioEngine::startLatencyCalibration() {
   calibration_capture_.clear();
   calibration_click_pos_ = (int)(sr * 0.25);  // 250 ms of noise-floor lead-in
   calibration_write_pos_.store(0);
+  calibration_input_channel_ = -1;
   measured_latency_samples_.store(-1);  // fall back to reported until done
 
   juce::Logger::writeToLog(
@@ -607,7 +612,9 @@ void AudioEngine::restoreCalibrationForCurrentDevice() {
 
   // Found -> use the empirical value from a previous session. Not found ->
   // reset: a value measured on a different device config must not carry
-  // over (that would be silently wrong compensation).
+  // over (that would be silently wrong compensation). The active input from
+  // a prior run does not carry over either.
+  calibration_input_channel_ = -1;
   measured_latency_samples_.store(restored);
 
   if (restored >= 0) {

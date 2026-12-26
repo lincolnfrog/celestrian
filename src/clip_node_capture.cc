@@ -832,6 +832,7 @@ void ClipNode::commitRecording(const ProcessContext& context,
     capture_held_.clear();
   }
 
+  bumpContentGeneration();
   duration_samples.store(duration);  // > 0 is what "committed" means
 
   // The island's first commit establishes Q, stored once at the root

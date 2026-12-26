@@ -154,14 +154,24 @@ juce::String mimeFor(const juce::File& file) {
 }
 
 namespace {
-/** Argument `i` as a whole number: 0 when absent, not a number, or out
- * of range. */
+/** Argument `i` as a non-negative whole number: 0 when absent, not a number,
+ * or out of range. */
 int intArg(const juce::Array<juce::var>& args, int i) {
   if (i >= args.size()) return 0;
   const juce::var& v = args[i];
   if (!(v.isInt() || v.isInt64() || v.isDouble())) return 0;
   const double d = (double)v;
   if (!std::isfinite(d) || d < 0 || d > 1e6) return 0;
+  return (int)std::llround(d);
+}
+/** Argument `i` as a candidate index: 0 when omitted, -1 when invalid or
+ * negative (so callers can refuse out-of-range indices). */
+int indexArg(const juce::Array<juce::var>& args, int i) {
+  if (i >= args.size() || args[i].isVoid() || args[i].isUndefined()) return 0;
+  const juce::var& v = args[i];
+  if (!(v.isInt() || v.isInt64() || v.isDouble())) return -1;
+  const double d = (double)v;
+  if (!std::isfinite(d) || d < -1e6 || d > 1e6) return -1;
   return (int)std::llround(d);
 }
 }  // namespace
@@ -624,7 +634,7 @@ std::vector<Method> engineMethods(Services s) {
                  }),
       boolMethod("pocketPick", 1,
                  [e](const auto& args) {
-                   return e->pocketPick(args[0].toString(), intArg(args, 1),
+                   return e->pocketPick(args[0].toString(), indexArg(args, 1),
                                         intArg(args, 2));
                  }),
       valueMethod(

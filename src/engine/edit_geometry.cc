@@ -209,6 +209,7 @@ Edit AudioEngine::applyLoopPoints(Edit e) {
   bypassRider(node, e, inv);
   applyWindowRiders(e, inv);
   applyOriginAndIsland(*node, e, inv);
+  node->clearPocketVerdict();
   return inv;
 }
 
@@ -228,6 +229,7 @@ Edit AudioEngine::applySegments(Edit e) {
   bypassRider(node, e, inv);
   applyWindowRiders(e, inv);
   applyOriginAndIsland(*node, e, inv);
+  node->clearPocketVerdict();
   return inv;
 }
 
