@@ -51,6 +51,13 @@
     { "name": "shorter: 4.5Q -> 5Q (a divisor of 20)", "recordedLength": 4500, "quantum": 1000, "cycle": 20000, "expectedBoundary": 5000, "expectedLoopEnd": 0 },
     { "name": "shorter: 15Q -> 20Q (no divisor between)", "recordedLength": 15000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 20000, "expectedLoopEnd": 0 },
     { "name": "shorter: 2.2Q over 12Q -> 3Q", "recordedLength": 2200, "quantum": 1000, "cycle": 12000, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
+    { "name": "late press (ruling 2026-12-26): 2.02Q over 4Q snaps BACK to 2Q, tail to 3Q", "recordedLength": 2020, "quantum": 1000, "cycle": 4000, "expectedBoundary": 3000, "expectedLoopEnd": 2000 },
+    { "name": "late press: 0.149Q past, the last sample inside the tolerance", "recordedLength": 2149, "quantum": 1000, "cycle": 4000, "expectedBoundary": 3000, "expectedLoopEnd": 2000 },
+    { "name": "late press: 0.15Q past is outside the tolerance -> runs on to 4Q", "recordedLength": 2150, "quantum": 1000, "cycle": 4000, "expectedBoundary": 4000, "expectedLoopEnd": 0 },
+    { "name": "late press: just past 1Q loops 1Q", "recordedLength": 1050, "quantum": 1000, "cycle": 4000, "expectedBoundary": 2000, "expectedLoopEnd": 1000 },
+    { "name": "late press: head exactly on a divisor loops it", "recordedLength": 10000, "quantum": 1000, "cycle": 20000, "expectedBoundary": 11000, "expectedLoopEnd": 10000 },
+    { "name": "just past 3Q, not a divisor of 4: runs on to 4Q", "recordedLength": 3020, "quantum": 1000, "cycle": 4000, "expectedBoundary": 4000, "expectedLoopEnd": 0 },
+    { "name": "an EARLY press runs forward as before: 1.98Q -> 2Q", "recordedLength": 1980, "quantum": 1000, "cycle": 4000, "expectedBoundary": 2000, "expectedLoopEnd": 0 },
     { "name": "no cycle: the plain whole-Q stop", "recordedLength": 2500, "quantum": 1000, "cycle": 0, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
     { "name": "a cycle of one Q: the plain whole-Q stop", "recordedLength": 2500, "quantum": 1000, "cycle": 1000, "expectedBoundary": 3000, "expectedLoopEnd": 0 },
     { "name": "under Q/2: the subdivision rule stands", "recordedLength": 300, "quantum": 1000, "cycle": 20000, "expectedBoundary": 500, "expectedLoopEnd": 0 }

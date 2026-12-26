@@ -65,6 +65,23 @@ test('a take shorter than the cycle runs on to the next divisor', async () => {
     assert.equal(frameOf(), 4 * Q);
 });
 
+test('a stop just past a divisor of the cycle snaps back to it', async () => {
+    const Q = await fourQFrame();
+    const id = await callNative('createNode', 'clip', '');
+    await callNative('startRecordingInNode', id);
+    while (published(id).isPendingStart) advanceBy(64);
+    advanceBy(Math.round(2.02 * Q) - published(id).duration);
+    await callNative('stopRecordingInNode', id, false);
+    advanceBy(10 * Q);
+    const n = published(id);
+    assert.equal(n.duration, 3 * Q, 'the tail is kept');
+    assert.equal(n.loopStart, 0);
+    assert.equal(n.loopEnd, 2 * Q, 'loops the 2Q it passed');
+    assert.equal(frameOf(), 4 * Q, 'the frame stays');
+    await callNative('undo');
+    assert.ok(!(published(id)?.duration > 0), 'one undo removes the take and its loop');
+});
+
 test('a second stop while awaiting stop commits on the next block and snaps back', async () => {
     const Q = await fourQFrame();
     const id = await callNative('createNode', 'clip', '');

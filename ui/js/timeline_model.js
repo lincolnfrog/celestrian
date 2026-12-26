@@ -162,7 +162,9 @@ export function nextStopBoundary(recordedLength, quantum) {
  * THE FITTING STOP (timing::fitStopTarget; owner ruling 2026-12-22): a
  * plain take over a frame `cycle` lands on a length that fits it — the
  * next whole-Q divisor when shorter than the cycle, else the nearest
- * multiple. A multiple BEHIND the head is a snap-back: recording runs to
+ * multiple. A head on a divisor, or less than HYSTERESIS_THRESHOLD * Q
+ * past it, is a late press and takes that divisor (owner ruling
+ * 2026-12-26). A length BEHIND the head is a snap-back: recording runs to
  * the next whole Q (the tail is kept) and the take loops [0, loopEnd).
  *
  * @returns {{boundary: number, loopEnd: number}} loopEnd 0: no snap-back
@@ -176,7 +178,12 @@ export function fitStopTarget(recordedLength, quantum, cycle) {
     const L = recordedLength;
     if (L < cycle) {
         const cycleQ = cycle / quantum;
-        for (let k = Math.floor(L / quantum) + 1; k <= cycleQ; k++) {
+        const passed = Math.floor(L / quantum);
+        if (passed >= 1 && cycleQ % passed === 0 &&
+            L - passed * quantum < Math.floor(HYSTERESIS_THRESHOLD * quantum)) {
+            return { boundary: plain, loopEnd: passed * quantum };
+        }
+        for (let k = passed + 1; k <= cycleQ; k++) {
             if (cycleQ % k === 0) return { boundary: k * quantum, loopEnd: 0 };
         }
         return { boundary: cycle, loopEnd: 0 };
