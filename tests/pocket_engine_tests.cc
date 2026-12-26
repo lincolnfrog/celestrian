@@ -401,7 +401,8 @@ class PocketEngineTests : public juce::UnitTest {
       // origin + a0 + heardOffsetOf(top) for every candidate.
       expect(engine.undo(), "undo manual map");
       const auto report = engine.getPocketReport(id, 4);
-      if (auto* arr = report.getProperty("candidates", juce::var()).getArray()) {
+      if (auto* arr =
+              report.getProperty("candidates", juce::var()).getArray()) {
         for (int i = 0; i < arr->size(); ++i) {
           expect(engine.pocketPick(id, i, 4), "pick candidate on definer");
           const auto* c =
