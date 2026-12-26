@@ -33,6 +33,7 @@ file(COPY "${SRC}/css" "${SRC}/assets"
     DIRECTORY_PERMISSIONS ${_DIR_PERMS}
 )
 
+# Keep bridge_http.js: the Linux Browser UI uses it in production over loopback HTTP.
 file(COPY "${SRC}/js"
     DESTINATION "${DEST}"
     FILE_PERMISSIONS ${_FILE_PERMS}
@@ -41,5 +42,4 @@ file(COPY "${SRC}/js"
     PATTERN "mock" EXCLUDE
     PATTERN "mock_backend.js" EXCLUDE
     PATTERN "harness_sidebar.js" EXCLUDE
-    PATTERN "bridge_http.js" EXCLUDE
 )
