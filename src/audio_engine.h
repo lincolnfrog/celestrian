@@ -107,8 +107,14 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * the next block, and the take's undo step at the poll after it. (A
    * host that runs the blocks on the calling thread has no block in
    * flight: there the first take is ended before this returns.) False
-   * when there was no live take. */
-  bool stopRecordingInNode(const juce::String& uuid);
+   * when there was no live take.
+   *
+   * A plain take's stop FITS the frame it was performed against
+   * (timing::fitStopTarget, owner ruling 2026-12-22): it may run on to a
+   * fitting length, or snap back and loop one. `free` (the UI's ⌥-stop)
+   * is the deliberate stop that may widen the frame: the next whole Q,
+   * as long as it then is. */
+  bool stopRecordingInNode(const juce::String& uuid, bool free = false);
 
   // --- State ---
   /** The UI poll: ticks, then publishes the whole state. */
@@ -1149,8 +1155,13 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool applyPocketPick(celestrian::AudioNode& node, PocketState& state,
                        int index, int length);
   /** After a first take settles: start the auto-pick of every lit node
-   * the take is the whole of (pocket.md §2.3). */
-  void startAutoPocket(const std::vector<celestrian::ClipNode*>& clips);
+   * the take is the whole of (pocket.md §2.3). `snap_back_maps` names any
+   * machine-authored snap-back loop applied to a node by this take so
+   * Pocket can refine it once its measurement lands. */
+  void startAutoPocket(
+      const std::vector<celestrian::ClipNode*>& clips,
+      const std::map<juce::String, celestrian::timing::TimeMap>&
+          snap_back_maps = {});
   /** Message thread: land the auto-picks the worker has finished. */
   void drainPocketJobs();
   /** Drop cached measurements and invalidate in-flight auto-picks (on
@@ -1262,11 +1273,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // round-tripped through createStateXml / initialise.
   juce::File audioDeviceFile() const;
   void persistAudioDevice();
-  /** Turns ON every input channel the open device exposes. Without it a
-   * 16-in interface presents 2: the callback's channel indices are
-   * ACTIVE-channel indices, so an inactive channel is not addressable at
-   * all. May restart the device. */
-  void enableAllInputChannels();
+  /** Turns ON every input and output channel the open device exposes.
+   * Without it a 16-in interface presents 2: the callback's channel
+   * indices are ACTIVE-channel indices, so an inactive channel is not
+   * addressable at all. Every output is on so the master mix can be
+   * mirrored to each output pair. May restart the device. */
+  void enableAllChannels();
 
   juce::File audio_device_file_override_;
   juce::File input_names_file_override_;

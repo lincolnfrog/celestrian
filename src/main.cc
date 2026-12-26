@@ -57,7 +57,8 @@ class CelestrianApplication : public juce::JUCEApplication {
                   juce::ResizableWindow::backgroundColourId),
               DocumentWindow::allButtons) {
       setUsingNativeTitleBar(true);
-      setContentOwned(new MainComponent(), true);
+      auto* main = new MainComponent();
+      setContentOwned(main, true);
 
 #if JUCE_IOS || JUCE_ANDROID
       setFullScreen(true);
@@ -66,7 +67,9 @@ class CelestrianApplication : public juce::JUCEApplication {
       centreWithSize(getWidth(), getHeight());
 #endif
 
-      setVisible(true);
+      // The browser UI is a window of its own (src/browser_ui.h); this
+      // one, with nothing in it, stays hidden.
+      setVisible(!main->usesBrowserUi());
     }
 
     void closeButtonPressed() override {

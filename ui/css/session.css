@@ -1699,7 +1699,12 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     pointer-events: auto;   /* the opt-in law, §12 */
     z-index: 6;
 }
-.lr-splice { top: 50%; bottom: 0; }
+/* The splice (a loop edge) grabs along the lane's height but for its
+   top strip, where the ↺'s tab and the heard chip (the bypass toggle)
+   live: a plain drag on it trims. The ↺ grabs by its tab alone
+   (.lr-tab-only, every ↺; owner ruling 2026-12-22), so it never steals
+   the edge's press. The line itself is drawn full height (::before). */
+.lr-splice { top: 24px; bottom: 0; }
 .lr-top { top: 0; bottom: 50%; z-index: 7; }
 .lr-splice::before,
 .lr-top::before {
@@ -1710,7 +1715,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     pointer-events: none;
 }
 .lr-splice::before {
-    top: -100%;
+    top: -24px;
     bottom: 0;
     background: var(--map-amber);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);

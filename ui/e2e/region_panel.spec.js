@@ -194,7 +194,7 @@ test.describe('Region panel', () => {
 });
 
 test.describe('Same-scale reveal', () => {
-    test('⇧ on a splice drags the loop\'s end at the lane\'s own scale, glued to the pointer, and pans at the edge', async ({ page }) => {
+    test('a plain drag of the loop\'s edge trims its start at the lane\'s own scale, glued to the pointer, and pans at the edge', async ({ page }) => {
         const { Q, id2 } = await loopedTake(page);            // a 4Q frame
         const lane = laneOf(page, id2);
         const body = lane.locator('.lane-body');
@@ -206,11 +206,11 @@ test.describe('Same-scale reveal', () => {
         const box = await body.boundingBox();
         const pxq = await lanePxPerQ(page, id2);
         // THE WRAP'S SPLICE (the region start, at the frame's left edge),
-        // ⇧-dragged right by 1.2 frame-Q (= 1.2 raw Q: same scale): the
-        // loop's END — the material before the splice — follows the hand.
-        // A few px of travel engage the drag.
+        // dragged right by 1.2 frame-Q (= 1.2 raw Q: same scale) from its
+        // tab — right of the line: the loop's START follows the hand, a
+        // trim (owner ruling 2026-12-22). A few px of travel engage it.
         const grab = centre(await wrapTab.boundingBox());
-        await dragBy(page, grab, 6, { mods: ['Shift'], hold: true, steps: 1 });
+        await dragBy(page, grab, 6, { hold: true, steps: 1 });
         await expect(body).toHaveClass(/revealing/);
         await expect(body).not.toHaveClass(/inspecting/);  // never rescaled
         await expect(body.locator('.reveal-layer canvas')).toHaveCount(1);
@@ -220,22 +220,23 @@ test.describe('Same-scale reveal', () => {
         const followNear = x => expect.poll(async () => {
             const fb = await body.locator('.drag-preview-layer .win-bracket.dragging')
                 .boundingBox();
-            return fb ? Math.abs((fb.x + fb.width) - x) < 12 : false;
+            return fb ? Math.min(Math.abs(fb.x - x), Math.abs(fb.x + fb.width - x)) < 12
+                      : false;
         }).toBe(true);
         await followNear(grab.x + 6);
         await page.mouse.move(grab.x + 1.2 * pxq, grab.y, { steps: 10 });
         await followNear(grab.x + 1.2 * pxq);
         await expect(body.locator('.drag-preview-layer .cut-chip'))
-            .toHaveText(/loop 5Q \(\+1\)/);
-        await release(page, ['Shift']);
-        await expect.poll(() => loopOf(page, id2, Q)).toBe('6,11');
+            .toHaveText(/loop start · 3Q/);
+        await release(page);
+        await expect.poll(() => loopOf(page, id2, Q)).toBe('7,10');
         await expect(body).not.toHaveClass(/revealing/);
         await expect(body.locator('.reveal-layer')).toHaveCount(0);
-        await expect(lane.locator('.win-heard-chip')).toHaveText(/5Q/);
+        await expect(lane.locator('.win-heard-chip')).toHaveText(/3Q/);
         // The panel shows the new region.
         await expect(panelOf(page, id2)).toBeVisible();
         await expect(panelOf(page, id2).locator('.region-label'))
-            .toHaveText(/loop 5Q · 12Q take/);
+            .toHaveText(/loop 3Q · 12Q take/);
 
         // THE DIRECTION RULE (edge_pan.js): the wrap's splice rests at
         // the frame's left edge, its tab INSIDE the edge zone. A fine
@@ -243,7 +244,7 @@ test.describe('Same-scale reveal', () => {
         // a still hand shows it in every one…
         await settled(page);
         const again = centre(await wrapTab.boundingBox());
-        await dragBy(page, again, 10, { mods: ['Shift'], hold: true, steps: 3 });
+        await dragBy(page, again, 10, { hold: true, steps: 3 });
         await expect(body).toHaveClass(/revealing/);
         const q0Inward = await body.evaluate(b => b._reveal.view.q0);
         const still = await sampleFrames(page, id => ({
@@ -251,16 +252,16 @@ test.describe('Same-scale reveal', () => {
         }), id2, { frames: 20 });
         for (const f of still) expect(f.q0).toBeCloseTo(q0Inward, 9);
         // …while moving OUTWARD past the grab (beyond the lane's left
-        // edge) pans the raw take under the hand, so the bound walks
+        // edge) pans the raw take under the hand, so the start walks
         // earlier than the frame alone could reach.
         await page.mouse.move(box.x - 24, again.y, { steps: 4 });
         await expect.poll(() => body.evaluate(b => b._reveal ? b._reveal.view.q0 : 99),
             { timeout: 4000 }).toBeLessThan(q0Inward - 0.5);
-        await release(page, ['Shift']);
-        await expect.poll(async () => (await node(page, id2)).loopEnd / Q).toBeLessThan(11);
+        await release(page);
+        await expect.poll(async () => (await node(page, id2)).loopStart / Q).toBeLessThan(7);
         const n = await node(page, id2);
-        expect(n.loopStart / Q).toBe(6);
-        expect(Number.isInteger(n.loopEnd / Q)).toBe(true);
-        expect(n.loopEnd / Q).toBeGreaterThanOrEqual(7);   // never under 1Q
+        expect(n.loopEnd / Q).toBe(10);
+        expect(Number.isInteger(n.loopStart / Q)).toBe(true);
+        expect(n.loopStart / Q).toBeGreaterThanOrEqual(0);
     });
 });

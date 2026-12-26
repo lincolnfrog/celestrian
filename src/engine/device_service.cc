@@ -1,5 +1,5 @@
 // AudioEngine — DEVICE + CALIBRATION: device open and selection (init,
-// enableAllInputChannels, setAudioDevice) with its persistence, the
+// enableAllChannels, setAudioDevice) with its persistence, the
 // input and MIDI-input lists, the device lifecycle callbacks
 // (audioDeviceAboutToStart / audioDeviceStopped), and latency
 // calibration with its per-device persistence (docs/performance.md
@@ -73,7 +73,7 @@ void AudioEngine::init(int outputs) {
   if (saved == nullptr) openLinuxInterfaceViaJack();
 #endif
 
-  enableAllInputChannels();
+  enableAllChannels();
 
   if (auto* device = device_manager.getCurrentAudioDevice()) {
     juce::Logger::writeToLog(
@@ -133,14 +133,20 @@ bool AudioEngine::blocksRunElsewhere() const {
              juce::Thread::getCurrentThreadId();
 }
 
-void AudioEngine::enableAllInputChannels() {
+void AudioEngine::enableAllChannels() {
   auto* device = device_manager.getCurrentAudioDevice();
   if (device == nullptr) return;
 
   const int available = device->getInputChannelNames().size();
-  if (available <= 0) return;
+  const int outputs = device->getOutputChannelNames().size();
+  if (available <= 0 && outputs <= 0) return;
 
   auto setup = device_manager.getAudioDeviceSetup();
+  // EVERY OUTPUT too: the master mix is mirrored to each output pair
+  // (audio_callback.cc), so headphones, mains and any other pair all
+  // play without routing anything (owner ruling 2026-12-22).
+  juce::BigInteger wanted_out;
+  wanted_out.setRange(0, outputs, true);
   juce::BigInteger wanted;
   wanted.setRange(0, available, true);
 #if JUCE_LINUX
@@ -153,15 +159,19 @@ void AudioEngine::enableAllInputChannels() {
     if (names[i].startsWith("monitor_")) wanted.clearBit(i);
   if (wanted.isZero()) wanted.setRange(0, available, true);
 #endif
-  if (setup.inputChannels == wanted && !setup.useDefaultInputChannels) return;
+  if (setup.inputChannels == wanted && !setup.useDefaultInputChannels &&
+      setup.outputChannels == wanted_out && !setup.useDefaultOutputChannels)
+    return;
 
   setup.inputChannels = wanted;
   setup.useDefaultInputChannels = false;  // else the mask is ignored
+  setup.outputChannels = wanted_out;
+  setup.useDefaultOutputChannels = false;
   auto err = device_manager.setAudioDeviceSetup(setup, true);
   if (err.isNotEmpty()) {
-    juce::Logger::writeToLog("AudioEngine: could not enable all " +
-                             juce::String(available) +
-                             " input channels: " + err);
+    juce::Logger::writeToLog(
+        "AudioEngine: could not enable all " + juce::String(available) +
+        " input / " + juce::String(outputs) + " output channels: " + err);
   }
 }
 
@@ -177,7 +187,7 @@ juce::var AudioEngine::getInputList() const {
     // Only ACTIVE channels, in active order: the callback's
     // input_channel_data is indexed by active channel, so listing an
     // inactive one would hand the UI an index that addresses a different
-    // channel (or none). enableAllInputChannels normally makes these the
+    // channel (or none). enableAllChannels normally makes these the
     // same list — this stays correct when it can't.
     for (int i = 0; i < inputNames.size(); ++i) {
       if (!active[i]) continue;
@@ -308,7 +318,7 @@ juce::String AudioEngine::setAudioDevice(const juce::String& type,
     return device_error_;
   }
 
-  enableAllInputChannels();  // …then widen to every channel it has
+  enableAllChannels();  // …then widen to every channel it has
   persistAudioDevice();
 
   if (auto* opened = device_manager.getCurrentAudioDevice()) {

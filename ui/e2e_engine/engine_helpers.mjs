@@ -402,7 +402,8 @@ export async function rec(page, len, { atPhase = null, parent = '' } = {}) {
     const live = findNode(rs, id).duration;
     const more = len - live - (first ? 0 : BLOCK);
     if (more > 0) await engine(page, 'advance', { samples: more });
-    await call(page, 'stopRecordingInNode', id);
+    // FREE (the ⌥-stop): a spec names its length, never the fitting one.
+    await call(page, 'stopRecordingInNode', id, true);
     await advanceUntil(page, s => !hot(findNode(s, id)));
     recSweep.set(id, { from: sweepFrom, to: (await engine(page, 'status')).sweepClock });
     return id;
@@ -435,7 +436,7 @@ export async function recGroup(page, stackId, len, { atPhase = null } = {}) {
     const live = findNode(rs, members[0]).duration;
     const more = len - live - (first ? 0 : BLOCK);
     if (more > 0) await engine(page, 'advance', { samples: more });
-    await call(page, 'stopRecordingInNode', stackId);
+    await call(page, 'stopRecordingInNode', stackId, true);  // free, as rec
     await advanceUntil(page, s => members.every(id => !hot(findNode(s, id))));
     return members;
 }

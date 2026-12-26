@@ -169,4 +169,8 @@ function wireKeyboard() {
     hotkey('r', () => {
         if (ctx.cb.onRecordKey) ctx.cb.onRecordKey(activeSelectedId());
     });
+    // ⌥R: the deliberate stop — the next whole Q, even if the loop grows.
+    view({ key: 'r', modifiers: ['alt'], ignore: ['shift'], handler: () => {
+        if (ctx.cb.onRecordKey) ctx.cb.onRecordKey(activeSelectedId(), { free: true });
+    } });
 }

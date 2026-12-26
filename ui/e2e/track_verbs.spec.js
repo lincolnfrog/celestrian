@@ -590,7 +590,7 @@ test.describe('The R key', () => {
         await expect(logLine(page)).toHaveText('Stopped recording');
         await consoleDrained(page);
         expect(methodsOf(calls)).toEqual(['stopRecordingInNode']);
-        await expect.poll(() => calls[0].args).toEqual([ROOT]);
+        await expect.poll(() => calls[0].args).toEqual([ROOT, false]);
 
         // The take finishes to its boundary and lands whole.
         await roll(Q);

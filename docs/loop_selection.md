@@ -163,7 +163,7 @@ An edit made while playing keeps the sounding sample sounding (time_maps.md §5)
 | `[` / `]`, `{` / `}` | Walk the viewport through the lane's handles / jump to the outer loop bounds |
 | Reveal edge pan | A drag held past the lane edge pans the raw view. It is direction-aware (`edge_pan.js`) and clamped only in the direction of travel (`panViewQ0`). |
 
-Phase 2 replaces the grips, the pair and the chip with splice handles (§10).
+Phase 2 replaces the grips, the pair and the chip with splice handles (§10). **Since 2026-12-22 (§16)** a plain drag of a loop edge trims again, in every state.
 
 ### 6.2 The region panel (raw time)
 
@@ -267,7 +267,7 @@ shift +1 bar   [4 fill][1]   [2]    [3]          the whole part moved a bar late
 
 Both are real effects. A swap is subtle on a steady groove, because the swapped-in bar has the same pattern, so you only hear the differences between passes: the crash, a fill, a ghost note. A shift is never subtle.
 
-**Modifiers** mean the same thing everywhere: a drag snaps by whole Q and keeps any fine offset set earlier, and ⌥ makes it free. So ⌥ on the ↺ is a fine re-time (for example, pulling a late take onto the grid), and no third key is needed. ⇧ on a splice changes the loop length there (§10, P2.4).
+**Modifiers** mean the same thing everywhere: a drag snaps by whole Q and keeps any fine offset set earlier, and ⌥ makes it free. So ⌥ on the ↺ is a fine re-time (for example, pulling a late take onto the grid), and no third key is needed. ~~⇧ on a splice changes the loop length there (§10, P2.4).~~ **Superseded 2026-12-22 (§16):** a plain drag of a splice is the trim (length), and ⌥ on a splice is the swap (whole Q; ⌥⇧ free).
 
 **A new take plays as performed** (owner, 2026-09-24), so it resets the clip's `retime` to 0: the timing readout and "Timing as played" then describe the newest take, and the older takes keep their shift as a baked fact, which ⌘Z can still undo.
 
@@ -280,7 +280,7 @@ Both are real effects. A swap is subtle on a steady groove, because the swapped-
 - **The ↺ is the loop's one.** It is a mark on the audio (a raw sample `T`), so it sounds at `O + a0 + heardOffsetOf(segs, T)`.
 - **The splice is where the recording jumps back** to the loop's start: the region's bound in heard time.
 - **They begin on the same spot and come apart on a swap.** The audio does not move, so the ↺ stays put; the region does move, so the splice moves with it.
-- **They are grabbed separately**, even when they coincide. The ↺ grabs by the upper half of the lane (its tab at the top edge), the splice by the lower half (its tab at the bottom edge).
+- **They are grabbed separately**, even when they coincide. ~~The ↺ grabs by the upper half of the lane (its tab at the top edge), the splice by the lower half (its tab at the bottom edge).~~ **Superseded 2026-12-22 (§16):** the ↺ grabs by its TAB only; the splice by its whole line below the lane's top strip.
 
 **When a swap drops the ↺'s spot** (owner, 2026-09-24), the ↺ resets to the region's start, its leftmost kept sample, and so rejoins the splice. In the example above, the swap to bars 2–5 drops bar 1, so the ↺ moves to bar 2. While the region still holds the ↺'s spot, the ↺ stays put and only the splice moves. For example, after sliding to bars 3–6 the ↺ is on bar 3, and sliding back to bars 2–5 leaves it there.
 
@@ -328,7 +328,7 @@ Seven workstreams, then one review pass. The fixes the review confirmed are appl
 | P2.1 edit hold + settle | built, then REMOVED 2026-09-29 (owner: realign at once) | frame.md §1; session_view.md law 17 |
 | P2.2 stored top + shift verb | built as ONE verb, `setTiming` | `src/time_map.h`, `clip_node.h`, `engine/map_edits.cc` (the verb), `engine/edit_geometry.cc` (its applier), `session_io`; the mock twin; time_maps.md §7 |
 | P2.3 splice handles | built | `session_view/splice_handles.js`, `map_core.js` `runMapDrag` (the one map-drag runner; `runRawDrag` is it over the raw preview's `rawDragParts`), `map_edit.js` `slideSeam`; time_maps.md §6 |
-| P2.4 ⇧-length at a splice | built, except the frame-length tween on release | `lengthAtSeam`, `runRevealDrag` |
+| P2.4 ⇧-length at a splice | built, except the frame-length tween on release; **the ⇧ is gone since 2026-12-22 (§16): a plain drag is the length** | `lengthAtSeam`, `runRevealDrag` |
 | P2.5 retire the grips and chip | done (one-shots keep their grips; the Q-definer keeps its brackets) | time_maps.md §8 |
 | P2.6 presentation | built: lane ↺ and splice tabs, ghosts, the glide, the panel ↺ tab, the timing readout, "Timing as played"; the ↺ also on plain unwindowed loops | `splice_handles.js`, `region_panel.js` |
 | P2.7 seat on the first lane's bar lines | built: floor with a ¼Q pickup, from the top's moment | `ui/js/vm/frame.js` `seatFrameZero`; frame.md §1 |
@@ -371,7 +371,7 @@ Each step ships on its own, with unit tests plus a real-mouse e2e spec. Steps ar
   - Drag = a heard-space slide with **locally rendered pending tiles**, no reveal. Whole-Q relative snap, ⌥ free. The swept tint shows during the drag.
   - Exclude the Q-definer, one-shots (they keep edge trims), and recording lanes (the gate).
   - **P2.3–P2.6 built 2026-09-24** (`splice_handles.js`, the pluggable `runRawDrag`, `region_panel.js`; time_maps.md §6). The swap preview predicts the top the engine will store from the published effective top alone (§9.3: kept while the new region plays it, else the new start), so the ↺ never jumps at release.
-- **P2.4 ⇧-drag = length at a splice.**
+- **P2.4 ⇧-drag = length at a splice.** (Superseded 2026-12-22, §16: a plain drag.)
   - Moves the end of the material before the splice: the loop's end at the wrap, the cut's start at a cut. Right = more material, left = less; whole Q; a cut shrunk to zero heals.
   - Goes through the reveal, anchored so the grabbed bound sits under the hand, and cross-fades in and out. The frame length tweens on release.
 - **P2.5 Retire** the paired `] [` grips, the "↺ loop top" chip, and lane trims without ⇧. Update time_maps.md §6 and §8.
@@ -596,3 +596,21 @@ Pinned by `region_panel_keys.test.mjs` (c) (the bar's hint) and `slotted_loop.sp
 
 - **A slotted-in loop that starts a hair late** reads its ↺ at the END of its region in the panel (§12.2 item 5): explained to the owner in plain terms, not yet ruled. The proposal is the placing loop's tolerance for every loop.
 - **"The song has a one"** — a proposal for which edits move the frame (the second clip is special only while nothing else can tell where bar 1 is): with the owner, not written up yet.
+
+## 16. Trim is the default (owner ruling, 2026-12-22)
+
+Field report (Fedora, first session with the Chrome-window UI): "I dragged the left region over a few bars, and then I tried to adjust it a bit more and suddenly I was shifting instead of trimming." It is 2026-12-14 bug #11 again. The plain loop's latent bracket trimmed; the trim gave the clip a map, so the lane changed to splice chrome, where a plain drag of the same edge **swapped** (and ⇧ trimmed); the trim-in had also dropped the ↺'s spot, so the ↺ reset onto that edge (§9.3) and grabbed from the lane's whole upper half: **shift**. One place on the screen did three things, by state the hand cannot see. The owner: *modifying the trim should be the default; I should have to grab a specific handle to shift the start, or anything else esoteric like that.*
+
+| Handle | Plain drag | ⌥ | ⌥⇧ |
+|---|---|---|---|
+| A loop edge (the wrap splice) | **Trim**, through the same-scale reveal (whole Q). A press right of the line (or on the tab) grabs the loop's **start**; left of it, or the frame's right-edge twin (`.lr-end`), its **end**. | Swap (whole Q, length held) | Free swap |
+| A cut's splice | The length there (`lengthAtSeam`: more or less material before it; to nothing heals) | Move the cut (a swap, whole Q) | Free |
+| The ↺ | **Its tab only** — shift (re-time), whole Q | Fine shift | — |
+
+- **The ↺'s line takes no press** on any lane (`.lr-tab-only` on every ↺; it was the plain loop's rule). Ableton's start marker is grabbed by its own handle, and so is ours.
+- **The splice grabs along its whole line** below the lane's top 24 px, where the ↺'s tab and the heard chip (the bypass toggle) live; the line is still drawn full height. (2026-12-14 bug #10: the right handle grabbed only near its label.)
+- **⌥ on the wrap is the heard swap** (`startSpliceDrag`), not the trim's own ⌥ path: that is a FREE raw slide, which would leave a held-⌥ region off the grid.
+- The wrap's tab reads `] [` (it was "splice").
+- **Superseded:** §9.3's upper-half/lower-half grab and §10 P2.4's ⇧-length (marked where they stand). The panel (§6.2) is unchanged: its brackets already trimmed, its ↺ already grabbed by its tab.
+
+Code: `splice_handles.js` `onPress` / `startEdgeTrim`, `session.css` `.lr-splice`. Pinned by `splice_handles.spec.js` "A loop edge (trim, the default)" (the owner's case: the start trimmed onto the ↺, then the same edge trimmed again with origin and timing untouched), `region_panel.spec.js` "a plain drag of the loop's edge trims its start…", and the ⌥ swaps throughout `splice_handles`, `slotted_loop`, `reseat_tween` and `lane_chrome`.

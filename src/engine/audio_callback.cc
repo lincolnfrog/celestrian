@@ -136,9 +136,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
   const celestrian::GraphSnapshot* snap =
       graph_snapshot_.load(std::memory_order_acquire);
   jassert(snap != nullptr);  // published at construction, never cleared
+  // The graph renders the STEREO master into the first pair; every
+  // other output pair gets a copy at the very end (below). Rendering
+  // into all of a 22-out interface's channels would size every mix
+  // buffer to 22 for the same two signals.
+  const int master_outs = std::min(num_output_channels, 2);
   if (num_samples <= celestrian::kMaxBlockSamples) {
     renderBlock(input_channel_data, num_input_channels, output_channel_data,
-                num_output_channels, num_samples, *snap, live_midi_buffer_,
+                master_outs, num_samples, *snap, live_midi_buffer_,
                 ring_channels);
   } else {
     // A DEVICE BLOCK PAST THE CEILING reaches the graph as consecutive
@@ -150,7 +155,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     const float* in[kSliceChannels];
     float* out[kSliceChannels];
     const int ins = std::min(num_input_channels, kSliceChannels);
-    const int outs = std::min(num_output_channels, kSliceChannels);
+    const int outs = master_outs;
     for (int at = 0; at < num_samples; at += celestrian::kMaxBlockSamples) {
       const int n = std::min(celestrian::kMaxBlockSamples, num_samples - at);
       for (int ch = 0; ch < ins; ++ch) {
@@ -204,8 +209,22 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
   // THE CAR CHECK (docs/mastering.md §2a), last of all: a listening
   // mode on what reaches the device. The graph, the fades and the
   // meters above are done, so nothing but the speakers hears it.
-  car_check_.process(output_channel_data, num_output_channels, num_samples,
+  car_check_.process(output_channel_data, master_outs, num_samples,
                      car_check_on_.load(std::memory_order_relaxed));
+
+  // EVERY OUTPUT PAIR PLAYS THE MASTER (owner ruling 2026-12-22): on an
+  // interface with headphones, mains and more, each pair hears the mix
+  // without any routing. Channel k is a COPY of master channel k % 2,
+  // which already carries the calibration click on its left: copying
+  // (not adding) keeps the click on the left of each pair exactly once.
+  if (num_output_channels > master_outs && master_outs > 0) {
+    for (int ch = master_outs; ch < num_output_channels; ++ch) {
+      float* dst = output_channel_data[ch];
+      const float* src = output_channel_data[ch % master_outs];
+      if (dst == nullptr || src == nullptr) continue;
+      juce::FloatVectorOperations::copy(dst, src, num_samples);
+    }
+  }
 
   updatePerfMeters(entry_ticks, num_samples);
 }

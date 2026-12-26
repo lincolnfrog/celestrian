@@ -283,6 +283,10 @@ struct AudioEngine::PocketState {
 struct AudioEngine::PocketJob {
   juce::String uuid;
   int length = 0;  // the node's own when the job began (0 = default)
+  // The map stored when the job began (none, or this take's snap-back
+  // loop): any user edit before the job lands changes it and wins.
+  celestrian::timing::TimeMap expected_map =
+      celestrian::timing::TimeMap::none();
   uint64_t session_gen = 0;
   std::shared_ptr<PocketState> state;  // the key on start; all once done
   std::vector<float> sum;
@@ -473,7 +477,9 @@ juce::var AudioEngine::getPocketReport(const juce::String& uuid, int length) {
 
 // --- The auto-pick (pocket.md §2.3, §6) ---------------------------------
 
-void AudioEngine::startAutoPocket(const std::vector<ClipNode*>& clips) {
+void AudioEngine::startAutoPocket(
+    const std::vector<ClipNode*>& clips,
+    const std::map<juce::String, celestrian::timing::TimeMap>& snap_back_maps) {
   if (clips.empty()) return;
   // The lit nodes the take may be the whole of: outermost first, so a lit
   // group owning the whole take wins over lit child clips beneath it
@@ -492,11 +498,21 @@ void AudioEngine::startAutoPocket(const std::vector<ClipNode*>& clips) {
   }
   std::set<juce::String> covered;
   for (AudioNode* node : lit) {
-    // No region stored: a region is the user's, or an earlier pick's.
-    if (node->storedMap().n > 0) continue;
+    // No user-authored region stored: a region is the user's or an earlier
+    // pick's — except a machine-authored snap-back from THIS take, which
+    // Pocket may refine once its measurement lands.
+    const auto sb = snap_back_maps.find(node->getUuid());
+    const celestrian::timing::TimeMap expected =
+        sb != snap_back_maps.end() ? sb->second
+                                   : celestrian::timing::TimeMap::none();
+    if (!sameSegments(node->storedMap(), expected)) continue;
     juce::String why;
     PocketKey key = keyOf(*node, *root_node, why);
-    if (key.members.empty()) continue;
+    if (key.members.empty()) {
+      if (sb != snap_back_maps.end() && why.isNotEmpty())
+        node->setPocketVerdict("Pocket: " + why + kLeftAsPlayed);
+      continue;
+    }
     // Every track of the node's take is of THIS take, and not already
     // claimed by a lit ancestor group.
     bool all_new = true;
@@ -521,6 +537,7 @@ void AudioEngine::startAutoPocket(const std::vector<ClipNode*>& clips) {
     auto job = std::make_shared<PocketJob>();
     job->uuid = node->getUuid();
     job->length = node->pocketLength();
+    job->expected_map = expected;
     job->session_gen = pocket_session_gen_;
     job->state = std::make_shared<PocketState>();
     job->sum = monoSum(key);  // copied here: compaction may move the take
@@ -568,11 +585,14 @@ void AudioEngine::drainPocketJobs() {
     if (job->session_gen != pocket_session_gen_) continue;
     AudioNode* node = findNodeByUuid(job->uuid);
     if (node == nullptr || !node->pocketAuto()) continue;
-    // Still the take it measured, and still no region: an undo, a new
-    // take, a drag or a switched-off chip meanwhile wins.
+    // Still the take it measured, and still at the expected region (empty
+    // or this take's snap-back): an undo, a new take, a drag or a
+    // switched-off chip meanwhile wins.
     juce::String why;
     const PocketKey now = keyOf(*node, *root_node, why);
-    if (!(now == job->state->key) || node->storedMap().n > 0) continue;
+    if (!(now == job->state->key) ||
+        !sameSegments(node->storedMap(), job->expected_map))
+      continue;
     pocket_cache_[job->uuid] = job->state;
     // An arm meanwhile: dropped (pocket.md §6), Pick now is one press
     // later. The measurement stays cached for it.

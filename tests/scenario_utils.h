@@ -339,7 +339,9 @@ struct Island {
     captured[id] = clock - live;
     const int64_t more = len - live - (first ? 0 : BLOCK);
     if (more > 0) drive(more);
-    engine.stopRecordingInNode(id);
+    // FREE: a scenario names its length — the deliberate stop, never
+    // the fitting one (fit_stop_tests.cc pins that).
+    engine.stopRecordingInNode(id, /*free=*/true);
     settle();
   }
   /** A group take: `mics` empty clips in a fresh stack under `parent`,
@@ -355,7 +357,7 @@ struct Island {
     for (const auto& id : ids) captured[id] = clock - live;
     const int64_t more = len - live - (first ? 0 : BLOCK);
     if (more > 0) drive(more);
-    engine.stopRecordingInNode(stack);
+    engine.stopRecordingInNode(stack, /*free=*/true);
     settle();
     return stack;
   }

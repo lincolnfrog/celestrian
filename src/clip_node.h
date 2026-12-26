@@ -156,6 +156,10 @@ class ClipNode : public AudioNode {
    * modulus its display mark folds on (Q14); 0 for an island's first
    * take. Persisted. */
   int64_t contextCycle() const { return take_context_cycle_.load(); }
+  /** The loop a snap-back stop chose for the committed take
+   * (timing::fitStopTarget), once: the settle applies it and it clears.
+   * 0: the take plays whole. Message thread. */
+  int64_t takeFitLoopEnd() { return fit_loop_end_.exchange(0); }
 
   // --- The recording verbs (message thread) ---
   struct TakeState;
@@ -195,8 +199,10 @@ class ClipNode : public AudioNode {
    * (RecState) — the take is still live when this returns.
    * `group_generation` != 0 parks
    * the request until the island root publishes that generation, so
-   * every member of a group takes it up at one block top. */
-  void stopRecording(uint32_t group_generation = 0);
+   * every member of a group takes it up at one block top. `free`: the
+   * stop takes the plain whole-Q boundary, not the fitting one
+   * (AudioEngine::stopRecordingInNode). */
+  void stopRecording(uint32_t group_generation = 0, bool free = false);
   /** Commit the take: `final_duration` > 0 names the boundary it
    * finishes at, else its length is what it holds (a first take, a
    * through-map cycle, a new take's period). AUDIO THREAD: `context` is
@@ -608,6 +614,9 @@ class ClipNode : public AudioNode {
   // a parked group stop's generation (0 = none), which becomes a request
   // at the block top whose context carries a generation >= it.
   std::atomic<bool> stop_requested_{false};
+  // The stop asked for is FREE (stopRecording): stored before the
+  // request it qualifies, read where the request is taken up.
+  std::atomic<bool> stop_free_{false};
   std::atomic<uint32_t> stop_pending_gen_{0};
   // Two different clocks. Armed: the arm target, a moment on the HEARD
   // clock (0 = none yet). PendingStop: the commit boundary, a position
@@ -615,6 +624,10 @@ class ClipNode : public AudioNode {
   std::atomic<int64_t> awaiting_start_at{0};
   std::atomic<int64_t> awaiting_stop_at{0};
   std::atomic<int64_t> take_context_cycle_{0};  // contextCycle()
+  // A snap-back's loop end (timing::fitStopTarget), set by the stop on the
+  // audio thread, taken by the settle on the message thread
+  // (takeFitLoopEnd). 0: the take plays whole.
+  std::atomic<int64_t> fit_loop_end_{0};
   std::atomic<bool> cap_hit_{false};            // capHit()
   // Set by a commit, cleared at the next control pass: the commit block
   // renders SILENT, and playback begins on the block after. The one

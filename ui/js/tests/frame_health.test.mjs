@@ -68,7 +68,7 @@ test('VM: the blowup lands on the responsible lane; rows learn parent facts', as
     const k = await callNative('createNode', 'clip', g);
     await callNative('startRecordingInNode', k);
     advanceBy(2 * Q);
-    await callNative('stopRecordingInNode', k);
+    await callNative('stopRecordingInNode', k, true);  // ⌥: a drifting kick on purpose
     advanceBy(2 * Q);
     await callNative('setSequence', g, {
         steps: [{ name: 'a', len: 7 * Q }], gates: {},

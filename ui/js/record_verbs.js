@@ -82,6 +82,9 @@ export function armRefusal(verb, clips) {
  *        published `periodQ`)
  * @param {() => string} deps.projectId  the play start is per project
  */
+/** The line for a ⌥-stop: the take keeps the length it was stopped at. */
+const FREE_STOP_LINE = 'Stopped recording at the next Q (⌥: the frame may grow)';
+
 export function createRecordVerbs({ io, isRetake, projectId }) {
     const { callNative, setLogLine, call, readState, freshState } = io;
 
@@ -93,16 +96,18 @@ export function createRecordVerbs({ io, isRetake, projectId }) {
         return `${what} — ${armRefusal(verb, clips)}`;
     };
 
-    /** A lane's ●. */
-    async function onArm(lane) {
+    /** A lane's ●. `free` (⌥): a stop is the deliberate one that may
+     * widen the frame — the plain next whole Q, not the fitting length
+     * (engine timing::fitStopTarget, owner ruling 2026-12-22). */
+    async function onArm(lane, { free = false } = {}) {
         const node = lastNodesById.get(lane.id);
         if (!node) return;
         const { verb, clips } = armDecision(node);
         if (verb === 'stop') {
-            await call('stopRecordingInNode', [lane.id],
+            await call('stopRecordingInNode', [lane.id, free],
                 clips.some(c => isRetake(c.id))
                     ? 'New take cancelled — the previous take sounds again'
-                    : 'Stopped recording',
+                    : free ? FREE_STOP_LINE : 'Stopped recording',
                 'Nothing was recording there — the take had already ended');
         } else if (verb === 'record') {
             // The engine MIDI-arms a MIDI track on record: its notes
@@ -124,9 +129,9 @@ export function createRecordVerbs({ io, isRetake, projectId }) {
 
     /** Stop every take: one call on the root. Answers whether a take
      * was asked to stop. */
-    async function stopAllTakes(okMsg) {
+    async function stopAllTakes(okMsg, free = false) {
         if (!lastRootId) return false;
-        return call('stopRecordingInNode', [lastRootId], okMsg,
+        return call('stopRecordingInNode', [lastRootId, free], okMsg,
             'Nothing was recording — the take had already ended');
     }
 
@@ -139,9 +144,9 @@ export function createRecordVerbs({ io, isRetake, projectId }) {
      * and one top-level lane, that lane; with no lanes at all it
      * creates the default track and arms it.
      */
-    async function onRecordKey(selectedId) {
+    async function onRecordKey(selectedId, { free = false } = {}) {
         if (anyTakeLive()) {
-            await stopAllTakes('Stopped recording');
+            await stopAllTakes(free ? FREE_STOP_LINE : 'Stopped recording', free);
             return;
         }
         if (lastNodesById.size === 0) {

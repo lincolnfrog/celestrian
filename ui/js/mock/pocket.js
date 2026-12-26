@@ -229,12 +229,17 @@ export function getPocketReport(id, length = 0) {
     };
 }
 
+function sameSegs(a, b) {
+    return a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1] === b[i][1]);
+}
+
 /** THE AUTO-PICK (engine startAutoPocket, pocket.md §2.3): a FIRST take
  * settled whose clips are `clips`. Every lit node above them it is the
- * whole of, with no region stored, gets its pick — outermost first so a
- * lit group wins over lit child clips beneath it. Answers whether any
- * pick landed (the caller logs it as its own step). */
-export function autoPocket(clips) {
+ * whole of, with no user region stored (a snap-back loop from THIS take
+ * may be refined), gets its pick — outermost first so a lit group wins
+ * over lit child clips beneath it. Answers whether any pick landed (the
+ * caller logs it as its own step). */
+export function autoPocket(clips, snapBackMaps = new Map()) {
     const ids = new Set(clips.map(c => c.id));
     const lit = [];
     const parentOf = new Map();
@@ -251,7 +256,8 @@ export function autoPocket(clips) {
     const covered = new Set();
     let landed = false;
     for (const node of lit) {
-        if (storedMap(node).segs.length > 0) continue;
+        const expected = snapBackMaps.get(node.id) || [];
+        if (!sameSegs(storedMap(node).segs, expected)) continue;
         const take = pocketTake(node);
         if (take.why || !take.clips.every(c => ids.has(c.id) && !covered.has(c.id))) continue;
         if (pick(node, 0, 0)) {

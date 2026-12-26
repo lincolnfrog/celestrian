@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 
 import {
     timelineLcm, launchPointFor,
-    nextStopBoundary, snapCommittedDuration,
+    nextStopBoundary, fitStopTarget, snapCommittedDuration,
     armTarget, originQ, throughMapDest
 } from '../timeline_model.js';
 import { toSamples } from '../qtime.js';
@@ -72,6 +72,14 @@ test('golden: armTarget', () => {
 test('golden: nextStopBoundary', () => {
     for (const c of golden.stop_boundary_cases) {
         check(nextStopBoundary(c.recordedLength, c.quantum), c.expected, c.name);
+    }
+});
+
+test('golden: fitStopTarget', () => {
+    for (const c of golden.fit_stop_cases) {
+        const r = fitStopTarget(c.recordedLength, c.quantum, c.cycle);
+        check(r.boundary, c.expectedBoundary, `${c.name} (boundary)`);
+        check(r.loopEnd, c.expectedLoopEnd, `${c.name} (loopEnd)`);
     }
 });
 

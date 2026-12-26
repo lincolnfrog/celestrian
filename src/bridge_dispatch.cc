@@ -213,9 +213,11 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    return e->startRecordingInNode(args[0].toString());
                  }),
+      // (uuid, free?): free = the ⌥-stop, the plain whole-Q boundary.
       boolMethod("stopRecordingInNode", 1,
                  [e](const auto& args) {
-                   return e->stopRecordingInNode(args[0].toString());
+                   const bool free = args.size() > 1 && (bool)args[1];
+                   return e->stopRecordingInNode(args[0].toString(), free);
                  }),
       // State
       valueMethod("getGraphState", 0,
