@@ -187,7 +187,7 @@ class Server : public juce::Thread {
             if (readRequest(*connection, request)) {
               const bool preflight = request.method == "OPTIONS";
               respond(*connection,
-                      !preflight                 ? handler(request)
+                      !preflight                ? handler(request)
                       : origins == Origins::ANY ? statusOnly(204)
                                                 : statusOnly(403),
                       origins);

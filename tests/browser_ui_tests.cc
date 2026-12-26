@@ -152,8 +152,8 @@ class BrowserUiTests : public juce::UnitTest {
           http::Origins::ANY);
       expect(server.listen());
       server.startThread();
-      const auto pre = exchange(
-          server.port(), "OPTIONS /call HTTP/1.1\r\nHost: x\r\n\r\n");
+      const auto pre =
+          exchange(server.port(), "OPTIONS /call HTTP/1.1\r\nHost: x\r\n\r\n");
       expect(pre.startsWith("HTTP/1.1 204"), pre);
       expect(pre.contains("Access-Control-Allow-Origin: *"), pre);
       server.stopListening();
@@ -182,9 +182,9 @@ class BrowserUiTests : public juce::UnitTest {
         port = server.port();
 
         // Negative Content-Length closes without a 200.
-        const auto bad = exchange(
-            port,
-            "POST /call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\n");
+        const auto bad = exchange(port,
+                                  "POST /call HTTP/1.1\r\nHost: "
+                                  "127.0.0.1\r\nContent-Length: -5\r\n\r\n");
         expect(bad.isEmpty(), bad);
 
         // Start a request that stays in flight past server destruction.
