@@ -85,6 +85,22 @@ test('a second stop while awaiting stop commits on the next block and snaps back
     assert.equal(frameOf(), 4 * Q, 'frame stays 4Q');
 });
 
+test('a second stop before 1Q lands cleanly on 1Q instead of an off-grid loop', async () => {
+    const Q = await fourQFrame();
+    const id = await callNative('createNode', 'clip', '');
+    await callNative('startRecordingInNode', id);
+    // Advance until ~0.7Q captured (wait out the arm boundary first).
+    while (published(id).isPendingStart) advanceBy(64);
+    advanceBy(Math.round(0.7 * Q));
+    await callNative('stopRecordingInNode', id, false);
+    await callNative('stopRecordingInNode', id, false);
+    advanceBy(2 * Q);
+    const n = published(id);
+    assert.equal(n.isRecording, false);
+    assert.equal(n.duration, Q, 'landed cleanly on 1Q');
+    assert.equal(frameOf(), 4 * Q, 'frame stays 4Q');
+});
+
 test('a multi-mic group snap-back loops the group rather than each child', async () => {
     const Q = await fourQFrame();
     const grp = await callNative('createNode', 'stack', '');

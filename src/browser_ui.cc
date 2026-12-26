@@ -106,10 +106,13 @@ http::Response routeWith(const std::shared_ptr<BrowserUiState>& state,
     if (rel.startsWith("/")) rel = rel.substring(1);
     if (rel.isEmpty()) rel = "index.html";
     const juce::File file = state->ui_dir.getChildFile(rel);
-    const juce::File root = state->ui_dir.getLinkedTarget();
-    const juce::File target = file.getLinkedTarget();
-    if (!file.isAChildOf(state->ui_dir) || !target.isAChildOf(root))
-      return http::statusOnly(404);
+    if (!file.isAChildOf(state->ui_dir)) return http::statusOnly(404);
+    if (file.isSymbolicLink()) {
+      const juce::File target = file.getLinkedTarget();
+      if (!target.isAChildOf(state->ui_dir) &&
+          !target.isAChildOf(state->ui_dir.getLinkedTarget()))
+        return http::statusOnly(404);
+    }
     http::Response response{200, bridge::mimeFor(file), {}};
     if (!file.existsAsFile() || !file.loadFileAsData(response.body))
       return http::statusOnly(404);
@@ -196,12 +199,13 @@ bool BrowserUi::start(const juce::String& query) {
 #endif
 }
 
-void BrowserUi::reopen() {
+bool BrowserUi::reopen() {
   if (launch()) {
     closed_reported_ = false;
-  } else {
-    juce::Logger::writeToLog("BrowserUi: reopen failed; not retrying");
+    return true;
   }
+  juce::Logger::writeToLog("BrowserUi: reopen failed");
+  return false;
 }
 
 http::Response BrowserUi::route(const http::Request& request) {

@@ -58,11 +58,22 @@ bool ClipNode::consumeStopRequest(const ProcessContext& context) {
   if (state == RecState::PendingStop) {
     // A SECOND STOP while waiting for the boundary commits on this block
     // top (owner ruling 2026-12-25): the raw tail stays in the buffer and
-    // a fitting snap-back loop keeps the frame intact.
+    // a fitting snap-back loop keeps the frame intact. Before one full Q
+    // there is no on-grid length behind the head to snap back to, so
+    // retarget to the nearest clean boundary (< 1Q away) instead of
+    // committing an off-grid loop.
     stop_requested_.store(false);
     const bool free = stop_free_.exchange(false);
     const int64_t L = write_position.load();
     if (L <= 0) return false;
+    if (!through_map_capture_ && context.quantum > 0 && L < context.quantum) {
+      const int64_t next_b = timing::nextStopBoundary(L, context.quantum);
+      if (next_b < awaiting_stop_at.load()) {
+        awaiting_stop_at.store(next_b);
+        fit_loop_end_.store(0);
+      }
+      return false;
+    }
     fit_loop_end_.store(0);
     if (!through_map_capture_ && context.quantum > 0) {
       const int64_t heard = take_context_cycle_.load();

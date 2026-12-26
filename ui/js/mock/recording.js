@@ -353,7 +353,16 @@ function stopClip(node, hadQ, free = false) {
     if (node.isAwaitingStop) {
         // A SECOND STOP while waiting for the boundary: commit on the next
         // block at `length` and snap back to fit the frame (engine
-        // ClipNode::consumeStopRequest).
+        // ClipNode::consumeStopRequest). Before 1Q, retarget to the nearest
+        // clean boundary (< 1Q away) rather than committing an off-grid loop.
+        if (!node._mapArm && hadQ && length < state.islandQ) {
+            const nextB = nextStopBoundary(length, state.islandQ);
+            if (nextB < node.awaitingStopAt) {
+                node.awaitingStopAt = nextB;
+                node._fitLoopEnd = 0;
+            }
+            return;
+        }
         node.awaitingStopAt = length;
         node._fitLoopEnd = (!node._mapArm && hadQ)
             ? immediateStopLoopEnd(length, state.islandQ, recView.heardAtArm, free)

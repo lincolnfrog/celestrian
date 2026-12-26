@@ -164,6 +164,37 @@ class FitStopTests : public juce::UnitTest {
     }
 
     beginTest(
+        "a second stop before one full Q stays on-grid instead of committing "
+        "an off-grid loop");
+    {
+      int64_t Q = 0;
+      auto engine = fourQFrame(*this, Q);
+      const int64_t frame_before = frameOf(*engine);
+      const juce::String id = test_utils::addNode(*engine, "clip");
+      engine->startRecordingInNode(id);
+      for (int i = 0; i < 4000; ++i) {
+        ClipNode* clip = test_utils::clipOf(*engine, id);
+        if (clip != nullptr && clip->isRecording() && !clip->isPendingStart())
+          break;
+        driveEngine(*engine, 64, 64);
+      }
+      // 0.7Q over 4Q: double-stop must not commit an off-grid 0.7Q take.
+      driveEngine(*engine, Q * 7 / 10, 64);
+      engine->stopRecordingInNode(id);
+      driveEngine(*engine, 64, 64);
+      engine->stopRecordingInNode(id);
+      for (int i = 0; i < 4000 && !test_utils::isClipCommitted(*engine, id);
+           ++i) {
+        driveEngine(*engine, 64, 64);
+      }
+      driveEngine(*engine, 256, 64);
+      ClipNode* clip = test_utils::clipOf(*engine, id);
+      expectEquals(clip->getIntrinsicDuration(), Q, "landed cleanly on 1Q");
+      expectEquals(clip->getLoopEnd(), (int64_t)0, "no loop needed");
+      expectEquals(frameOf(*engine), frame_before, "the frame stays 4Q");
+    }
+
+    beginTest(
         "a multi-mic group snap-back loops the group, not individual clips");
     {
       int64_t Q = 0;

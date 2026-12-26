@@ -454,7 +454,11 @@ void AudioEngine::startAutoPocket(
     if (!sameMap(node->storedMap(), expected)) continue;
     juce::String why;
     PocketKey key = keyOf(*node, *root_node, why);
-    if (key.members.empty()) continue;
+    if (key.members.empty()) {
+      if (sb != snap_back_maps.end() && why.isNotEmpty())
+        node->setPocketVerdict("Pocket: " + why + kLeftAsPlayed);
+      continue;
+    }
     // Every track of the node's take is of THIS take (its clips are
     // every committed clip beneath the node, as one take).
     bool all_new = true;

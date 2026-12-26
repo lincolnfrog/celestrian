@@ -96,6 +96,22 @@ class BrowserUiTests : public juce::UnitTest {
                    404);
       expectEquals(browser.route(request("GET", "/../secret", host)).status,
                    404);
+      expectEquals(browser.route(request("GET", "//etc/hosts", host)).status,
+                   404);
+      expectEquals(browser.route(request("GET", "/~/secret", host)).status,
+                   404);
+
+#if JUCE_LINUX || JUCE_MAC
+      // A symlinked ui/ directory still serves its files.
+      const juce::File link =
+          ui.getParentDirectory().getChildFile("browser_ui_tests_link");
+      link.deleteRecursively();
+      expect(ui.createSymbolicLink(link, true));
+      BrowserUi linked(methods, link, [] {});
+      expectEquals(linked.route(request("GET", "/index.html", host)).status,
+                   200);
+      link.deleteFile();
+#endif
     }
 
     beginTest("Any other host is refused, page and calls alike");

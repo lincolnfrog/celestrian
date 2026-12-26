@@ -412,10 +412,27 @@ void MainComponent::focusWebView() {
 
 void MainComponent::browserUiClosed() {
   // Closing the window is quitting the app — except mid-take, where the
-  // window comes back and the take runs on (stop it from the page).
+  // window comes back and the take runs on (stop it from the page). If
+  // relaunching the browser fails, surface the embedded WebView so the
+  // app is never stranded without controls.
   if (audio_engine.hasActiveTake()) {
     juce::Logger::writeToLog("Browser UI closed during a take: reopening");
-    browser_ui_->reopen();
+    if (browser_ui_->reopen()) return;
+    juce::Logger::writeToLog(
+        "Browser UI reopen failed during a take: falling back to WebView");
+    browser_ui_.reset();
+    if (web_browser_ == nullptr) {
+      web_browser_ =
+          std::make_unique<juce::WebBrowserComponent>(browserOptions());
+      addAndMakeVisible(*web_browser_);
+      web_browser_->setBounds(getLocalBounds());
+      web_browser_->goToURL(
+          juce::WebBrowserComponent::getResourceProviderRoot());
+    }
+    if (auto* window = getTopLevelComponent()) {
+      window->setVisible(true);
+      window->toFront(true);
+    }
     return;
   }
   if (auto* app = juce::JUCEApplication::getInstance())

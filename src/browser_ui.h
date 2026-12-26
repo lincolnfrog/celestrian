@@ -64,8 +64,9 @@ class BrowserUi : private juce::Timer {
    * embedded view. */
   bool start(const juce::String& query);
 
-  /** Opens the page again (the window was closed during a take). */
-  void reopen();
+  /** Opens the page again (the window was closed during a take). False
+   * when launching the browser fails. */
+  bool reopen();
 
   /** The request router, public for the tests. */
   http::Response route(const http::Request& request);
