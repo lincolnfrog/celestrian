@@ -28,9 +28,14 @@ class CelestrianApplication : public juce::JUCEApplication {
       return;
     }
 
-    // Set up file logger - overwrites each run
-    auto logFile = juce::File::getCurrentWorkingDirectory().getChildFile(
-        "celestrian_debug.log");
+    // Write the per-run log into a writable app-data directory rather than
+    // CWD, which is read-only when launched from Finder or Start Menu.
+    auto logDir =
+        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("Celestrian")
+            .getChildFile("Logs");
+    logDir.createDirectory();
+    auto logFile = logDir.getChildFile("celestrian_debug.log");
     logFile.deleteFile();  // Wipe previous run's logs
     fileLogger.reset(new juce::FileLogger(logFile, "Celestrian Debug Log"));
     juce::Logger::setCurrentLogger(fileLogger.get());
@@ -39,9 +44,11 @@ class CelestrianApplication : public juce::JUCEApplication {
   }
 
   void shutdown() override {
+    // Destroy the window (and AudioEngine / RtLog drain) BEFORE detaching the
+    // file logger so shutdown diagnostics are captured on disk.
+    mainWindow.reset();
     juce::Logger::setCurrentLogger(nullptr);
     fileLogger.reset();
-    mainWindow.reset();
   }
 
   void systemRequestedQuit() override { quit(); }

@@ -7,6 +7,11 @@
 #include <cstdlib>
 #include <memory>
 
+#if JUCE_WINDOWS
+#include <crtdbg.h>
+#include <windows.h>
+#endif
+
 namespace celestrian {
 namespace scan_worker {
 
@@ -23,6 +28,15 @@ namespace {
 }
 
 void installCrashHandlers() {
+#if JUCE_WINDOWS
+  // Suppress missing-DLL, heap-corruption, and WER crash dialogs so a broken
+  // plugin terminates the worker cleanly instead of stalling the scan.
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
+               SEM_NOOPENFILEERRORBOX);
+  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+  SetUnhandledExceptionFilter(
+      [](EXCEPTION_POINTERS*) -> LONG { std::_Exit(128 + SIGSEGV); });
+#endif
   std::signal(SIGSEGV, dieLikeACrash);
   std::signal(SIGABRT, dieLikeACrash);
   std::signal(SIGILL, dieLikeACrash);

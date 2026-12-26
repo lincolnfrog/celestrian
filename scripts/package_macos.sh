@@ -40,10 +40,12 @@ mkdir -p "$OUT_DIR"
 echo "=== Signing $APP as $CELESTRIAN_SIGN_IDENTITY ==="
 # Hardened runtime + the entitlements notarization requires for an app
 # that loads third-party plugins (VST3/AU) and uses the microphone.
-codesign --force --deep --options runtime --timestamp \
+# Avoid --deep (deprecated by Apple); stage_ui.cmake guarantees no nested
+# binaries live inside Contents/Resources/ui.
+codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$CELESTRIAN_SIGN_IDENTITY" "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
+codesign --verify --strict --verbose=2 "$APP"
 
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"

@@ -105,7 +105,6 @@ juce_add_gui_app(Celestrian
     NEEDS_WEB_BROWSER TRUE
     NEEDS_CURL TRUE
     MICROPHONE_PERMISSION_ENABLED TRUE
-    CAMERA_PERMISSION_ENABLED TRUE
 )
 
 # The Pocket measurement (docs/pocket.md): the pure module, free of engine
@@ -218,19 +217,23 @@ function(celestrian_enable_au_hosting target)
 endfunction()
 celestrian_enable_au_hosting(Celestrian)
 
-# Copy UI files to the build directory (for development)
+# Stage runtime-only UI files into the build output (no node_modules, tests,
+# or mock backend). On macOS, data resources belong under Contents/Resources/
+# so Contents/MacOS/ stays clean for codesign and notarization.
 if (APPLE)
-    # On macOS, the target directory is inside the .app bundle
     add_custom_command(TARGET Celestrian POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_CURRENT_SOURCE_DIR}/ui
-        $<TARGET_BUNDLE_DIR:Celestrian>/Contents/MacOS/ui
+        COMMAND ${CMAKE_COMMAND}
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/ui
+            -DDEST=$<TARGET_BUNDLE_DIR:Celestrian>/Contents/Resources/ui
+            -DCLEAN_LEGACY=$<TARGET_BUNDLE_DIR:Celestrian>/Contents/MacOS/ui
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_ui.cmake
     )
 else()
     add_custom_command(TARGET Celestrian POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_CURRENT_SOURCE_DIR}/ui
-        $<TARGET_FILE_DIR:Celestrian>/ui
+        COMMAND ${CMAKE_COMMAND}
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/ui
+            -DDEST=$<TARGET_FILE_DIR:Celestrian>/ui
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_ui.cmake
     )
 endif()
 

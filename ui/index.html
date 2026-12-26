@@ -7,13 +7,9 @@
     <title>Celestrian</title>
     <link rel="icon" href="assets/celestrian-favicon.svg" type="image/svg+xml">
     <link rel="alternate icon" href="assets/celestrian-favicon-32.png" type="image/png">
-    <!-- Design fonts (dark tape theme handoff): Archivo for UI, IBM Plex
-         Mono for readouts. Falls back to system stacks offline. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-        rel="stylesheet">
+    <!-- Self-hosted design fonts (Archivo for UI, IBM Plex Mono for readouts).
+         Zero external network requests at launch. -->
+    <link rel="stylesheet" href="css/fonts.css">
     <link rel="stylesheet" href="css/session.css">
 </head>
 
@@ -173,7 +169,7 @@
             <button id="plugins-btn" class="bar-btn"
                 title="VST3 plugins — the known-plugin registry and scan. See docs/vst3.md">🔌
                 Plugins</button>
-            <button id="dump-state-btn">📦 Dump State</button>
+            <button id="dump-state-btn" hidden>📦 Dump State</button>
         </div>
     </div>
 
