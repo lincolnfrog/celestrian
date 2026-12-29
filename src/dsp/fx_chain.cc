@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "synth_slot.h"
+
 namespace celestrian::dsp {
 
 namespace {
@@ -225,6 +227,7 @@ std::shared_ptr<FxSlot> FxChain::makeBuiltIn(const juce::String& type_id) {
   if (type_id == "echo") return std::make_shared<EchoSlot>();
   if (type_id == "reverb") return std::make_shared<ReverbSlot>();
   if (type_id == "finish") return std::make_shared<FinishSlot>();
+  if (type_id == "synth") return std::make_shared<SynthSlot>();
   return nullptr;
 }
 
@@ -264,13 +267,13 @@ void FxChain::followRate(double sample_rate) {
 }
 
 bool FxChain::run(float* l, float* r, int sample_count, bool stereo_in,
-                  const juce::MidiBuffer* live_midi, int64_t quantum) {
+                  const juce::MidiBuffer* live_midi, const BlockClock& clock) {
   bool stereo = stereo_in;
   bool internal_right = false;  // r is the chain's own scratch
   float* right = stereo ? r : nullptr;
   for (const auto& slot : slots_) {
     if (!slot->enabled.load()) continue;
-    slot->setQuantum(quantum);
+    slot->setClock(clock);
     if (!stereo && slot->wantsStereo()) {
       // Q-V1 promotion at the first enabled VST3 slot: duplicate the
       // mono signal into the right channel and go stereo from here.
@@ -307,6 +310,14 @@ bool FxChain::run(float* l, float* r, int sample_count, bool stereo_in,
 bool FxChain::hasEnabledInstrument() const {
   for (const auto& slot : slots_)
     if (slot->enabled.load() && slot->isInstrument()) return true;
+  return false;
+}
+
+bool FxChain::hasSelfGeneratingInstrument() const {
+  for (const auto& slot : slots_)
+    if (slot->enabled.load() && slot->isInstrument() &&
+        slot->isSelfGenerating())
+      return true;
   return false;
 }
 

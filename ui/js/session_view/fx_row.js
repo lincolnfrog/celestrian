@@ -3,7 +3,8 @@
  * synthetic row under the lane. One card per built-in CHAIN SLOT
  * (EFFECT_SCHEMA; the last is Finish, docs/master_bus.md, whose card
  * shows its own published `meter`) — a power switch, a visualization and sliders — one
- * chip per VST3 slot, and a "+" chip whose picker adds a plugin.
+ * chip per VST3 slot, a card for the built-in synth (docs/synth.md; its
+ * panel is synth_drawer.js), and a "+" chip whose picker adds either.
  *
  * The cards are built once; their values PATCH in place, and the DOM
  * keeps them in CHAIN order. Bridge edits are keyed by the published
@@ -17,6 +18,9 @@ import { el, setText, setTitle, holdControl, MAX_INDENT_DEPTH }
     from './sv_util.js';
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
+import { SYNTH_NAME } from '../synth_schema.js';
+import { drawerShows, openSynthDrawer, patchSteps, toggleSynthDrawer }
+    from './synth_drawer.js';
 import {
     drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
     echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
@@ -98,7 +102,7 @@ export function buildFxRow(row, lane) {
 
     const add = el('button', 'fx-add mono', {
         textContent: '＋',
-        title: 'Add a VST3 plugin to this chain',
+        title: 'Add the synth or a VST3 plugin to this chain',
     });
     add.addEventListener('click', e => {
         e.stopPropagation();
@@ -111,13 +115,30 @@ export function buildFxRow(row, lane) {
 }
 
 /** Open (or close) the plugin picker beside the "+" chip: the known
- * plugins (getKnownPlugins), fetched on open; a pick adds one to the
- * chain. */
+ * synth, on a track that takes one, and the known plugins
+ * (getKnownPlugins), fetched on open; a pick adds one to the chain. */
 async function togglePluginPicker(row, add) {
     if (closePopoverOf(add)) return;
     const menu = el('div', 'fx-picker');
-    menu.appendChild(el('div', 'fx-picker-head mono', { textContent: 'ADD PLUGIN' }));
-    openPopover({ menu, trigger: add, mount: add.parentElement });
+    menu.appendChild(el('div', 'fx-picker-head mono', { textContent: 'ADD' }));
+    if (row._lane.takesSynth) {
+        const synth = el('button', 'fx-picker-item fx-picker-synth', {
+            textContent: '🎹 ' + SYNTH_NAME,
+            title: 'The built-in synth: electric pianos, basses, pads and an ' +
+                'arpeggiator locked to Q',
+        });
+        synth.addEventListener('click', async () => {
+            const { ownerId } = row._lane;
+            closePopover();
+            if (await ctx.cb.onAddSynth(ownerId)) openSynthDrawer(ownerId);
+        });
+        menu.appendChild(synth);
+    }
+    // Under its "+", wherever the wrapping row has put that.
+    const body = add.parentElement;
+    menu.style.top = add.offsetTop + add.offsetHeight + 4 + 'px';
+    menu.style.right = body.clientWidth - add.offsetLeft - add.offsetWidth + 'px';
+    openPopover({ menu, trigger: add, mount: body });
     let plugins = [];
     try {
         plugins = ctx.cb.getKnownPlugins
@@ -177,6 +198,62 @@ function buildVst3Chip(row, body, entry) {
     return chip;
 }
 
+/** Build the synth's card: power, the sound's name (click = the drawer),
+ * the arp switch and its step lights, remove. Its values patch in place
+ * like a card's. */
+function buildSynthCard(row, body, entry) {
+    const card = el('div', 'fx-card fx-synth');
+    card.dataset.fx = 'synth';
+    card.dataset.slot = entry.slot;
+    const cur = () => chainEntry(row._lane, card.dataset.slot);
+    const owner = () => {
+        const laneRow = ctx.laneEls.get(row._lane.ownerId);
+        return laneRow && laneRow._lane;
+    };
+    const openDrawer = () => { if (owner()) toggleSynthDrawer(owner()); };
+
+    const head = el('div', 'fx-card-head');
+    const power = el('button', 'fx-power', { textContent: '⏻', title: 'Enable / disable' });
+    power.addEventListener('click', () => {
+        if (cur()) ctx.cb.onSetSlotEnabled(row._lane.ownerId, cur().slot, !cur().enabled, 'synth');
+    });
+    const title = el('button', 'fx-title fx-synth-name',
+        { title: 'Open the synth\'s panel' });
+    title.addEventListener('click', openDrawer);
+    const remove = el('button', 'fx-remove', { textContent: '✕', title: 'Remove the synth' });
+    remove.addEventListener('click', () =>
+        ctx.cb.onRemoveChainSlot(row._lane.ownerId, card.dataset.slot, 'synth'));
+    head.append(power, title, remove);
+
+    const foot = el('div', 'fx-synth-foot');
+    const arp = el('button', 'synth-toggle fx-synth-arp',
+        { textContent: 'ARP', title: 'The arpeggiator, on or off' });
+    arp.addEventListener('click', () => {
+        if (cur()) ctx.cb.onSetSlotParam(row._lane.ownerId, cur().slot, 'arp_on',
+            cur().arp_on >= 0.5 ? 0 : 1);
+    });
+    const expand = el('button', 'synth-tool fx-synth-expand',
+        { textContent: 'Edit', title: 'Open the synth\'s panel' });
+    expand.addEventListener('click', openDrawer);
+    foot.append(arp, el('div', 'synth-steps'), expand);
+    card.append(head, foot);
+    body.insertBefore(card, body.querySelector('.fx-add'));
+    return card;
+}
+
+function patchSynthCard(row, card, entry) {
+    card.classList.toggle('off', !entry.enabled);
+    card.querySelector('.fx-power').classList.toggle('on', !!entry.enabled);
+    setText(card.querySelector('.fx-synth-name'), '🎹 ' + (entry.name || SYNTH_NAME));
+    const arp = entry.arp_on >= 0.5;
+    card.querySelector('.fx-synth-arp').classList.toggle('on', arp);
+    const steps = card.querySelector('.synth-steps');
+    steps.classList.toggle('off', !arp);
+    patchSteps(steps, entry);
+    card.querySelector('.fx-synth-expand').classList.toggle('on',
+        drawerShows({ id: row._lane.ownerId, effects: row._lane.effects }));
+}
+
 /** The chain entry backing a card's slot uuid (null when absent). */
 function chainEntry(lane, slotUuid) {
     const chain = lane && lane.effects && lane.effects.chain;
@@ -203,6 +280,12 @@ export function patchFxRow(row, lane, vm) {
             const chip = body &&
                 body.querySelector(`.fx-card[data-slot="${entry.slot}"]`);
             if (chip) patchVst3Chip(chip, entry);
+            return;
+        }
+        if (entry.type === 'synth') {
+            const card = body &&
+                body.querySelector(`.fx-card[data-slot="${entry.slot}"]`);
+            if (card) patchSynthCard(row, card, entry);
             return;
         }
         const fx = EFFECT_SCHEMA.find(f => f.type === entry.type);
@@ -233,23 +316,23 @@ export function patchFxRow(row, lane, vm) {
     });
 }
 
-/** Keep the chips and cards in step with `chain`: a chip per VST3 slot
- * (made for a new one, dropped with a stale one), and the DOM in chain
+/** Keep the chips and cards in step with `chain`: a chip per VST3 slot and
+ * a card for the synth (made for a new one, dropped with a stale one), and the DOM in chain
  * order. Nodes MOVE only when the order changed — re-appending every
  * poll would disturb a slider being dragged. Built-in cards bind to
  * their slot by type; chips are keyed by slot uuid from creation. */
 function reconcileCards(row, body, chain) {
     const chainSlots = new Set(chain.map(e => e.slot));
-    [...body.querySelectorAll('.fx-vst3')].forEach(chip => {
+    [...body.querySelectorAll('.fx-vst3, .fx-synth')].forEach(chip => {
         if (!chainSlots.has(chip.dataset.slot)) chip.remove();
     });
     chain.forEach(entry => {
-        if (entry.type !== 'vst3') return;
-        if (!body.querySelector(`.fx-card[data-slot="${entry.slot}"]`))
-            buildVst3Chip(row, body, entry);
+        const build = { vst3: buildVst3Chip, synth: buildSynthCard }[entry.type];
+        if (build && !body.querySelector(`.fx-card[data-slot="${entry.slot}"]`))
+            build(row, body, entry);
     });
     const known = chain.filter(e =>
-        e.type === 'vst3' || EFFECT_SCHEMA.some(f => f.type === e.type));
+        e.type === 'vst3' || e.type === 'synth' || EFFECT_SCHEMA.some(f => f.type === e.type));
     const cardFor = entry =>
         body.querySelector(`.fx-card[data-slot="${entry.slot}"]`) ||
         body.querySelector(`.fx-card[data-fx="${entry.type}"]`);

@@ -20,6 +20,7 @@ import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
 import { ensureEffects } from './effects.js';
+import { synthReadouts } from './synth.js';
 import { COMP_RATIOS, compThresholdDb } from '../effect_schema.js';
 import { getCalibrationSamples } from './devices.js';
 import { getSampleRate, toSeconds } from './rate.js';
@@ -100,7 +101,8 @@ function mockTrimDb(node, parent) {
 function publishedEffects(node) {
     const chain = ensureEffects(node).chain.map(slot =>
         (slot.type === 'finish' ? { ...slot, meter: finishMeter(node, slot) }
-                                : { ...slot }));
+            : slot.type === 'synth' ? { ...slot, synth: synthReadouts(slot) }
+                : { ...slot }));
     if (!node._scopeOn) return { chain };
     const t = toSeconds(state.masterPos);
     const live = state.isPlaying ? 1 : 0;

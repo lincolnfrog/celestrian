@@ -317,6 +317,10 @@ export function fxRow(node, depth) {
         name: '',
         depth,
         effects: node.effects || null,
+        // The synth goes on a track that is empty or plays notes: an
+        // instrument overwrites whatever else would reach it.
+        takesSynth: node.type === 'clip' && !hasInstrument(node) &&
+            (node.contentKind === 'midi' || !(node.duration > 0)),
     };
 }
 

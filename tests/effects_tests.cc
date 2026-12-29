@@ -490,7 +490,7 @@ class EffectsTests : public juce::UnitTest {
       slot->setParam("tone", 1.0);
       std::vector<float> x(16384, 0.0f);
       x[0] = 1.0f;
-      chain->run(x.data(), nullptr, (int)x.size(), false, nullptr, 44100);
+      chain->run(x.data(), nullptr, (int)x.size(), false, nullptr, {44100});
       // 1/8 of a 1 s loop: 5512.5 samples.
       expectGreaterThan(peakOf(x, 5500, 5530), 0.3f, "the repeat lands at Q/8");
       expectLessThan(peakOf(x, 100, 5490), 1e-3f, "and nowhere before");

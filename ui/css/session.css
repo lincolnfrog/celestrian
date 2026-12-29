@@ -26,7 +26,7 @@
    12. Lane body & reps (gridlines, tiles)
    13. Map editor (cut bands, seam handles, splices + the ↺, drag preview)
    14. Lane body state accents (armed / recording)
-   15. Effects panel (the rack row, VST3 chips, the plugin picker)
+   15. Effects panel (the rack row, VST3 chips, the plugin picker, the synth)
    16. Loop window brackets & chips
    17. Takes (the take chip, list and comp cells)
    18. Playhead
@@ -1902,7 +1902,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     white-space: nowrap;
 }
 
-/* ===== 15. Effects panel (the rack row, VST3 chips, the plugin picker) ===== */
+/* ===== 15. Effects panel (the rack row, VST3 chips, the plugin picker, the synth) ===== */
 /* (The fx chip that opens it: the chips, §11.) */
 /* Rack internals: the synthetic `.lane.lane-fx` row (grid template from
    .lane) holds an EFFECTS label rail (.fx-rail) and a wrapping row of
@@ -2069,6 +2069,206 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     cursor: pointer;
 }
 .fx-picker-item:hover { background: var(--lane); }
+
+/* THE SYNTH (docs/synth.md §9.4): its card in the rack, and its drawer in
+   the edit bar (§9), which the bar grows for while drawer mode is on. */
+.fx-card.fx-synth { flex: 0 0 auto; width: 248px; align-self: flex-start; }
+.fx-synth-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    letter-spacing: 0.04em;
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 2px;
+}
+.fx-synth-foot { display: flex; align-items: center; gap: 8px; }
+.synth-tool,
+.synth-toggle,
+.synth-pill {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    line-height: 20px;
+    white-space: nowrap;
+}
+.synth-tool.on { color: var(--amber-bright); border-color: var(--map-amber-45); }
+.synth-tool:disabled { opacity: 0.35; cursor: default; filter: none; }
+.synth-toggle { font-weight: 700; letter-spacing: 0.08em; color: var(--text-dim); }
+.synth-toggle.on,
+.synth-pill.on {
+    color: var(--ground);
+    background: var(--tape);
+    border-color: var(--tape);
+}
+.synth-pills { display: flex; gap: 3px; min-width: 0; }
+/* The bar's steps: a lamp each, dim where the rhythm rests. */
+.synth-steps { display: flex; flex: 1 1 auto; gap: 2px; height: 8px; min-width: 0; }
+.synth-steps i {
+    flex: 1 1 0;
+    min-width: 0;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.06);
+}
+.synth-steps i.plays { background: var(--map-amber-40); }
+.synth-steps i.now { background: var(--amber-bright); box-shadow: 0 0 6px var(--amber); }
+.synth-steps.off { opacity: 0.4; }
+
+#region-dock.synth-open { height: 212px; }
+.synth-drawer {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--lane);
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--map-amber-35);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.synth-drawer.off .synth-body { opacity: 0.45; }
+.synth-head { display: flex; align-items: center; gap: 10px; }
+.synth-who {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.synth-track { font-weight: 600; margin-right: 8px; }
+.synth-name { color: var(--map-amber); }
+/* A built-in sound is named by its lit pill. */
+.synth-drawer.built-in:not(.has-variations) .synth-name { display: none; }
+.synth-materials,
+.synth-variations { flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; }
+.synth-variations,
+.synth-drawer.has-variations .synth-materials { display: none; }
+.synth-drawer.has-variations .synth-variations { display: flex; }
+.synth-tools { display: flex; flex: none; gap: 4px; }
+
+.synth-body { flex: 1 1 auto; display: flex; gap: 14px; min-height: 0; }
+.synth-drawer.text .synth-body { display: none; }
+.synth-sound {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(4, 62px);
+    align-content: space-between;
+}
+.synth-dial {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    line-height: 1.15;
+}
+.synth-dial-label {
+    max-width: 100%;
+    margin-top: 3px;
+    font-size: 10px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.synth-dial-value { font-size: 9px; color: var(--text-dim); white-space: nowrap; }
+/* A knob: a 270° arc lit up to --turn (0 … 1), and a tick on the cap. */
+.synth-knob {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    cursor: ns-resize;
+    touch-action: none;
+    background: conic-gradient(from 225deg,
+        var(--amber) 0 calc(var(--turn, 0) * 270deg),
+        #34383e calc(var(--turn, 0) * 270deg) 270deg,
+        transparent 270deg);
+}
+.synth-knob::before {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: var(--chassis-btn);
+    box-shadow: inset 0 1px 0 var(--btn-bevel-hi), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.synth-knob-tick {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2px;
+    height: 13px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: linear-gradient(transparent 45%, var(--text) 45%);
+    transform-origin: 50% 0;
+    transform: rotate(calc(45deg + var(--turn, 0) * 270deg));
+}
+.synth-knob:hover::before { filter: brightness(1.12); }
+.synth-knob:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+.synth-level {
+    justify-content: center;
+    padding: 0 14px;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+}
+.synth-arp {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.synth-arp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.synth-arp .synth-steps { flex: none; }
+.synth-arp.off > :not(:first-child) { opacity: 0.5; }
+.synth-seed { margin-left: auto; }
+.synth-arp-dials { display: flex; justify-content: space-between; max-width: 460px; }
+.synth-arp-dials .synth-dial { width: 56px; }
+.synth-arp-dials .synth-knob { width: 28px; height: 28px; }
+.synth-arp-dials .synth-knob::before { inset: 3px; }
+.synth-arp-dials .synth-knob-tick { height: 10px; }
+
+.synth-recipe { display: none; flex: 1 1 auto; gap: 10px; min-height: 0; }
+.synth-drawer.text .synth-recipe { display: flex; }
+.synth-recipe-text {
+    flex: 1 1 auto;
+    resize: none;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text);
+    background: var(--odometer-bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.synth-recipe-side {
+    flex: 0 0 240px;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 6px;
+    min-height: 0;
+}
+.synth-recipe-note {
+    flex: 1 1 100%;
+    max-height: 100px;
+    overflow-y: auto;
+    white-space: pre-line;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+.synth-recipe-note.bad { color: var(--record-hi); }
 
 /* ===== 16. Loop window brackets & chips ===== */
 /* CASCADE NOTE: rule order in this section is load-bearing. A bracket

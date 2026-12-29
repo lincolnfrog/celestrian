@@ -284,7 +284,7 @@ void ClipNode::render(float* const* output_channels, int num_output_channels,
       bool out_stereo = stereo;
       if (fxIsLive()) {
         out_stereo = fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n,
-                               stereo, liveMidiFor(context), context.quantum);
+                               stereo, liveMidiFor(context), clockOf(context));
       }
       content_rendered = true;
       sumOutputStage(output_channels, num_output_channels, out_stereo, n);
@@ -303,13 +303,33 @@ void ClipNode::renderLiveTail(float* const* output_channels,
                               const ProcessContext& context, float gate_g0,
                               float gate_g1, bool user_shut) const {
   const bool monitoring = monitorLive(context);
-  const bool midi_live = midi_armed.load() && context.live_midi != nullptr &&
-                         fxChain()->hasEnabledInstrument();
+  const bool instrument = fxChain()->hasEnabledInstrument();
+  // The armed node's events, or the releases a handover left it; and an
+  // instrument that plays by itself plays on when the MIDI goes elsewhere.
+  const juce::MidiBuffer* live = instrument ? liveMidiFor(context) : nullptr;
+  // Not in a bounce, which renders what was recorded: it has no live MIDI.
+  const bool midi_live =
+      live != nullptr || (context.live_midi != nullptr &&
+                          fxChain()->hasSelfGeneratingInstrument());
   if (!(monitoring || midi_live)) return;
   // Play-through rests at once under a mute: its sound is the
-  // instrument's, made downstream of the gate.
-  if (midi_live && isSilencedThisBlock(context)) return;
-  if (user_shut) return;  // the ramp has landed: nothing to fade
+  // instrument's, made downstream of the gate. The instrument is told
+  // once (a closing edge, vst3.md §8.3), for it will not hear the keys
+  // go up.
+  if (user_shut || (midi_live && isSilencedThisBlock(context))) {
+    if (!instrument || midi_channels_in_use_ == 0) return;
+    const int silent = context.num_samples;
+    ensureScratch(silent, /*pair=*/true);
+    std::fill(fx_scratch_.begin(), fx_scratch_.begin() + silent, 0.0f);
+    render_midi_.clear();
+    addSoundOff(render_midi_, midi_channels_in_use_, 0);
+    midi_channels_in_use_ = 0;
+    midi_sound_off_due_ = false;
+    live_held_.clear();
+    fxProcess(fx_scratch_.data(), fx_scratch2_.data(), silent,
+              /*stereo_in=*/false, &render_midi_, clockOf(context));
+    return;
+  }
   const int n = context.num_samples;
   ensureScratch(n, /*pair=*/true);
   std::fill(fx_scratch_.begin(), fx_scratch_.begin() + n, 0.0f);
@@ -325,7 +345,6 @@ void ClipNode::renderLiveTail(float* const* output_channels,
     // instrument slot and the synth overwrites. The device-stop
     // sound-off (requestMidiSoundOff) rides this path: the pair on the
     // channels the live events used, ahead of this block's events.
-    const juce::MidiBuffer* live = liveMidiFor(context);
     if (live != nullptr) {
       for (const auto metadata : *live) {
         if (metadata.numBytes > 0) markChannelInUse(metadata.data[0]);
@@ -340,9 +359,8 @@ void ClipNode::renderLiveTail(float* const* output_channels,
       if (live != nullptr) render_midi_.addEvents(*live, 0, n, 0);
       live = &render_midi_;
     }
-    out_stereo =
-        fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, stereo, live,
-                  context.quantum);
+    out_stereo = fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, stereo,
+                           live, clockOf(context));
   }
   sumOutputStage(output_channels, num_output_channels, out_stereo, n);
 }
@@ -683,8 +701,8 @@ void ClipNode::renderMidi(float* const* output_channels,
   // LIVE PLAY-THROUGH: the armed node's events at their block offsets.
   // Not tracked in render_held_: the player's fingers own those
   // releases.
-  if (midi_armed.load() && context.live_midi != nullptr) {
-    for (const auto metadata : *context.live_midi) {
+  if (const juce::MidiBuffer* live = liveMidiFor(context)) {
+    for (const auto metadata : *live) {
       if (events_added >= kMaxBlockEvents) break;
       addEvent(metadata.data, metadata.numBytes,
                std::clamp(metadata.samplePosition, 0, n - 1));
@@ -692,8 +710,10 @@ void ClipNode::renderMidi(float* const* output_channels,
   }
 
   // ONE chain run over silence, from the instrument down, while
-  // something sounds or its release tail lasts.
-  if (content_active || events_added > 0) {
+  // something sounds or its release tail lasts. An instrument that plays
+  // by itself (a latched arp) has no last event to count from.
+  if (content_active || events_added > 0 ||
+      fxChain()->hasSelfGeneratingInstrument()) {
     midi_tail_samples_left_ = (int64_t)(context.sample_rate * kTailSeconds);
   }
   if (!fxChain()->hasEnabledInstrument()) return;  // nothing generates
@@ -706,7 +726,7 @@ void ClipNode::renderMidi(float* const* output_channels,
   // Mono silence in; the chain promotes at the instrument slot and the
   // synth overwrites: stereo out.
   fxProcess(fx_scratch_.data(), fx_scratch2_.data(), n, /*stereo_in=*/false,
-            &render_midi_, context.quantum);
+            &render_midi_, clockOf(context));
 
   // A MIDI clip's gate sits on the instrument's OUTPUT: a silenced clip
   // still feeds its instrument, so nothing hangs.

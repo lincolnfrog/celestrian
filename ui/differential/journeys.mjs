@@ -1770,6 +1770,46 @@ journey('fx/root-and-group', async s => {
     await s.callLive('setSlotEnabled', '@G', s.slot('@G', 'reverb'), true);
 });
 
+// The synth (docs/synth.md §9): one to a track, undoable; its dials and
+// their clamps; its recipes, and the way back through them.
+journey('fx/synth', async s => {
+    const synth = s.slot('@A', 'synth');
+    const RECIPE = {
+        name: 'Night Bus', voice_mode: 'mono',
+        macros: [{ label: 'fog', default: 0.25 }, { default: 7 }],
+        arp: { enabled: true, latch: true, division: '1/12', pattern: 'turing', swing: 0.6 },
+        variations: [{ name: 'dark', base_overrides: { filter_cutoff_hz: 400 } }, {}],
+    };
+    await s.create('@A');
+    await s.call('addSynthToChain', '@A');
+    await s.call('addSynthToChain', '@A');         // one instrument a track
+    await s.create('@G', 'stack');
+    await s.call('addSynthToChain', '@G');         // nor over a mix
+    await s.take('@B', Q);
+    await s.call('addSynthToChain', '@B');         // or a recorded sound
+    await s.callLive('setSlotParam', '@A', synth, 'm2', 0.9);
+    await s.callLive('setSlotParam', '@A', synth, 'level', -99);
+    await s.callLive('setSlotParam', '@A', synth, 'arp_swing', 2);
+    await s.callLive('setSlotParam', '@A', synth, 'name', 3);
+    await s.callLive('loadSynthMaterial', '@A', synth, 1);
+    await s.callLive('loadSynthMaterial', '@A', synth, 8);
+    await s.callLive('stepSynthHistory', '@A', synth, -1);  // m2 as it stood
+    await s.callLive('stepSynthHistory', '@A', synth, -1);
+    await s.callLive('stepSynthHistory', '@A', synth, 1);
+    await s.callLive('selectSynthVariation', '@A', synth, 0);
+    await s.callLive('setSynthRecipe', '@A', synth, RECIPE);
+    await s.callLive('selectSynthVariation', '@A', synth, 1);
+    await s.callLive('selectSynthVariation', '@A', synth, 1);
+    await s.callLive('selectSynthVariation', '@A', synth, -1);
+    await s.callLive('setSynthRecipe', '@A', synth, []);
+    await s.callLive('mutateSynth', '@A', synth);
+    await s.callLive('loadSynthMaterial', '@A', 'no-such-slot', 1);
+    await s.call('removeChainSlot', '@A', synth);
+    await s.callLive('undo');
+    await s.callLive('undo');
+    await s.callLive('redo');
+});
+
 // Finish (docs/master_bus.md): its two parameters and their clamps, on
 // the master rack, a group's and a clip's; a move keeps it a slot like
 // any other. Its `meter` and the tracks' `trimDb` are telemetry of the

@@ -275,6 +275,7 @@ void applyEffects(AudioNode& node, const juce::var& blob, double rack_rate,
         slot = dsp::FxChain::makeBuiltIn(type);
         if (slot == nullptr) continue;  // unknown type (forward-tolerant)
         slot->prepare(rack_rate);
+        slot->restorePersistentExtras(*o);
         for (const auto& p : o->getProperties()) {
           const juce::String key = p.name.toString();
           if (key == "slot" || key == "type") continue;

@@ -241,6 +241,7 @@ bool AudioEngine::setSlotEnabled(const juce::String& uuid,
   prepareEffects(*node);
   auto* slot = node->fxChain()->findSlot(slot_uuid);
   if (slot == nullptr) return false;
+  if (enabled && !slot->enabled.load()) slot->switchedOn();
   slot->enabled.store(enabled);
   markSessionDirty();
   return true;
@@ -291,14 +292,44 @@ bool AudioEngine::addPluginSlotToChain(
 
 bool AudioEngine::removeChainSlot(const juce::String& uuid,
                                   const juce::String& slot_uuid) {
-  // Plugin slots only: the built-in effects are the panel's fixed cards.
+  // Plugins and the synth: the built-in effects are the panel's fixed
+  // cards.
   auto* node = findNodeByUuid(uuid);
   auto* slot = node != nullptr ? node->fxChain()->findSlot(slot_uuid) : nullptr;
-  if (slot == nullptr || juce::String(slot->typeId()) != "vst3") return false;
+  if (slot == nullptr) return false;
+  const juce::String type(slot->typeId());
+  if (type != "vst3" && type != "synth") return false;
   Edit e(Edit::Kind::RemoveSlot);
   e.uuid = uuid;
   e.s1 = slot_uuid;
   return record(std::move(e));
+}
+
+bool AudioEngine::addSynthToChain(const juce::String& uuid) {
+  // An instrument overwrites what reaches it: a second one, a group's
+  // mix or a recorded sound would be lost under it.
+  auto* clip = dynamic_cast<celestrian::ClipNode*>(findNodeByUuid(uuid));
+  if (clip == nullptr || clip->fxChain()->hasInstrumentSlot()) return false;
+  if (clip->duration_samples.load() > 0 && !clip->isMidiClip()) return false;
+  return addPluginSlotToChain(
+      uuid, celestrian::dsp::FxChain::makeBuiltIn("synth"), 0);
+}
+
+celestrian::dsp::SynthSlot* AudioEngine::synthSlotFor(
+    const juce::String& uuid, const juce::String& slot_uuid) {
+  auto* node = findNodeByUuid(uuid);
+  return node == nullptr ? nullptr
+                         : dynamic_cast<celestrian::dsp::SynthSlot*>(
+                               node->fxChain()->findSlot(slot_uuid));
+}
+
+bool AudioEngine::editSynth(
+    const juce::String& uuid, const juce::String& slot_uuid,
+    const std::function<bool(celestrian::dsp::SynthSlot&)>& edit) {
+  auto* synth = synthSlotFor(uuid, slot_uuid);
+  if (synth == nullptr || !edit(*synth)) return false;
+  markSessionDirty();
+  return true;
 }
 
 celestrian::dsp::Vst3Slot* AudioEngine::vst3SlotFor(

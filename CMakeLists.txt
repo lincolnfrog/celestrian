@@ -115,6 +115,19 @@ set(CELESTRIAN_POCKET_SOURCES
     src/dsp/pocket_choice.cc
 )
 
+# The synth's sound engine (docs/synth.md §2): MIDI and a clock in,
+# stereo out, free of engine types.
+set(CELESTRIAN_SYNTH_SOURCES
+    src/dsp/synth/synth_recipe.cc
+    src/dsp/synth/synth_voice.cc
+    src/dsp/synth/synth_fx.cc
+    src/dsp/synth/q_arp.cc
+    src/dsp/synth/synth_engine.cc
+    src/dsp/synth/calibrate.cc
+    src/dsp/synth/materials.cc
+    src/dsp/synth/recipe_compiler.cc
+)
+
 # The engine: everything the app, the headless server and the unit tests
 # all compile. A new engine translation unit is added HERE, once.
 set(CELESTRIAN_ENGINE_SOURCES
@@ -155,8 +168,10 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/dsp/loudness.cc
     src/dsp/fx_chain.cc
     src/dsp/vst3_slot.cc
+    src/dsp/synth_slot.cc
     src/dsp/mic_align.cc
     ${CELESTRIAN_POCKET_SOURCES}
+    ${CELESTRIAN_SYNTH_SOURCES}
 )
 
 # Add source files
@@ -367,6 +382,9 @@ target_sources(CelestrianTests PRIVATE
     tests/plugin_host_integration_tests.cc
     tests/plugin_scan_crash_tests.cc
     tests/midi_tests.cc
+    tests/synth_dsp_tests.cc
+    tests/synth_arp_tests.cc
+    tests/synth_slot_tests.cc
     tests/midi_record_tests.cc
     tests/sequencer_tests.cc
     tests/bounce_tests.cc
