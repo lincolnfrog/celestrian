@@ -329,7 +329,10 @@ struct FitStop {
  * and its whole multiples.
  *
  *  - Shorter than the cycle: run FORWARD to the next whole-Q divisor
- *    (7Q over 20Q -> 10Q).
+ *    (7Q over 20Q -> 10Q) — unless the head is ON a divisor or less than
+ *    kHysteresisThreshold * Q past it (owner ruling 2026-12-26: a stop
+ *    that close is a late press, not a request for the next length;
+ *    2.02Q over 4Q -> 2Q). Then it is a SNAP-BACK to that divisor.
  *  - At or past the cycle: the NEAREST multiple. Ahead, recording runs on
  *    to it; behind (a SNAP-BACK), recording still runs to the next whole Q
  *    (nextStopBoundary) so the tail is kept, and the take loops
@@ -348,9 +351,16 @@ inline FitStop fitStopTarget(int64_t recorded_length, int64_t quantum,
   }
   const int64_t L = recorded_length;
   if (L < cycle) {
-    // The next whole-Q divisor of the cycle strictly ahead of the head.
     const int64_t cycle_q = cycle / quantum;
-    for (int64_t k = L / quantum + 1; k <= cycle_q; ++k) {
+    const int64_t passed = L / quantum;
+    // A late press: the divisor just passed is the one that was meant.
+    if (passed >= 1 && cycle_q % passed == 0 &&
+        L - passed * quantum <
+            (int64_t)(kHysteresisThreshold * (double)quantum)) {
+      return {plain, passed * quantum};
+    }
+    // The next whole-Q divisor of the cycle strictly ahead of the head.
+    for (int64_t k = passed + 1; k <= cycle_q; ++k) {
       if (cycle_q % k == 0) return {k * quantum, 0};
     }
     return {cycle, 0};

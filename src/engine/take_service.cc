@@ -705,11 +705,12 @@ void AudioEngine::reconcileTakes() {
     std::map<juce::String, celestrian::timing::TimeMap> snap_back_maps;
     if (!done.retake) {
       // THE SNAP-BACK (timing::fitStopTarget, owner ruling 2026-12-22): a
-      // take stopped nearer the frame's last multiple than its next one
-      // (or force-stopped with a second stop) keeps its tail and loops
-      // [0, fit). The loop rides the take's entry: one undo takes both
-      // back. When a group take's clips all belong to one group with no
-      // other content, loop the group rather than splitting its mics.
+      // take stopped nearer the frame's last multiple than its next one,
+      // or just past one of its divisors (or force-stopped with a second
+      // stop) keeps its tail and loops [0, fit). The loop rides the
+      // take's entry: one undo takes both back. When a group take's clips
+      // all belong to one group with no other content, loop the group
+      // rather than splitting its mics.
       std::vector<std::pair<celestrian::ClipNode*, int64_t>> snapped;
       for (celestrian::ClipNode* clip : take.clips) {
         const int64_t fit = clip->takeFitLoopEnd();

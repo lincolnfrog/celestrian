@@ -10,7 +10,9 @@
  *     (records on to the next whole Q) and loops the cycle; the frame
  *     stays; ONE undo removes the take and its loop;
  *   - a stop nearer the next multiple runs ON to it, no loop;
- *   - a take shorter than the cycle runs on to the next divisor.
+ *   - a take shorter than the cycle runs on to the next divisor;
+ *   - unless it stopped just past one (owner ruling 2026-12-26): then it
+ *     snaps back to the divisor it passed.
  */
 
 #include <juce_core/juce_core.h>
@@ -123,6 +125,27 @@ class FitStopTests : public juce::UnitTest {
       expectEquals(clip->getIntrinsicDuration(), 4 * Q, "ran on to 4Q");
       expectEquals(clip->getLoopEnd(), (int64_t)0, "no loop");
       expectEquals(frameOf(*engine), 4 * Q, "the frame stays 4Q");
+    }
+
+    beginTest(
+        "a stop just past a divisor of the cycle snaps back to it: tail "
+        "kept, the frame stays, one undo takes both");
+    {
+      int64_t Q = 0;
+      auto engine = fourQFrame(*this, Q);
+      // 2.05Q over 4Q: a late press for 2Q, not a request for 4Q.
+      const juce::String id = recordExactly(*engine, 2 * Q + Q / 20);
+      ClipNode* clip = test_utils::clipOf(*engine, id);
+      expectEquals(clip->getIntrinsicDuration(), 3 * Q,
+                   "the tail is kept: recorded on to the next whole Q");
+      expectEquals(clip->getLoopStart(), (int64_t)0, "the loop starts at 0");
+      expectEquals(clip->getLoopEnd(), 2 * Q, "the loop is the 2Q passed");
+      expectEquals(frameOf(*engine), 4 * Q, "the frame stays 4Q");
+
+      expect(engine->undo(), "undo");
+      expect(test_utils::clipOf(*engine, id) == nullptr ||
+                 test_utils::clipOf(*engine, id)->getIntrinsicDuration() == 0,
+             "one undo removes the take");
     }
 
     beginTest(
