@@ -5,8 +5,9 @@
 namespace celestrian::dsp::synth {
 
 /** Where every sound is levelled to, LUFS: its loudest 400 ms playing
- * the reference — a held C minor 7 at velocity 90, or one low C for a
- * mono sound. Leaves a two-handed chord room under the ceiling. */
+ * the reference — a held C minor 7 at velocity 90, or for a mono sound a
+ * low C and then a middle one. Leaves a two-handed chord room under the
+ * ceiling. */
 inline constexpr float kReferenceLufs = -18.0f;
 
 /** The recipe's loudness on the reference, with its own trim. Renders

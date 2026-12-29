@@ -43,12 +43,7 @@ void SynthFx::process(float* l, float* r, int n, const FxControl& c,
                       bool fresh) {
   if (line_[0].empty()) return;
   const float sr = (float)sr_;
-  if (!seeded_) {
-    now_ = c;
-    seeded_ = true;
-    fresh = true;
-  }
-  if (fresh) {
+  if (fresh || !seeded_) {
     drive_gain_ = 1.0f + 5.0f * c.drive * c.drive + 1.5f * c.drive;
     // The bloom and the flattened peaks add loudness of their own.
     drive_makeup_ = kNominalPeak / softClip(kNominalPeak * drive_gain_) *
@@ -59,16 +54,27 @@ void SynthFx::process(float* l, float* r, int n, const FxControl& c,
                       (1.0f - 0.35f * c.drive);
     top_coeff_ =
         1.0f - std::exp(-kTwoPi * std::min(top * 1.55f, 0.45f * sr) / sr);
+    // Full by a third of the dial, and none with it at zero.
+    bias_ = kDriveBias * std::min(1.0f, 3.0f * c.drive);
+  }
+  if (!seeded_) {
+    // Where the glides below are heading, so the first note starts there.
+    now_ = c;
+    now_.drive = drive_gain_;
+    now_.trim = c.trim * drive_makeup_;
+    now_bias_ = bias_;
+    seeded_ = true;
   }
   const auto glide = [&](float& v, float to) {
     v += (to - v) * (1.0f / kControlSamples);
   };
-  const float bias_out = softClip(kDriveBias);
   const float hold_step = std::min(1.0f, lerp(26000.0f, 9000.0f, c.crush) / sr);
   const float steps = std::exp2(lerp(11.0f, 6.0f, c.crush));
   float* io[2] = {l, r};
   for (int i = 0; i < n; ++i) {
     glide(now_.drive, drive_gain_);
+    glide(now_bias_, bias_);
+    const float bias_out = softClip(now_bias_);
     glide(now_.crush, c.crush);
     glide(now_.chorus, c.chorus);
     glide(now_.trim, c.trim * drive_makeup_);
@@ -86,7 +92,7 @@ void SynthFx::process(float* l, float* r, int n, const FxControl& c,
       // Tape drive, with a low-mid bloom that grows with it.
       s.warm += (x - s.warm) * warm_coeff_;
       x += 0.35f * amount * s.warm;
-      x = softClip(x * now_.drive + kDriveBias) - bias_out;
+      x = softClip(x * now_.drive + now_bias_) - bias_out;
       // Lo-fi: two poles down, then the held and stepped converter.
       s.lp1 += (x - s.lp1) * top_coeff_;
       s.lp2 += (s.lp1 - s.lp2) * top_coeff_;

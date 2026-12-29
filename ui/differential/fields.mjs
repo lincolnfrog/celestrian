@@ -89,7 +89,7 @@ function sequenceRows(on) {
 const synthFacts = synth => (!synth ? [] : [
     `labels=${synth.labels}`, `defaults=${synth.defaults.map(f32)}`,
     `variations=${synth.variations}`, `back=${synth.back}`,
-    `forward=${synth.forward}`, `mono=${synth.mono}`]);
+    `forward=${synth.forward}`, `mutated=${synth.mutated}`, `mono=${synth.mono}`]);
 
 /** The chain's shape, two rows: the slot kinds in order, and each
  * slot's switch and parameter values — everything but the slot uuids.

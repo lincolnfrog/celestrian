@@ -46,9 +46,11 @@ class SynthFx {
   float lfo_ = 0.0f;
   float hold_phase_ = 1.0f;
   FxControl now_{};  // ramps to the tick's control
+  float now_bias_ = 0;
   bool seeded_ = false;
   // Derived per tick.
   float drive_gain_ = 1, drive_makeup_ = 1, warm_coeff_ = 0, top_coeff_ = 1;
+  float bias_ = 0;
 };
 
 }  // namespace celestrian::dsp::synth

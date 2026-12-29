@@ -389,8 +389,10 @@ export function patchSynthDrawer(vm) {
 
     const facts = entry.synth;
     setText(panel.track, lane.name || '');
-    setText(panel.name, entry.name || '');
-    const material = MATERIALS.indexOf(entry.name);
+    // A mutation of a built-in sound is no longer it: no lit pill, and
+    // the name says so.
+    setText(panel.name, (entry.name || '') + (facts.mutated ? ' · mutated' : ''));
+    const material = facts.mutated ? -1 : MATERIALS.indexOf(entry.name);
     light(panel.materials.pills, material);
     panel.root.classList.toggle('built-in', material >= 0);
     patchVariations(entry);

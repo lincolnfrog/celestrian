@@ -581,8 +581,7 @@ std::vector<Method> engineMethods(Services s) {
                   [e](const auto& args) {
                     auto* s =
                         e->synthSlotFor(args[0].toString(), args[1].toString());
-                    return s == nullptr ? juce::var()
-                                        : dsp::synth::recipeToVar(s->bank());
+                    return s == nullptr ? juce::var() : s->recipeOut();
                   }),
       voidMethod("setEffectScope", 2,
                  [e](const auto& args) {

@@ -22,9 +22,14 @@ float measureLoudness(const SynthRecipe& recipe) {
   engine->setRecipe(recipe);
   engine->prepare(kRate);
 
-  juce::MidiBuffer strike;
+  // A mono sound may be a bass or a lead, and a lead's low cut makes it
+  // faint down where a bass plays: it is heard in both places, and the
+  // louder counts.
+  juce::MidiBuffer strike, higher;
   if (recipe.mono) {
     strike.addEvent(juce::MidiMessage::noteOn(1, 36, (juce::uint8)90), 0);
+    higher.addEvent(juce::MidiMessage::noteOff(1, 36), 0);
+    higher.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8)90), 1);
   } else {
     for (int note : {48, 51, 55, 58})
       strike.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8)90), 0);
@@ -40,7 +45,11 @@ float measureLoudness(const SynthRecipe& recipe) {
   const juce::MidiBuffer none;
   double window = 0.0, loudest = 0.0;
   for (int b = 0; b < kBlocks; ++b) {
-    engine->process(l.data(), r.data(), kBlock, b == 0 ? strike : none, {});
+    engine->process(l.data(), r.data(), kBlock,
+                    b == 0             ? strike
+                    : b == kBlocks / 2 ? higher
+                                       : none,
+                    {});
     double sum = 0.0;
     for (int i = 0; i < kBlock; ++i) {
       const float x =

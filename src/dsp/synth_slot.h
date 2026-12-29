@@ -66,6 +66,9 @@ class SynthSlot : public FxSlot {
   const synth::RecipeBank& bank() const { return now().bank; }
   int variation() const { return now().variation; }
   const synth::SynthRecipe& activeRecipe() const;
+  /** The recipe on and the arp as it stands, to read, copy and load. (A
+   * session's record keeps the arp as the slot's own parameters.) */
+  juce::var recipeOut() const;
 
  private:
   /** One place in the history: a bank, which of it was on, and where the

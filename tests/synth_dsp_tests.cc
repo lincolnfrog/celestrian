@@ -157,6 +157,37 @@ class SynthDspTests : public juce::UnitTest {
       expect(out == r.base, materialName(m));
     }
 
+    beginTest("the output stage starts where it means to be");
+    {
+      // Drive, its bias and its makeup glide: begun from the wrong place,
+      // the first note after a load is another sound.
+      FxControl c;
+      c.drive = 0.8f;
+      c.trim = 0.5f;
+      const auto first = [&](int silence) {
+        SynthFx fx;
+        fx.prepare(48000.0);
+        std::vector<float> l((size_t)silence + 64), r;
+        for (int i = 0; i < 64; ++i)
+          l[(size_t)(silence + i)] = 0.3f * std::sin(0.1f * (float)i);
+        r = l;
+        for (int at = 0; at < (int)l.size(); at += 32)
+          fx.process(l.data() + at, r.data() + at, 32, c, at == 0);
+        return std::vector<float>(l.end() - 64, l.end());
+      };
+      const auto fresh = first(0), settled = first(32 * 200);
+      for (size_t i = 0; i < 64; ++i)
+        expectWithinAbsoluteError(fresh[i], settled[i], 1.0e-3f);
+    }
+
+    beginTest("no FM ratio is on a knob");
+    for (int m = 0; m < kMaterialCount; ++m) {
+      const SynthRecipe r = material(m);
+      for (const auto& macro : r.macros)
+        for (int t = 0; t < macro.target_count; ++t)
+          expect(macro.targets[(size_t)t].param != kFmRatio, materialName(m));
+    }
+
     beginTest("no dial and no recipe change clicks");
     {
       // The yardstick: the same held notes with nothing touched.

@@ -137,8 +137,15 @@ async function togglePluginPicker(row, add) {
     // Under its "+", wherever the wrapping row has put that.
     const body = add.parentElement;
     menu.style.top = add.offsetTop + add.offsetHeight + 4 + 'px';
-    menu.style.right = body.clientWidth - add.offsetLeft - add.offsetWidth + 'px';
     openPopover({ menu, trigger: add, mount: body });
+    // Its right edge at the button's, moved right where that would push
+    // it past the row's left edge.
+    const place = () => {
+        const right = body.clientWidth - add.offsetLeft - add.offsetWidth;
+        menu.style.right =
+            Math.min(right, body.clientWidth - menu.offsetWidth) + 'px';
+    };
+    place();
     let plugins = [];
     try {
         plugins = ctx.cb.getKnownPlugins
@@ -160,6 +167,7 @@ async function togglePluginPicker(row, add) {
         });
         menu.appendChild(item);
     });
+    place();  // a long plugin name widens it
 }
 
 /** Build one VST3 chip: power, name (click = open the native editor),

@@ -101,6 +101,7 @@ class SynthEngine {
   float bend_ = 0, wheel_ = 0, touch_ = 0;        // as played
   float bend_s_ = 0, wheel_s_ = 0, touch_s_ = 0;  // gliding
   float lfo_phase_ = 0, lfo_value_ = 0;
+  int64_t lfo_cycle_ = 0;  // LFO 1's turns, running free
   float vibrato_phase_ = 0, wow_phase_ = 0, flutter_phase_ = 0;
 
   int64_t now_ = 0;  // the clock at the sample being made

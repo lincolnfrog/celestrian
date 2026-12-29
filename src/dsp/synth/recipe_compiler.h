@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "synth_engine.h"
 #include "synth_recipe.h"
 
 namespace celestrian::dsp::synth {
@@ -23,6 +24,7 @@ struct RecipeBank {
   /** The slot's own dial keys (`arp_on`, …) and values. */
   std::vector<std::pair<juce::String, float>> arp;
   juce::String notes;
+  bool mutated = false;  // no longer the sound its name says
 };
 
 struct CompileResult {
@@ -43,6 +45,8 @@ CompileResult compileRecipe(const juce::String& text);
 
 /** The bank as the same JSON, complete: compileRecipe gives it back. */
 juce::var recipeToVar(const RecipeBank& bank);
+/** The arp dials as a recipe's `arp` section. */
+juce::var arpToVar(const SynthDials& dials);
 
 /** The parameter `key` names, or kParamCount. */
 ParamId paramNamed(const juce::String& key);

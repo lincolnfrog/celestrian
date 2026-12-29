@@ -228,6 +228,24 @@ class SynthArpTests : public juce::UnitTest {
       expect(stray != next);
     }
 
+    beginTest("a chord too late for its step starts from its root");
+    for (bool latch : {false, true}) {
+      ArpRig rig(96000, 8);
+      rig.s.latch = latch;
+      for (int n : {48, 52, 55}) rig.on(n);
+      rig.runTo(12000 + 1000);  // the root, the third
+      for (int n : {48, 52, 55}) rig.off(n);
+      rig.runTo(12000 + 6000);  // half a step late: past the grace
+      for (int n : {60, 64, 67}) rig.on(n);
+      const int64_t from = rig.now;
+      rig.runTo(5 * 12000);
+      const auto ons = rig.ons(from);
+      expectEquals((int)ons.size(), 3);
+      expect(ons[0].at == 24000 && ons[0].note == 60, "its root");
+      expectEquals(ons[1].note, 64);
+      expectEquals(ons[2].note, 67);
+    }
+
     beginTest("latch keeps the chord; the next one replaces it");
     {
       ArpRig rig(96000, 8);

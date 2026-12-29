@@ -230,9 +230,10 @@ void QArp::noteOn(int note, float velocity, const ArpSettings& s,
     for (int i = 0; i < pool_count_; ++i)
       any = any || held_[(size_t)pool_[(size_t)i].note];
     if (!any) pool_count_ = 0;  // every finger was up: a new chord
-    if (!any) anchored_ = false;
   }
   const bool was_empty = pool_count_ == 0;
+  // A new chord starts from its root on its first step, late or not.
+  if (was_empty) anchored_ = chord_struck_ = false;
   held_[(size_t)note] = true;
   for (int i = 0; i < pool_count_; ++i) {
     if (pool_[(size_t)i].note != note) continue;
@@ -248,8 +249,6 @@ void QArp::noteOn(int note, float velocity, const ArpSettings& s,
   const int64_t late = now - grid.at(last);
   if ((double)late > 0.25 * (double)grid.q / grid.n) return;
   if (was_empty) {
-    anchored_ = false;
-    chord_struck_ = false;
     if (out_count_ == 0) fire(s, grid, last, sink);
   } else if (s.pattern == ArpPattern::Chord && chord_struck_ &&
              chord_step_ == last) {

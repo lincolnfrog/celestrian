@@ -306,7 +306,9 @@ void SynthEngine::tick() {
         (double)(into < 0 ? into + span : into) / (double)span * cycles;
     lfo_phase_ = (float)(turn - std::floor(turn));
   } else {
-    lfo_phase_ = wrapTurn(lfo_phase_ + p[kLfoRate] * kControlSamples / sr);
+    const float next = lfo_phase_ + p[kLfoRate] * kControlSamples / sr;
+    if (next >= 1.0f) ++lfo_cycle_;
+    lfo_phase_ = wrapTurn(next);
   }
   float lfo = 0.0f;
   switch ((int)std::lround(target_[kLfoWave])) {
@@ -318,15 +320,16 @@ void SynthEngine::tick() {
                               : 3.0f - 4.0f * lfo_phase_;
       break;
     case 2: {
-      // A new level each cycle, by the cycle's place.
+      // A new level each cycle: by its place in the bar, or, running
+      // free, by count (never by rate · time: turning the rate late in a
+      // session would race through hundreds of levels).
       const int64_t cycle =
-          cycles > 0 ? ArpGrid::floorDiv((now_ - grid_.zero) * cycles, grid_.q)
-                     : (int64_t)(now_ * p[kLfoRate] / sr);
-      lfo = (float)(mix64((uint64_t)(cycles > 0 ? ArpGrid::posMod(cycle, cycles)
-                                                : cycle)) >>
-                    40) /
-                8388608.0f -
-            1.0f;
+          cycles > 0
+              ? ArpGrid::posMod(
+                    ArpGrid::floorDiv((now_ - grid_.zero) * cycles, grid_.q),
+                    cycles)
+              : lfo_cycle_;
+      lfo = (float)(mix64((uint64_t)cycle) >> 40) / 8388608.0f - 1.0f;
       break;
     }
     default:
@@ -384,16 +387,12 @@ void SynthEngine::tick() {
   fx_control_.trim =
       trim_ * (1.0f - 0.12f * p[kTapeWow] * (0.5f + 0.5f * wow_wave));
   const float trem = 1.0f - 0.45f * lfo_to_[2] * (1.0f - lfo_value_);
-  fx_control_.pan_l = trem * (1.0f - 0.75f * lfo_to_[1] * lfo_value_);
-  fx_control_.pan_r = trem * (1.0f + 0.75f * lfo_to_[1] * lfo_value_);
-  // Equal-power-ish: the louder side is held to +3 dB.
-  const float pan_norm =
-      std::sqrt(2.0f / (fx_control_.pan_l * fx_control_.pan_l +
-                        fx_control_.pan_r * fx_control_.pan_r));
-  if (lfo_to_[2] < 1.0e-4f) {
-    fx_control_.pan_l *= pan_norm;
-    fx_control_.pan_r *= pan_norm;
-  }
+  // The pan keeps its power whatever the tremolo does over it.
+  const float pan_l = 1.0f - 0.75f * lfo_to_[1] * lfo_value_;
+  const float pan_r = 1.0f + 0.75f * lfo_to_[1] * lfo_value_;
+  const float pan_norm = std::sqrt(2.0f / (pan_l * pan_l + pan_r * pan_r));
+  fx_control_.pan_l = trem * pan_norm * pan_l;
+  fx_control_.pan_r = trem * pan_norm * pan_r;
 
   for (auto& v : voices_)
     if (v.active()) v.control(control_, !seeded_);

@@ -45,6 +45,9 @@ struct SynthRig : EngineRig {
     engine.handleIncomingMidiMessage(nullptr,
                                      juce::MidiMessage::noteOff(1, note));
   }
+  std::vector<float> samples(int64_t n) {
+    return hear(n, RigInput::Silence).left;
+  }
   /** The peak of the next `samples`, the input silent. */
   float peak(int64_t samples) {
     const Heard heard = hear(samples, RigInput::Silence);
@@ -189,6 +192,29 @@ class SynthSlotTests : public juce::UnitTest {
             recipe, "the very recipe");
     }
 
+    beginTest("a recipe read out loads back whole, the arp with it");
+    {
+      SynthRig rig;
+      rig.param("arp_on", 1);
+      rig.param("arp_div", 5);
+      rig.param("arp_pat", 4);
+      rig.param("arp_swing", 0.61);
+      rig.param("arp_loop", 2);
+      rig.param("arp_seed", 77);
+      rig.synth().mutate();
+      const juce::String text =
+          juce::JSON::toString(rig.synth().recipeOut(), true);
+      expect((bool)rig.slotVar(rig.keys)["synth"]["mutated"]);
+      SynthRig other;
+      auto read = dsp::synth::compileRecipe(text);
+      expect(read.ok && read.warnings.isEmpty(),
+             read.warnings.joinIntoString("; "));
+      other.synth().loadBank(std::move(read.bank));
+      expectEquals(juce::JSON::toString(other.synth().recipeOut(), true), text);
+      other.synth().loadMaterial(0);
+      expect(!(bool)other.slotVar(other.keys)["synth"]["mutated"]);
+    }
+
     beginTest("the way back through the recipes keeps where the knobs stood");
     {
       SynthRig rig;
@@ -243,6 +269,27 @@ class SynthSlotTests : public juce::UnitTest {
       rig.drive(kSecond * 5, nullptr, RigInput::Silence);
       expectLessThan(rig.peak(kSecond / 4), kSilent, "no note left hanging");
       expectEquals(rig.synth().engine.voiceCount(), 0);
+    }
+
+    beginTest("a mute fades the keys out, and forgets the ones under it");
+    {
+      SynthRig rig;
+      rig.on(48);
+      expectGreaterThan(rig.peak(kSecond / 2), kSounding);
+      const auto kinks = [&](const std::vector<float>& x) {
+        float k = 0.0f;
+        for (size_t i = 2; i < x.size(); ++i)
+          k = std::max(k, std::abs(x[i] - 2.0f * x[i - 1] + x[i - 2]));
+        return k;
+      };
+      const float before = kinks(rig.samples(kSecond / 2));
+      std::vector<float> edge = rig.samples(512);
+      rig.engine.toggleMute(rig.keys);
+      const auto faded = rig.samples(kSecond / 4);
+      edge.insert(edge.end(), faded.begin(), faded.end());
+      const float worst = kinks(edge);
+      expectLessThan(worst, 3.0f * before, "no click");
+      expectLessThan(std::abs(edge.back()), kSilent);
     }
 
     beginTest("a mute silences it for good; off and on starts from silence");

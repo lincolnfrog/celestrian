@@ -81,6 +81,9 @@ test.describe('The synth', () => {
         await expect(name).toHaveText('Tape Pad');
         await expect(drawer(page).locator('.synth-materials .on')).toHaveText('Tape Pad');
         await drawer(page).locator('.synth-mutate').click();
+        // No longer the sound of its name: it says so, and no pill is lit.
+        await expect(name).toHaveText('Tape Pad · mutated');
+        await expect(drawer(page).locator('.synth-materials .on')).toHaveCount(0);
         await back.click();
         await back.click();
         await expect(name).toHaveText('Dusty Rhodes');

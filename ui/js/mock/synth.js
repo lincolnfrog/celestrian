@@ -68,6 +68,7 @@ function apply(entry, h, macros = true) {
         variations: (now.recipe.variations || []).map(v => v.name),
         back: h.at > 0,
         forward: h.at + 1 < h.entries.length,
+        mutated: !!now.recipe.mutated,
         mono: now.recipe.voice_mode === 'mono',
         voices: 0,
         step: -1,
@@ -126,7 +127,8 @@ export function mutateSynth(id, slotUuid) {
     const h = historyOf(entry);
     const { variations: _, ...recipe } = structuredClone(h.entries[h.at].recipe);
     keepMacros(entry, h.entries[h.at]);
-    push(entry, { recipe, variation: -1, macros: [...h.entries[h.at].macros] });
+    push(entry, { recipe: { ...recipe, mutated: true }, variation: -1,
+                  macros: [...h.entries[h.at].macros] });
     return true;
 }
 
@@ -167,6 +169,7 @@ function compile(json) {
         if (recipe.material) warnings.push(`material: no "${recipe.material}"`);
     }
     if (recipe.name !== undefined) out.name = String(recipe.name).slice(0, 40);
+    if (recipe.mutated) out.mutated = true;
     if (['poly', 'mono'].includes(recipe.voice_mode)) out.voice_mode = recipe.voice_mode;
     out.base = { ...(recipe.base || {}) };
     (Array.isArray(recipe.macros) ? recipe.macros : []).slice(0, MACRO_COUNT)
@@ -195,6 +198,8 @@ function compile(json) {
                 p => p.toLowerCase() === String(value).toLowerCase());
             if (i >= 0) arp.arp_pat = i;
             else warnings.push(`arp.pattern: no "${value}", skipped`);
+        } else if (key === 'loop' && typeof value === 'number') {
+            arp.arp_loop = value >= 4 ? 2 : value >= 2 ? 1 : 0;
         } else if (synthParam('arp_' + key) && typeof value === 'number') {
             arp['arp_' + key] = value;
         } else warnings.push(`arp.${key}: skipped`);
@@ -216,7 +221,15 @@ export function getSynthRecipe(id, slotUuid) {
     const entry = synthAt(id, slotUuid);
     if (!entry) return null;
     const h = historyOf(entry);
-    return structuredClone(h.entries[h.at].recipe);
+    const arp = {
+        enabled: entry.arp_on >= 0.5, latch: entry.arp_latch >= 0.5,
+        division: '1/' + ARP_DIVISIONS[Math.round(entry.arp_div)],
+        pattern: ARP_PATTERNS[Math.round(entry.arp_pat)],
+        loop: 1 << Math.round(entry.arp_loop),
+    };
+    ['gate', 'density', 'swing', 'rotate', 'octaves', 'mutate', 'seed']
+        .forEach(key => { arp[key] = entry['arp_' + key]; });
+    return { ...structuredClone(h.entries[h.at].recipe), arp };
 }
 
 /** Engine SynthSlot::setParam. */

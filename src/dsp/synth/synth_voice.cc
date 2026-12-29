@@ -195,8 +195,7 @@ void SynthVoice::control(const VoiceControl& c, bool snap) {
   const float pw = std::clamp(p[kOscAPw] + c.pw_offset, 0.08f, 0.92f);
   level_ = lerp(1.0f, v * std::sqrt(v), p[kVelToAmp]);
   const float angle = (1.0f + place_ * p[kStereoSpread]) * 0.25f * kPi;
-  // Resonance thins a low-pass's bass: made up in proportion.
-  const float gain = kVoiceGain * level_ * (1.0f + 0.9f * p[kFilterRes]);
+  const float gain = kVoiceGain * level_;
   const float gl = gain * std::cos(angle) * 1.41421f;
   const float gr = gain * std::sin(angle) * 1.41421f;
 

@@ -179,9 +179,15 @@ struct Compiler {
           bank.arp.push_back({"arp_pat", (float)hit});
         else
           warn("arp.pattern: no \"" + value.toString() + "\", skipped");
+      } else if (key == "loop" && number) {
+        // Bars, 1, 2 or 4: the dial is the power of two.
+        bank.arp.push_back({"arp_loop", v >= 4.0f   ? 2.0f
+                                        : v >= 2.0f ? 1.0f
+                                                    : 0.0f});
       } else if (number &&
                  (key == "swing" || key == "density" || key == "gate" ||
-                  key == "octaves" || key == "mutate" || key == "rotate")) {
+                  key == "octaves" || key == "mutate" || key == "rotate" ||
+                  key == "seed")) {
         bank.arp.push_back({"arp_" + key, v});  // the slot's table clamps
       } else {
         warn("arp." + key + ": skipped");
@@ -236,6 +242,7 @@ CompileResult compileRecipe(const var& json) {
   }
   if (json.hasProperty("name"))
     copyText(r.name, json["name"].toString().substring(0, 40).toRawUTF8());
+  out.bank.mutated = (bool)json["mutated"];
   out.bank.notes = json["notes"].toString().substring(0, 2000);
   if (json.hasProperty("voice_mode")) {
     const String mode = json["voice_mode"].toString();
@@ -277,6 +284,29 @@ var valueVar(int p, float v) {
 }
 }  // namespace
 
+var arpToVar(const SynthDials& dials) {
+  const auto whole = [](const std::atomic<float>& a, int hi) {
+    return juce::jlimit(0, hi, (int)std::lround(a.load()));
+  };
+  auto* o = new juce::DynamicObject();
+  const var result(o);
+  o->setProperty("enabled", dials.arp_on.load() >= 0.5f);
+  o->setProperty("latch", dials.arp_latch.load() >= 0.5f);
+  const int div = whole(dials.arp_div, (int)kArpDivisions.size() - 1);
+  o->setProperty("division", "1/" + String(kArpDivisions[(size_t)div]));
+  const int pattern = whole(dials.arp_pat, (int)kPatternNames.size() - 1);
+  o->setProperty("pattern", kPatternNames[(size_t)pattern]);
+  o->setProperty("gate", dials.arp_gate.load());
+  o->setProperty("density", dials.arp_density.load());
+  o->setProperty("swing", dials.arp_swing.load());
+  o->setProperty("rotate", dials.arp_rotate.load());
+  o->setProperty("octaves", dials.arp_octaves.load());
+  o->setProperty("mutate", dials.arp_mutate.load());
+  o->setProperty("loop", 1 << whole(dials.arp_loop, 2));
+  o->setProperty("seed", dials.arp_seed.load());
+  return result;
+}
+
 var recipeToVar(const RecipeBank& bank) {
   const SynthRecipe& r = bank.recipe;
   auto* o = new juce::DynamicObject();
@@ -284,6 +314,7 @@ var recipeToVar(const RecipeBank& bank) {
   o->setProperty("schema", kRecipeSchema);
   o->setProperty("name", String::fromUTF8(r.name));
   if (bank.notes.isNotEmpty()) o->setProperty("notes", bank.notes);
+  if (bank.mutated) o->setProperty("mutated", true);
   o->setProperty("voice_mode", r.mono ? "mono" : "poly");
   o->setProperty("trim_db", r.trim_db);
   auto* base = new juce::DynamicObject();

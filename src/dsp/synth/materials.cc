@@ -16,8 +16,8 @@ constexpr const char* kNames[kMaterialCount] = {
 
 /** calibratedTrimDb of each, kept as numbers so a load costs nothing;
  * the "materials are level" test holds them to it. */
-constexpr float kTrims[kMaterialCount] = {-7.46f, -0.39f, -4.94f, -6.77f,
-                                          -4.25f, -5.19f, -6.76f, 3.91f};
+constexpr float kTrims[kMaterialCount] = {-7.02f, -0.61f, -4.03f, -6.13f,
+                                          -2.54f, -4.53f, -6.50f, -1.37f};
 
 enum { kFmMode = 1, kLp24 = 0, kLp12 = 1, kVinyl = 0, kPink = 1, kChiff = 2 };
 enum { kSine = 0, kTri = 1, kRandom = 2, kRamp = 3 };
@@ -46,6 +46,7 @@ SynthRecipe make(int index, bool mono, Values values,
   for (const auto& [param, value] : values)
     r.base[param] = clampParam(param, value);
   setUniversalMacros(r);
+  // Never the FM ratio: between its whole numbers it is out of tune.
   setMacro(r, 6, "char", 0.5f, character);
   return r;
 }
@@ -104,8 +105,8 @@ SynthRecipe material(int index) {
                              {kLfoTarget, kToPan},    {kLfoDepth, 0.22f},
                              {kTapeWow, 0.12f},       {kTapeDrive, 0.28f},
                              {kLofiBandwidth, 0.72f}, {kChorusMix, 0.12f}},
-                  {{kFmRatio, 0.0f, -6.0f},
-                   {kFmDepth, -0.15f, 0.16f},
+                  {{kFmDepth, -0.16f, 0.26f},
+                   {kFmDecay, -1.2f, 1.0f, Oct},
                    {kPreFilterDrive, -0.2f, 0.45f},
                    {kOscBMix, 0.1f, -0.15f}});
     case 1:  // a knock at the front, a round low body, out of the way
@@ -190,8 +191,8 @@ SynthRecipe material(int index) {
                              {kLfoTarget, kToFilter},  {kLfoDepth, 0.1f},
                              {kTapeWow, 0.08f},        {kTapeDrive, 0.2f},
                              {kLofiBandwidth, 0.78f}},
-                  {{kFmRatio, -2.0f, 4.0f},
-                   {kFmDepth, -0.14f, 0.18f},
+                  {{kOscAShape, -0.3f, 0.4f},
+                   {kFmDepth, -0.18f, 0.28f},
                    {kFmDecay, -1.0f, 1.6f, Oct},
                    {kTextureLevel, 0.1f, -0.15f}});
     case 5:  // a section behind frosted glass, opening slowly
@@ -233,8 +234,8 @@ SynthRecipe material(int index) {
                              {kLfoTarget, kToPan},     {kLfoDepth, 0.25f},
                              {kTapeWow, 0.25f},        {kTapeDrive, 0.15f},
                              {kLofiBandwidth, 0.7f},   {kChorusMix, 0.2f}},
-                  {{kFmRatio, 0.0f, 3.02f},
-                   {kFmDepth, -0.1f, 0.12f},
+                  {{kFmDepth, -0.12f, 0.26f},
+                   {kFmDecay, -1.2f, 1.0f, Oct},
                    {kTapeWow, -0.1f, 0.25f}});
     default:  // one voice, sung through a cheap speaker
       return make(7, true, {{kOscAShape, 0.78f},      {kOscAPw, 0.42f},

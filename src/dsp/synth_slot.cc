@@ -106,6 +106,7 @@ void SynthSlot::fillMeters(juce::DynamicObject& out) const {
   o->setProperty("variations", variations);
   o->setProperty("back", at_ > 0);
   o->setProperty("forward", at_ + 1 < (int)history_.size());
+  o->setProperty("mutated", bank().mutated);
   o->setProperty("mono", activeRecipe().mono);
   o->setProperty("voices", engine.voiceCount());
   o->setProperty("step", engine.arpStep());
@@ -140,6 +141,12 @@ const synth::SynthRecipe& SynthSlot::activeRecipe() const {
   return e.variation >= 0 && e.variation < (int)e.bank.variations.size()
              ? e.bank.variations[(size_t)e.variation].recipe
              : e.bank.recipe;
+}
+
+juce::var SynthSlot::recipeOut() const {
+  juce::var out = synth::recipeToVar(bank());
+  out.getDynamicObject()->setProperty("arp", synth::arpToVar(engine.dials));
+  return out;
 }
 
 std::array<float, synth::kMacroCount> SynthSlot::defaultMacros(
@@ -199,6 +206,7 @@ void SynthSlot::mutate() {
   Entry entry;
   entry.bank.recipe = synth::mutateRecipe(
       activeRecipe(), (uint64_t)juce::Random::getSystemRandom().nextInt64());
+  entry.bank.mutated = true;
   auto& recipe = entry.bank.recipe;
   recipe.trim_db = synth::calibratedTrimDb(recipe);
   for (size_t m = 0; m < entry.macros.size(); ++m)

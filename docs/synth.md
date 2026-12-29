@@ -819,10 +819,19 @@ offsets at the dial's two ends, and each side of the default is its own curve
 the defaults are. In §3.2's struct this replaces `BipolarCenter`.
 
 **Level.** A recipe without a `trim_db` is levelled when it is compiled: about
-a second of a reference chord (a bass line for a mono sound) is rendered
-offline and brought to −18 LUFS momentary. So is every mutation. −18, not
-−16: at −16 a full chord leaned on the ceiling. The Materials' trims are
-stored numbers that a test holds to the measurement.
+a second of a reference chord (for a mono sound a low C and then a middle one,
+the louder counting: a lead is faint down where a bass plays) is rendered
+offline and brought to −18 LUFS momentary. So is every mutation. −18, not −16:
+at −16 a full chord leaned on the ceiling. The Materials' trims are stored
+numbers that a test holds to the measurement.
+
+**Resonance** has no bass makeup (§4 asks for one). This filter's low-pass
+passes the bass at full level whatever its resonance, so there is nothing to
+make up: a gain on top only made the resonance dial louder.
+
+**Char never turns the FM ratio.** Between whole numbers a ratio is out of
+tune, so a sweep through them clangs. On the FM Materials the dial turns how
+deep the FM is and how long it rings; the ratio is the recipe's.
 
 **Swing.** The odd steps are counted within the bar, and a division with an
 odd number of steps (Q/3) is always straight. Counted from the island's zero
@@ -863,7 +872,16 @@ them at its defaults. `variation` −1 is the recipe itself.
 "Dusty Rhodes"` lays the rest over a built-in sound (absent, a neutral init
 sound), and the keys `mod_to_pitch_semi`, `bend_range_semi`,
 `touch_to_cutoff_oct`, `touch_to_lfo`, `wheel_to_vibrato` and `wheel_to_lfo`.
-The full table, with ranges, is `kParams` in `synth_recipe.h`.
+The full table, with ranges, is `kParams` in `synth_recipe.h`. `arp` also
+takes `gate`, `rotate`, `loop` (bars: 1, 2 or 4) and `seed`. What `{ } Recipe`
+shows is the recipe on *and* the arp as its dials stand, so what is copied out
+loads back whole; a session keeps the arp as the slot's own parameters.
+`"mutated": true` marks a sound that Mutate moved: it keeps its name, lights no
+Material, and the drawer says so.
+
+**Before phase 5:** a file with eight variations and no `trim_db` renders nine
+levelling passes on the message thread, a stall a paste can bear and a watched
+file cannot. Levelling has to move off that thread first.
 
 **The edit bar** grows from 132 to 212 px while the drawer is open, and keeps
 that height across selections, so selecting a track still never resizes the
