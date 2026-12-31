@@ -136,11 +136,20 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
      * frame's resting zero: the root anchors there, so authoring moves
      * nothing (docs/frame.md §4). */
 
+    // The last song sent, and the published record it was sent over.
+    let sentSong = { holder: null, payload: null };
+
     function onSetSequence(id, payload) {
         const holder = holderOf(id);
-        if (holder && sameSong(payload, holder.sequence)) {
+        // Until a poll replaces that record, the song is the one sent, not
+        // the one published: a pad flipped and flipped back within a poll
+        // asks for the published song again, and must be sent.
+        const now = holder && sentSong.holder === holder
+            ? sentSong.payload : holder && holder.sequence;
+        if (holder && sameSong(payload, now)) {
             return Promise.resolve(false);
         }
+        sentSong = { holder, payload };
         const branches = hasSteps(payload) && payload.steps.some(s => (s.next || []).length);
         return call('setSequence',
             payload && id === lastRootId && lastFrame

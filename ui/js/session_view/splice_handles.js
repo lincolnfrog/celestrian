@@ -32,7 +32,7 @@
  * gate every handle draws INERT (.lr-inert).
  */
 
-import { el, pct, setStyle, setText, setTitle } from './sv_util.js';
+import { el, pct, pxPerQOf, setStyle, setText, setTitle } from './sv_util.js';
 import { isGestureLive, isOverlayFrozen } from './gesture.js';
 import { selectOnly } from './selection.js';
 import { bandState, coveredSegs, commitBandSegs, runMapDrag, cancelBandGesture,
@@ -536,7 +536,7 @@ function startSpliceDrag(ev, h, body, free = false) {
     const { lane, st, cycleQ } = body._lrCtx;
     const segs0 = coveredSegs(st).map(s => s.slice());
     const S = st.periodQ;
-    const pxPerQ = body.getBoundingClientRect().width / cycleQ;
+    const pxPerQ = pxPerQOf(body.getBoundingClientRect().width, cycleQ);
     // Where the moving splice sounds BEFORE the drag: the tint's base.
     let hQ = 0;
     for (let i = 0; i < sp.j; i++) hQ += segs0[i][1] - segs0[i][0];
@@ -625,7 +625,7 @@ function startTopDrag(ev, h, body) {
     const sp = h._spot;
     const { lane, vm, st, cycleQ } = body._lrCtx;
     const q = st.quantum;
-    const pxPerQ = body.getBoundingClientRect().width / cycleQ;
+    const pxPerQ = pxPerQOf(body.getBoundingClientRect().width, cycleQ);
     const msPerQ = vm.sampleRate > 0 ? q / vm.sampleRate * 1000 : 0;
     const retime0 = lane.retimeQ || 0;
     const pv = previewer(lane.id);

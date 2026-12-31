@@ -190,9 +190,9 @@ pre-chain, gated on the panel being open.
 reports its lookahead), recomputed on the message
 thread at publish/enable time into an atomic and published in node
 metadata for the UI ("⚠ 512 smp" on the effects bar). **There is no
-compensation** — Q-V2 (§9) — with one exception: the ROOT rack's Finish
-delay is output latency, and joins the recording compensation
-(master_bus.md §4).
+compensation** — Q-V2 (§9) — with one exception: the ROOT rack's total
+is output latency, and joins the recording compensation, as the bounced
+node's own comes off a bounce's head (master_bus.md §4, §5).
 
 ---
 

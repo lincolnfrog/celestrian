@@ -121,6 +121,18 @@ test('a cancelled open leaves the session as it was — and a later birth is sti
     assert.equal(h.lines.at(-1), 'Project 20261011-01 created — mirroring to disk');
 });
 
+test('an open refused for its sample rate says why; a plain refusal its own line', async () => {
+    const why = 'Recorded at 48 kHz, but the audio device runs at 44.1 kHz. ' +
+        'Set the device to 48 kHz in Preferences, then open it again.';
+    const h = harness({ getProjectInfo: info(true, { openRefusal: why }), loadSession: false });
+    await h.menu.refresh();
+    await h.menu.openWithDialog();
+    assert.equal(h.lines.at(-1), why);
+    h.answers.getProjectInfo = info(true, { openRefusal: '' });
+    await h.menu.openWithDialog();
+    assert.equal(h.lines.at(-1), 'Open cancelled');
+});
+
 test('save: checkpoints, then says "Saved"; saving an unborn session announces the birth instead', async () => {
     const born = harness({ getProjectInfo: info(true, { name: 'Slow Burn' }), saveProjectNow: true });
     await born.menu.refresh();

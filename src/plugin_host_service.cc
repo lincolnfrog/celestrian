@@ -98,7 +98,10 @@ class PluginHostService::ScanThread : public juce::Thread {
       // poll reads its size under this same lock.
       const juce::ScopedLock lock(owner_.status_lock_);
       owner_.known_plugins_.addToBlacklist(file);
-      owner_.crashed_.add(juce::File(file).getFileName());
+      // An Audio Unit is named by an identifier, not a path, and juce::File
+      // asserts on one.
+      owner_.crashed_.add(
+          juce::File::createFileWithoutCheckingPath(file).getFileName());
     }
     juce::Logger::writeToLog("plugin scan: " + why + " probing " + file +
                              " - excluded (blacklisted)");
@@ -244,6 +247,9 @@ class PluginHostService::ScanThread : public juce::Thread {
 
       if (threadShouldExit()) {
         worker.kill();
+        // The wait is also what reaps it: unwaited, it stays a zombie for
+        // as long as the app runs.
+        worker.waitForProcessToFinish(1000);
         return;
       }
       worker.waitForProcessToFinish(2000);

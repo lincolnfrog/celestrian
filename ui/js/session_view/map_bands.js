@@ -24,7 +24,7 @@
  */
 
 import { ctx } from './context.js';
-import { el, pct } from './sv_util.js';
+import { el, fracAcross, pct, pxPerQOf } from './sv_util.js';
 import { selectOnly } from './selection.js';
 import { drawEnvelope, mappedColumns, peaksBoost } from '../canvas_renderer.js';
 import { innerCuts, applyCut, healCut, cellCutAt, cutBounds } from '../map_edit.js';
@@ -58,7 +58,7 @@ const cadenceQ = st => st.everyQ || st.periodQ;
  * At or past `st.periodQ` the pointer is in a one-shot's rest. */
 function heardOffsetAt(st, body, clientX) {
     const r = body.getBoundingClientRect();
-    const laneQ = ((clientX - r.left) / r.width) * st.cycleQ;
+    const laneQ = fracAcross(clientX, r) * st.cycleQ;
     return posMod(laneQ - st.anchorQ, cadenceQ(st));
 }
 
@@ -67,7 +67,7 @@ function heardOffsetAt(st, body, clientX) {
  * it selects; on a raw-framed lane it is a plain wrap into the take. */
 function bandContentQ(st, body, clientX) {
     const r = body.getBoundingClientRect();
-    const laneQ = ((clientX - r.left) / r.width) * st.cycleQ;
+    const laneQ = fracAcross(clientX, r) * st.cycleQ;
     if (st.heard && st.periodQ > 0) {
         // In a one-shot's rest the nearest content is the shot's end.
         const h = Math.min(heardOffsetAt(st, body, clientX), st.periodQ - 1e-6);
@@ -144,7 +144,7 @@ export function revealColumns(peaks, totalQ, a, b, cssW) {
  * pointer — and pans when the hand reaches a visible edge. */
 export function runRevealDrag(ev, o, st, body, anchorQ, onMove) {
     const r0 = body.getBoundingClientRect();
-    const pxPerQ = r0.width / st.cycleQ;
+    const pxPerQ = pxPerQOf(r0.width, st.cycleQ);
     const view = { q0: anchorQ - (ev.clientX - r0.left) / pxPerQ, spanQ: st.cycleQ };
     let layer = null;
     let pending = null;

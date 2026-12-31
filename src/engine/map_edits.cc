@@ -103,7 +103,7 @@ std::unique_ptr<celestrian::Sequence> sequenceFromPayload(
   Sequence::Dropped dropped;
   auto seq = Sequence::fromVar(
       payload, Sequence::kSampleKeys,
-      [](const juce::var& v) { return (int64_t)(double)v; }, dropped);
+      [](const juce::var& v) { return Sequence::samplesFromVar(v); }, dropped);
   if (dropped.any()) {
     refusal = dropped.what();
     return nullptr;

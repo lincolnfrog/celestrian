@@ -139,7 +139,7 @@ export const BRIDGE_METHODS = [
     // The project model (docs/projects.md): a project is a folder
     // named by its id, born at the first committed take and mirrored
     // after; a template is a project with no performances.
-    { name: 'getProjectInfo', params: [], read: true, returns: '{id, name, born, projectsRoot, trackTemplatesRoot}' },
+    { name: 'getProjectInfo', params: [], read: true, returns: '{id, name, born, projectsRoot, trackTemplatesRoot, openRefusal: why the last open was refused, "" when it was not}' },
     { name: 'setProjectsRoot', params: ['path'], returns: 'bool — the folder is the projects root' },
     { name: 'chooseProjectsRoot', params: [], returns: 'the chosen path, or ""' },
     { name: 'renameProject', params: ['name'] },

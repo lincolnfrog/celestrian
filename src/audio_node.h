@@ -70,6 +70,10 @@ struct ProcessContext {
   // Hz. The engine sets the device rate; the default serves tests.
   double sample_rate = 44100.0;
   int num_samples = 0;
+  // Samples into the device's block at which this context starts: past 0
+  // only in the later runs of a block a mapping stack split at a seam
+  // (StackNode::forEachSeamRun).
+  int block_offset = 0;
   bool is_playing = false;
 
   // Samples, RECEIVED frame: the transport position at the root,
@@ -808,6 +812,10 @@ class AudioNode {
     const bool anchored = anchored_.load();
     const int64_t origin = origin_samples.load();
     if (anchored_.load() != anchored) return;
+    // The gate again, after the origin: a writer raises it before it
+    // stores the origin, so an origin read past the first check can be
+    // the next generation's. Then it waits for the next block top.
+    if (context.island_generation < origin_gate_gen_.load()) return;
     origin_rt_.store(origin);
     anchored_rt_.store(anchored);
   }
