@@ -7,7 +7,7 @@
 
 import { test, expect } from '@playwright/test';
 import {
-    boot, call, mock, root, node, seqOf, quantum, laneOf, centreOf, undo,
+    boot, call, mock, root, node, seqOf, quantum, laneOf, undo,
     recordDefinerAndTake,
 } from './helpers.js';
 
@@ -63,13 +63,18 @@ test('Record over two loops: a pad lands on the next bar line, the column grows,
     await expect.poll(() => lengths(page, Q)).toBe(before + ' 21');
     await livePad(page, 0).click();
     await advance(1);
-    const col = await grid.locator('.seq-hcell.live').boundingBox();
-    const row = await grid.locator('.seq-head').boundingBox();
-    expect(col.width / row.width).toBeGreaterThan(0.2);
+    // (One read of both: a poll may rebuild the grid between two.)
+    await expect.poll(() => grid.evaluate(row => {
+        const width = cls => row.querySelector(cls).getBoundingClientRect().width;
+        return width('.seq-hcell.live') / width('.seq-head');
+    })).toBeGreaterThan(0.2);
 
     // The steps behind the live one are not edited while it is written.
     const song = JSON.stringify((await seqOf(page)).gates);
-    const behind = await centreOf(grid.locator('.seq-pad').first());
+    const behind = await grid.evaluate(row => {
+        const box = row.querySelector('.seq-pad').getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
     await page.mouse.click(behind.x, behind.y);
     expect(JSON.stringify((await seqOf(page)).gates)).toBe(song);
 
