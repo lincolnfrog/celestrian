@@ -96,8 +96,8 @@ bool setFromTable(const Param<Fx> (&table)[N], Fx& fx, const juce::String& key,
   if (!std::isfinite(value)) return false;
   for (const auto& p : table) {
     if (key != p.key) continue;
-    (fx.*p.value).store(
-        (float)juce::jlimit((double)p.min, (double)p.max, value));
+    (fx.*p.value)
+        .store((float)juce::jlimit((double)p.min, (double)p.max, value));
     return true;
   }
   return false;
@@ -428,8 +428,9 @@ juce::var FxScope::metadataVar(float gr) const {
     const double coeff = 2.0 * std::cos(w);
     double s1 = 0.0, s2 = 0.0;
     for (int i = 0; i < kScopeSize; ++i) {
-      const double s0 = (double)ring_[(size_t)i].load(std::memory_order_relaxed) +
-                        coeff * s1 - s2;
+      const double s0 =
+          (double)ring_[(size_t)i].load(std::memory_order_relaxed) +
+          coeff * s1 - s2;
       s2 = s1;
       s1 = s0;
     }

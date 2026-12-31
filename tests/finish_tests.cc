@@ -691,8 +691,9 @@ class FinishTests : public juce::UnitTest {
       expectEquals(compensation(), before, "off: the device's alone");
     }
 
-    beginTest("Engine: a master plugin's delay joins it too, and comes off a "
-              "bounce's head");
+    beginTest(
+        "Engine: a master plugin's delay joins it too, and comes off a "
+        "bounce's head");
     {
       const juce::File dir = test_utils::freshTempDir("master_latency");
       EngineRig rig;
@@ -706,9 +707,10 @@ class FinishTests : public juce::UnitTest {
       // is what the engine takes off for it.
       const std::vector<float> content = mixNoise(22050, 0.1f);
       const juce::String clip = addNode(engine, "clip");
-      expect(engine.importAudio(
-                 clip, writeStereo(dir, "mix.wav", content).getFullPathName(), 0),
-             "imported");
+      expect(
+          engine.importAudio(
+              clip, writeStereo(dir, "mix.wav", content).getFullPathName(), 0),
+          "imported");
       rig.drive(1024, nullptr, RigInput::Silence);
       const int before = compensation();
       const auto bounce = [&](const char* name) {
@@ -775,11 +777,14 @@ class FinishTests : public juce::UnitTest {
       const juce::AudioBuffer<float> after = stem(12, "after.wav");
       const int common = std::min(fresh.getNumSamples(), after.getNumSamples());
       expect(common >= 44100, "the whole loop");
-      expect(rmsOf(fresh.getReadPointer(0), 44100) > 1e-3f, "with the stem in it");
+      expect(rmsOf(fresh.getReadPointer(0), 44100) > 1e-3f,
+             "with the stem in it");
       float worst = 0.0f;
       for (int i = 0; i < 44100; ++i)
-        worst = std::max(worst, std::abs(after.getSample(0, i) - fresh.getSample(0, i)));
-      expect(worst < 1e-4f, "the same file (worst " + juce::String(worst, 6) + ")");
+        worst = std::max(
+            worst, std::abs(after.getSample(0, i) - fresh.getSample(0, i)));
+      expect(worst < 1e-4f,
+             "the same file (worst " + juce::String(worst, 6) + ")");
     }
 
     beginTest("Engine: a bounce measures first, renders held, starts on its top");

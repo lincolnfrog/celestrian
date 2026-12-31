@@ -54,7 +54,8 @@ bool allFinite(const std::vector<float>& x) {
 
 float peakOf(const std::vector<float>& x, size_t from = 0) {
   float peak = 0.0f;
-  for (size_t i = from; i < x.size(); ++i) peak = std::max(peak, std::abs(x[i]));
+  for (size_t i = from; i < x.size(); ++i)
+    peak = std::max(peak, std::abs(x[i]));
   return peak;
 }
 
@@ -69,15 +70,16 @@ class NumericSafetyTests : public juce::UnitTest {
     {
       // Each built-in with one of its keys and a value it takes.
       const std::vector<std::tuple<const char*, const char*, double>> rows = {
-          {"eq", "low", 3.0},         {"compressor", "amount", 0.4},
-          {"echo", "feedback", 0.4},  {"reverb", "mix", 0.4},
+          {"eq", "low", 3.0},        {"compressor", "amount", 0.4},
+          {"echo", "feedback", 0.4}, {"reverb", "mix", 0.4},
           {"finish", "amount", 0.4},
       };
       for (const auto& [type, key, value] : rows) {
         const auto slot = dsp::FxChain::makeBuiltIn(type);
         expect(slot != nullptr, type);
         if (slot == nullptr) continue;
-        expect(slot->setParam(key, value), juce::String(type) + " takes " + key);
+        expect(slot->setParam(key, value),
+               juce::String(type) + " takes " + key);
         const auto facts = [&] {
           std::vector<std::shared_ptr<dsp::FxSlot>> slots{slot};
           return juce::JSON::toString(
@@ -97,7 +99,8 @@ class NumericSafetyTests : public juce::UnitTest {
       for (const auto& slot : chain->slots()) slot->enabled.store(true);
       std::vector<float> l(4096), r(4096);
       const auto tone = [](std::vector<float>& x) {
-        for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * std::sin(0.05f * (float)i);
+        for (size_t i = 0; i < x.size(); ++i)
+          x[i] = 0.3f * std::sin(0.05f * (float)i);
       };
       tone(l);
       tone(r);
@@ -106,12 +109,14 @@ class NumericSafetyTests : public juce::UnitTest {
       l[200] = -kInf;
       r[200] = 1.0e30f;
       chain->run(l.data(), r.data(), 4096, true);
-      expect(allFinite(l) && allFinite(r), "the block with the faults is finite");
+      expect(allFinite(l) && allFinite(r),
+             "the block with the faults is finite");
       tone(l);
       tone(r);
       chain->run(l.data(), r.data(), 4096, true);
       expect(allFinite(l) && allFinite(r), "so is the next");
-      expect(peakOf(l, 2048) > 0.05f && peakOf(l) <= 1.0f, "and it carries the tone");
+      expect(peakOf(l, 2048) > 0.05f && peakOf(l) <= 1.0f,
+             "and it carries the tone");
     }
 
     beginTest("a hosted plugin's fault does not reach the slot after it");
@@ -125,7 +130,8 @@ class NumericSafetyTests : public juce::UnitTest {
         }
       };
       auto plugin = std::make_shared<dsp::Vst3Slot>(
-          std::make_unique<FaultyStub>(), "Faulty-uid", "Faulty", "/stub/F.vst3");
+          std::make_unique<FaultyStub>(), "Faulty-uid", "Faulty",
+          "/stub/F.vst3");
       auto* stub = static_cast<FaultyStub*>(plugin->instance());
       auto chain = dsp::FxChain::makeFromSlots(
           {plugin, dsp::FxChain::makeBuiltIn("reverb")});
@@ -161,7 +167,8 @@ class NumericSafetyTests : public juce::UnitTest {
       const juce::File file = dir.getChildFile("low.wav");
       {
         juce::WavAudioFormat fmt;
-        std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
+        std::unique_ptr<juce::FileOutputStream> stream(
+            file.createOutputStream());
         std::unique_ptr<juce::AudioFormatWriter> writer(
             fmt.createWriterFor(stream.get(), sr, 2, 32, {}, 0));
         stream.release();
@@ -170,8 +177,9 @@ class NumericSafetyTests : public juce::UnitTest {
       const juce::var report = master_report::reportOfFile(file);
       expect((bool)report.getProperty("ok", false), "read");
       const double integrated = report.getProperty("integrated", kNaN);
-      expect(std::isfinite(integrated) && integrated > -40.0 && integrated < 0.0,
-             "a plausible loudness (" + juce::String(integrated) + ")");
+      expect(
+          std::isfinite(integrated) && integrated > -40.0 && integrated < 0.0,
+          "a plausible loudness (" + juce::String(integrated) + ")");
       // Each band, as the report publishes it, is a number a mix can have.
       const juce::var bands = report.getProperty("bands", juce::var());
       expect(bands.isArray() && bands.size() > 0, "the bands are read");
@@ -189,22 +197,26 @@ class NumericSafetyTests : public juce::UnitTest {
       for (int at = 0; at + 512 <= n; at += 512)
         chain->run(l.data() + at, r.data() + at, 512, true);
       expect(allFinite(l) && allFinite(r) && peakOf(l) <= 1.0f,
-             "the whole rack holds at 8 kHz (peak " + juce::String(peakOf(l)) + ")");
+             "the whole rack holds at 8 kHz (peak " + juce::String(peakOf(l)) +
+                 ")");
     }
 
-    beginTest("a float file's faults read as silence: in the report, and as "
-              "an import");
+    beginTest(
+        "a float file's faults read as silence: in the report, and as "
+        "an import");
     {
       const juce::File dir = freshTempDir("numeric_nan_wav");
       const int n = 44100 * 2;
       juce::AudioBuffer<float> audio(1, n);
-      for (int i = 0; i < n; ++i) audio.setSample(0, i, 0.3f * std::sin(0.05f * (float)i));
+      for (int i = 0; i < n; ++i)
+        audio.setSample(0, i, 0.3f * std::sin(0.05f * (float)i));
       audio.setSample(0, 500, kNaN);
       audio.setSample(0, 600, kInf);
       const juce::File file = dir.getChildFile("bad.wav");
       {
         juce::WavAudioFormat fmt;
-        std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
+        std::unique_ptr<juce::FileOutputStream> stream(
+            file.createOutputStream());
         std::unique_ptr<juce::AudioFormatWriter> writer(
             fmt.createWriterFor(stream.get(), 44100.0, 1, 32, {}, 0));
         stream.release();
@@ -217,10 +229,12 @@ class NumericSafetyTests : public juce::UnitTest {
 
       EngineRig rig;
       const juce::String clip = addNode(rig.engine, "clip");
-      expect(rig.engine.importAudio(clip, file.getFullPathName(), 0), "imported");
+      expect(rig.engine.importAudio(clip, file.getFullPathName(), 0),
+             "imported");
       if (!rig.engine.isPlaying()) rig.engine.togglePlayback();
       const EngineRig::Heard heard = rig.hear(n, RigInput::Silence);
-      expect(allFinite(heard.left) && allFinite(heard.right), "it plays finite");
+      expect(allFinite(heard.left) && allFinite(heard.right),
+             "it plays finite");
       expect(peakOf(heard.left, (size_t)n / 2) > 0.1f, "and it plays");
     }
 
@@ -234,7 +248,8 @@ class NumericSafetyTests : public juce::UnitTest {
       std::map<juce::String, bridge::Handler> table;
       for (auto& method : bridge::engineMethods({engine, projects, plugins}))
         table[method.name] = std::move(method.handler);
-      const auto call = [&](const char* name, const juce::Array<juce::var>& args) {
+      const auto call = [&](const char* name,
+                            const juce::Array<juce::var>& args) {
         juce::var answer;
         table.at(name)(args, [&](juce::var v) { answer = std::move(v); });
         return answer;
@@ -264,13 +279,16 @@ class NumericSafetyTests : public juce::UnitTest {
         expect(!(bool)call("setLoopPoints", {clip, bad, 4096}), "loop start");
         expect(!(bool)call("setLoopPoints", {clip, 0, bad}), "loop end");
         expect(!(bool)call("setTiming", {clip, bad}), "timing");
-        expect(!(bool)call("importAudio", {clip, "/nowhere.wav", bad}), "import");
+        expect(!(bool)call("importAudio", {clip, "/nowhere.wav", bad}),
+               "import");
         juce::Array<juce::var> segment{juce::var(0), bad};
         juce::Array<juce::var> segments{juce::var(segment)};
-        expect(!(bool)call("setSegments", {clip, juce::var(segments)}), "segments");
+        expect(!(bool)call("setSegments", {clip, juce::var(segments)}),
+               "segments");
       }
       // Past what an int64_t holds: no conversion is attempted.
-      expect(!(bool)call("setLoopPoints", {clip, 1.0e300, 1.0e301}), "a huge window");
+      expect(!(bool)call("setLoopPoints", {clip, 1.0e300, 1.0e301}),
+             "a huge window");
       expect(!(bool)call("setTiming", {clip, -1.0e300}), "a huge origin");
       // The direct verbs hold the same line.
       engine.setNodeGain(clip, kNaN);
@@ -285,8 +303,9 @@ class NumericSafetyTests : public juce::UnitTest {
       expectEquals((double)heard.getProperty("pan", -1.0), 0.0, "pan stands");
     }
 
-    beginTest("a song's lengths and weights that do not fit are left out; "
-              "weights that sum to 2^32 still choose");
+    beginTest(
+        "a song's lengths and weights that do not fit are left out; "
+        "weights that sum to 2^32 still choose");
     {
       Sequence seq;
       seq.steps.resize(3);
@@ -296,15 +315,19 @@ class NumericSafetyTests : public juce::UnitTest {
       seq.steps[1].next = {{0, 1}};
       seq.steps[2].next = {{0, 1}};
       seq.finalize();
-      expectEquals(seq.visit_count, Sequence::kMaxVisits, "it walks to the horizon");
+      expectEquals(seq.visit_count, Sequence::kMaxVisits,
+                   "it walks to the horizon");
 
       expectEquals(Sequence::samplesFromVar(1.0e300), (int64_t)0, "too long");
-      expectEquals(Sequence::samplesFromVar((double)kNaN), (int64_t)0, "no number");
-      expectEquals(Sequence::samplesFromVar(48000.0), (int64_t)48000, "a length");
+      expectEquals(Sequence::samplesFromVar((double)kNaN), (int64_t)0,
+                   "no number");
+      expectEquals(Sequence::samplesFromVar(48000.0), (int64_t)48000,
+                   "a length");
     }
 
-    beginTest("a hosted instrument's MIDI scratch holds the densest block a "
-              "clip can send");
+    beginTest(
+        "a hosted instrument's MIDI scratch holds the densest block a "
+        "clip can send");
     {
       struct CountingSynth : test_utils::StubSynthInstance {
         int events = 0;
@@ -316,8 +339,8 @@ class NumericSafetyTests : public juce::UnitTest {
         }
         const juce::uint8* data = nullptr;
       };
-      dsp::Vst3Slot slot(std::make_unique<CountingSynth>(), "Count-uid", "Count",
-                         "/stub/C.vst3", /*is_instrument=*/true);
+      dsp::Vst3Slot slot(std::make_unique<CountingSynth>(), "Count-uid",
+                         "Count", "/stub/C.vst3", /*is_instrument=*/true);
       auto* stub = static_cast<CountingSynth*>(slot.instance());
       slot.prepare(44100.0);
       std::vector<float> l(512), r(512);
@@ -327,7 +350,8 @@ class NumericSafetyTests : public juce::UnitTest {
       const juce::uint8* reserved = stub->data;
       midi.clear();
       for (int i = 0; i < kMaxRenderMidiEvents; ++i)
-        midi.addEvent(juce::MidiMessage::noteOn(1, i % 128, 1.0f), i * 512 / kMaxRenderMidiEvents);
+        midi.addEvent(juce::MidiMessage::noteOn(1, i % 128, 1.0f),
+                      i * 512 / kMaxRenderMidiEvents);
       slot.processStereoMidi(l.data(), r.data(), 512, midi);
       expectEquals(stub->events, kMaxRenderMidiEvents, "every event arrives");
       expect(stub->data == reserved, "in the storage reserved at prepare");

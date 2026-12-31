@@ -338,8 +338,9 @@ void rideWindow(const celestrian::AudioNode& node, celestrian::Edit& inv) {
  * `from` samples per Q to `q`, every bound and the stored top go where
  * the song puts them (Sequence::rescalePosition). The map and the top as
  * they were ride `inv`. A segment the rounding empties leaves no map. */
-void relandSongMap(celestrian::StackNode& stack, const celestrian::Sequence& song,
-                   int64_t from, int64_t q, celestrian::Edit& inv) {
+void relandSongMap(celestrian::StackNode& stack,
+                   const celestrian::Sequence& song, int64_t from, int64_t q,
+                   celestrian::Edit& inv) {
   using celestrian::timing::TimeMap;
   const TimeMap m = stack.storedMap();
   const bool on_song =
@@ -360,7 +361,8 @@ void relandSongMap(celestrian::StackNode& stack, const celestrian::Sequence& son
     landed.n = i + 1;
   }
   if (m.n > 0) stack.setMap(landed);
-  if (const int64_t top = stack.storedTop(); top != celestrian::timing::kNoTop) {
+  if (const int64_t top = stack.storedTop();
+      top != celestrian::timing::kNoTop) {
     stack.setStoredTop(land(top));
   }
 }

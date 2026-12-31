@@ -245,7 +245,8 @@ class PluginHostTests : public juce::UnitTest {
     }
 
 #if !JUCE_WINDOWS
-    beginTest("a scan abandoned mid-probe leaves no worker behind, dead or alive");
+    beginTest(
+        "a scan abandoned mid-probe leaves no worker behind, dead or alive");
     {
       const auto dir = freshDataDir("abandoned_worker");
       const auto plugins = dir.getChildFile("plugins");

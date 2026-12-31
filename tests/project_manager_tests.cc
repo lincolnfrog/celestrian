@@ -146,8 +146,9 @@ class ProjectManagerTests : public juce::UnitTest {
              "the rig's named tracks arrive on request");
     }
 
-    beginTest("takes recorded at another rate than the device's are refused, "
-              "with a reason; the recorded rate is never rewritten");
+    beginTest(
+        "takes recorded at another rate than the device's are refused, "
+        "with a reason; the recorded rate is never rewritten");
     {
       const juce::File dir = freshTempDir("pm_rate");
       test_utils::FakeDevice dev48("D48", 48000.0);

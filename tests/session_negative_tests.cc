@@ -246,8 +246,9 @@ class SessionNegativeTests : public juce::UnitTest {
                    "created stamp echoed verbatim");
     }
 
-    beginTest("numbers no session could hold: the bundle is refused for its Q, "
-              "and otherwise loads with them left out");
+    beginTest(
+        "numbers no session could hold: the bundle is refused for its Q, "
+        "and otherwise loads with them left out");
     {
       StackNode root("Root");
       root.setQuantum(Q, 0);
@@ -257,8 +258,8 @@ class SessionNegativeTests : public juce::UnitTest {
       const auto json_file = dir.getChildFile("session.json");
       const juce::var good = juce::JSON::parse(json_file.loadFileAsString());
       const auto withFacts =
-          [&](const std::function<void(juce::DynamicObject&, juce::DynamicObject&)>&
-                  damage) {
+          [&](const std::function<void(juce::DynamicObject&,
+                                       juce::DynamicObject&)>& damage) {
             juce::var bad = good.clone();
             damage(*bad.getDynamicObject(),
                    *(*bad["root"]["nodes"].getArray())[0].getDynamicObject());
@@ -272,8 +273,9 @@ class SessionNegativeTests : public juce::UnitTest {
         return juce::var(o);
       };
       for (const double q : {-1.0, 1.0e300, 4.0e9}) {
-        expect(!withFacts([&](auto& top, auto&) { top.setProperty("qSamples", q); })
-                    .ok,
+        expect(!withFacts([&](auto& top, auto&) {
+                  top.setProperty("qSamples", q);
+                }).ok,
                "no Q of " + juce::String(q));
       }
       const auto huge = withFacts([&](auto& top, auto& clip) {

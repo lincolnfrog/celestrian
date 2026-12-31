@@ -629,8 +629,8 @@ std::vector<Method> engineMethods(Services s) {
                          "setAlign refused - the alignment is not a number");
                      return false;
                    }
-                   return e->setAlign(args[0].toString(), *a,
-                                      (bool)args[2], flagArg(args, 3));
+                   return e->setAlign(args[0].toString(), *a, (bool)args[2],
+                                      flagArg(args, 3));
                  }),
       boolMethod(
           "toggleAlign", 1,

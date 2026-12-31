@@ -256,7 +256,8 @@ bool readClipWav(const juce::File& file, juce::AudioBuffer<float>& out) {
   // A header can claim any length; a take is never longer than this.
   if (reader->lengthInSamples > ClipNode::kMaxTakeSamples) {
     juce::Logger::writeToLog("session_io: " + file.getFullPathName() +
-                             " claims " + juce::String(reader->lengthInSamples) +
+                             " claims " +
+                             juce::String(reader->lengthInSamples) +
                              " samples, more than a take can hold - not read");
     return false;
   }
@@ -265,7 +266,8 @@ bool readClipWav(const juce::File& file, juce::AudioBuffer<float>& out) {
   out.setSize(chans, len);
   reader->read(&out, 0, len, 0, /*useReaderLeftChan=*/true,
                /*useReaderRightChan=*/chans >= 2);
-  for (int c = 0; c < chans; ++c) dsp::silenceFaults(out.getWritePointer(c), len);
+  for (int c = 0; c < chans; ++c)
+    dsp::silenceFaults(out.getWritePointer(c), len);
   return true;
 }
 
@@ -353,18 +355,16 @@ void applySequenceVar(StackNode& stack, const juce::var& block, int64_t q,
                       int64_t no_q_grid, SequenceScope scope,
                       const std::function<void(const Sequence*)>& retire) {
   Sequence::Dropped dropped;
-  auto seq = q > 0 ? Sequence::fromVar(
-                         block, Sequence::kQKeys,
-                         [q](const juce::var& v) {
-                           return samplesOf(qread(v), q);
-                         },
-                         dropped)
-                   : Sequence::fromVar(
-                         block, Sequence::kSampleKeys,
-                         [](const juce::var& v) {
-                           return Sequence::samplesFromVar(v);
-                         },
-                         dropped);
+  auto seq =
+      q > 0
+          ? Sequence::fromVar(
+                block, Sequence::kQKeys,
+                [q](const juce::var& v) { return samplesOf(qread(v), q); },
+                dropped)
+          : Sequence::fromVar(
+                block, Sequence::kSampleKeys,
+                [](const juce::var& v) { return Sequence::samplesFromVar(v); },
+                dropped);
   if (seq != nullptr && q <= 0) {
     const int64_t grid = wholeOf(block.getProperty("grid", 0));
     seq->grid = grid > 0 ? grid : no_q_grid;
@@ -634,8 +634,7 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
         comp != nullptr && !comp->isEmpty()) {
       std::vector<int> cells;
       for (const auto& c : *comp) cells.push_back((int)c);
-      const int64_t cell_len =
-          samplesOf(qread(o->getProperty("compCellQ")), q);
+      const int64_t cell_len = samplesOf(qread(o->getProperty("compCellQ")), q);
       const int64_t cell_off =
           samplesOf(qread(o->getProperty("compOffsetQ")), q);
       if (cell_len > 0) clip->setCompCells(cells, cell_len, cell_off);
@@ -782,8 +781,10 @@ bool save(const StackNode& root, double device_sample_rate,
   if (opts.display_name.isNotEmpty())
     top->setProperty("name", opts.display_name);
   if (opts.created.isNotEmpty()) top->setProperty("created", opts.created);
-  const double recorded = opts.strip_performances ? 0.0 : recordedRateUnder(root);
-  top->setProperty("sampleRate", recorded > 0.0 ? recorded : device_sample_rate);
+  const double recorded =
+      opts.strip_performances ? 0.0 : recordedRateUnder(root);
+  top->setProperty("sampleRate",
+                   recorded > 0.0 ? recorded : device_sample_rate);
   // The island facts, then the root as one node record (session_io.h).
   top->setProperty("qSamples", (double)q);
   top->setProperty("zero", (double)zero);
@@ -856,7 +857,8 @@ LoadedSession load(const juce::File& dir, double device_sample_rate,
   if (out.zero > clock) out.zero = clock;
   if (o->hasProperty("definer")) out.definer = o->getProperty("definer").toString();
   const double rate = (double)o->getProperty("sampleRate");
-  out.sample_rate = std::isfinite(rate) && rate > 0.0 ? rate : device_sample_rate;
+  out.sample_rate =
+      std::isfinite(rate) && rate > 0.0 ? rate : device_sample_rate;
   out.root = o->getProperty("root").isObject() ? o->getProperty("root")
                                                 : legacyRootRecord(*o);
   if (auto* r = out.root.getDynamicObject();

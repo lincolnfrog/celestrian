@@ -303,8 +303,9 @@ class ClipNodeTests : public juce::UnitTest {
                                 0.001f, "committed content readable");
     }
 
-    beginTest("The block a take commits in stays silent to its end, however "
-              "many runs a seam splits it into");
+    beginTest(
+        "The block a take commits in stays silent to its end, however "
+        "many runs a seam splits it into");
     {
       OneClipIsland island;
       ClipNode* c = island.clip;

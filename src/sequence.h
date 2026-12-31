@@ -648,7 +648,8 @@ struct Sequence {
       }
     }
     const double seed = (double)object->getProperty("seed");
-    seq->seed = std::abs(seed) <= kMaxLengthSamples ? (uint32_t)(int64_t)seed : 0;
+    seq->seed =
+        std::abs(seed) <= kMaxLengthSamples ? (uint32_t)(int64_t)seed : 0;
     if (auto* gates = object->getProperty("gates").getDynamicObject()) {
       for (const auto& gate : gates->getProperties()) {
         seq->gates.push_back({gate.name.toString(), maskFromBits(gate.value)});

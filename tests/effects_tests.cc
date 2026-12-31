@@ -821,9 +821,11 @@ class EffectsTests : public juce::UnitTest {
                      "read at the rate it was prepared at, it did not");
 
       // What is no number never reaches the picture.
-      std::vector<float> broken(x.size(), std::numeric_limits<float>::quiet_NaN());
+      std::vector<float> broken(x.size(),
+                                std::numeric_limits<float>::quiet_NaN());
       scope.capture(broken.data(), nullptr, (int)broken.size());
-      const juce::var dark = scope.metadataVar(0.0f).getProperty("spectrum", {});
+      const juce::var dark =
+          scope.metadataVar(0.0f).getProperty("spectrum", {});
       for (int b = 0; b < dsp::FxScope::kSpectrumBins; ++b)
         expectEquals((double)dark[b], 0.0, "a faulty rack draws nothing");
 

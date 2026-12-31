@@ -5,10 +5,9 @@
 // either records an Edit — undoable, and it answers whether the edit was
 // applied — or writes a mixer atomic, which is not. Message thread only.
 
-#include "../audio_engine.h"
-
 #include <cmath>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../stack_node.h"
 #include "../track_template.h"
