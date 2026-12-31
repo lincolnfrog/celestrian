@@ -40,8 +40,11 @@ if not exist "%EXE%" (
     exit /b 1
 )
 
-for /f "tokens=4 delims=( )" %%v in ('findstr /r /c:"^project(Celestrian VERSION " CMakeLists.txt') do set "VERSION=%%v"
-if not defined VERSION set "VERSION=0.0.0"
+for /f "tokens=4 delims=() " %%v in ('findstr /r /c:"^project(Celestrian VERSION " CMakeLists.txt') do set "VERSION=%%v"
+if not defined VERSION (
+    echo ERROR: no project^(Celestrian VERSION ...^) line in CMakeLists.txt
+    exit /b 1
+)
 if not exist dist mkdir dist
 
 if /i "%~1"=="--no-sign" goto :installer

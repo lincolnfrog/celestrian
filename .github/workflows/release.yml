@@ -139,6 +139,11 @@ jobs:
         shell: cmd
         run: scripts\package_windows.cmd --no-sign
 
+      - name: The installer carries the version
+        run: |
+          $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Celestrian VERSION ([0-9.]+)').Groups[1].Value
+          if (-not (Test-Path "dist\Celestrian-$v-windows-setup.exe")) { Get-ChildItem dist; throw "no installer for $v" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Celestrian-windows-untrusted
