@@ -23,6 +23,7 @@
 #include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
+#include "edit_internal.h"
 #include "engine_internal.h"
 
 namespace celestrian::engine_internal {
@@ -502,6 +503,14 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
       break;
     }
   }
+  // Sequencer Record is on over every member: the take opens a step.
+  if (const celestrian::StackNode* writer = performer();
+      writer != nullptr &&
+      std::all_of(targets.begin(), targets.end(), [writer](const auto* clip) {
+        return celestrian::edit_internal::isWithin(clip, writer);
+      })) {
+    pending.record_stack = writer->getUuid();
+  }
   pending_takes_.push_back(std::move(pending));
   return true;
 }
@@ -777,6 +786,9 @@ void AudioEngine::reconcileTakes() {
     if (done.gate_stack.isNotEmpty() && done.gate_step >= 0) {
       applyAutoGate(done.gate_stack, done.gate_step, take.clips);
     }
+    if (done.record_stack.isNotEmpty()) {
+      writeTakeStep(done.record_stack, take.clips);
+    }
     // POCKET (docs/pocket.md §2.3): a lit node this first take is the
     // whole of starts its pick; it lands at a later tick.
     startAutoPocket(take.clips, snap_back_maps);
@@ -801,7 +813,8 @@ void AudioEngine::applyAutoGate(
   bool changed = false;
   for (auto* clip : committed) {
     if (clip->getParent() != stack) continue;
-    const uint64_t mask = 1ull << step;
+    celestrian::StepMask mask;
+    mask.set(step, true);
     bool found = false;
     for (auto& row : fresh->gates) {
       if (row.uuid == clip->getUuid()) {

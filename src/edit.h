@@ -131,6 +131,9 @@ struct Edit {
   // A mid-gesture commit: it joins its gesture's undo entry
   // (AudioEngine::record).
   bool live = false;
+  // A pad's edit of the song being written (AudioEngine::pressPad): the
+  // one Sequence edit that applies under a live take.
+  bool performed = false;
   // THE BYPASS RIDES THE MAP (LoopPoints, Segments): `restoresBypass`
   // sets the node's bypass to `bypassed` with the map — every inverse
   // does. A forward leaves it false, and a map it clears drops a stale

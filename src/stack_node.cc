@@ -43,6 +43,7 @@ StackNode::~StackNode() {
   // As for chain_ (~AudioNode): no in-flight audio can still be reading
   // the sequence or the trim slots here.
   delete sequence_.load();
+  delete live_gates_.load();
   for (auto& slot : trim_slots_) delete slot.load();
 }
 
@@ -120,10 +121,24 @@ juce::var StackNode::getMetadata() const {
       gateso->setProperty(row.uuid, bits);
     }
     so->setProperty("gates", juce::var(gateso));
+    // SEQUENCER RECORD (§17): the last step is live. Its gates are what
+    // the performer asked for; the children it still has to switch, at
+    // the next bar line, are `landing`.
+    if (song_record_ == SongRecord::WRITING) so->setProperty("live", "writing");
+    if (song_record_ == SongRecord::HOLDING) so->setProperty("live", "holding");
+    if (const LiveGates* live = live_gates_.load()) {
+      juce::Array<juce::var> landing;
+      for (const auto& row : live->rows) {
+        if (row.before != row.after) landing.add(row.uuid);
+      }
+      so->setProperty("landing", landing);
+    }
     // Which step is auditioned, −1 = none.
     so->setProperty("auditionStep", auditionActive() ? audition_step_.load() : -1);
     obj->setProperty("sequence", juce::var(so));
   }
+  // Record is on over a stack that holds nothing yet: no song to say so.
+  if (song_record_ == SongRecord::WAITING) obj->setProperty("songWaiting", true);
   juce::Array<juce::var> childData;
   for (const auto& child : kids) {
     childData.add(child->getMetadata());
@@ -157,7 +172,8 @@ StackNode::ScopeFacts StackNode::scopeFacts(
     const ProcessContext& context) const {
   ScopeFacts facts;
   // One read of the sequence; the map is derived over that same read.
-  facts.seq = activeSequence();
+  facts.live = live_gates_.load();
+  facts.seq = facts.live != nullptr ? nullptr : activeSequence();
   facts.map = activeTimeMapOver(facts.seq);
   facts.origin = frameOrigin(context);
   // This stack's OWN period by the period law over the snapshot, judged
@@ -339,11 +355,14 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
       // gates and a single visit.
       const int64_t srel = facts.seq->fold(at.inner);
       reach = std::min<int64_t>(reach,
-                                facts.seq->cornerDistance(srel, fade, ~0ull));
+                                facts.seq->cornerDistance(srel, fade, StepMask::all()));
       for (const auto& row : facts.seq->gates) {
         reach = std::min<int64_t>(
             reach, facts.seq->cornerDistance(srel, fade, row.mask));
       }
+    }
+    if (facts.live != nullptr) {
+      reach = std::min<int64_t>(reach, facts.live->cornerDistance(t, fade));
     }
     const int run =
         remaining <= 0 ? remaining
@@ -495,6 +514,7 @@ void StackNode::controlChildren(const float* const* input_channels,
 
   for (int k = 0; k < child_count; ++k) {
     child_context.self = kids.entryAt(k);
+    child_context.context_cycle = childCycle(*kids.nodeAt(k), facts);
     kids.nodeAt(k)->control(input_channels, num_input_channels, child_context);
   }
 }
@@ -608,16 +628,23 @@ void StackNode::renderChildren(float* const* output_channels,
     if (!trim) mix_buffer.clear(0, context.num_samples);
 
     if (seq != nullptr) {
-      const uint64_t m = seq->maskFor(child->getUuid());
+      const StepMask m = seq->maskFor(child->getUuid());
       child_context.gate_g0 = seq->gainAt(m, seq_rel0, gate_fade);
       child_context.gate_g1 =
           seq->gainAt(m, seq_rel0 + context.num_samples, gate_fade);
+    } else if (facts.live != nullptr) {
+      const LiveGates::Row* row = facts.live->rowFor(child->getUuid());
+      const int64_t t = context.master_pos;
+      child_context.gate_g0 = facts.live->gainAt(row, t, gate_fade);
+      child_context.gate_g1 =
+          facts.live->gainAt(row, t + context.num_samples, gate_fade);
     } else {
       child_context.gate_g0 = 1.0f;
       child_context.gate_g1 = 1.0f;
     }
 
     child_context.self = kids.entryAt(k);
+    child_context.context_cycle = childCycle(*child, facts);
     if (trim) {
       dsp::TrimSlot* slot = trim_slots_[(size_t)k].load();
       float* slab[2] = {slot->channel(0), slot->channel(1)};

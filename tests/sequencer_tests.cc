@@ -1353,9 +1353,9 @@ class SequencerTests : public juce::UnitTest {
         expectEquals(s->steps[1].len, (int64_t)(2 * kLen),
                      "step 2 length back");
         expectEquals(s->steps[0].name, juce::String("one"), "name back");
-        expectEquals((int64_t)s->maskFor(bId), (int64_t)0b01ull,
+        expectEquals((int64_t)s->maskFor(bId).words[0], (int64_t)0b01ull,
                      "gates re-keyed to the child uuid");
-        expect(s->maskFor("unknown") == ~0ull, "absent uuid inherits ON");
+        expect(s->maskFor("unknown") == StepMask::all(), "absent uuid inherits ON");
       }
     }
 
@@ -1386,9 +1386,9 @@ class SequencerTests : public juce::UnitTest {
         // Gates re-keyed onto the FRESH child uuids (index precedent).
         const juce::String newKick = g->getChild(0)->getUuid();
         expect(newKick != kickId, "template stamps fresh uuids");
-        expectEquals((int64_t)s->maskFor(newKick), (int64_t)0b01ull,
+        expectEquals((int64_t)s->maskFor(newKick).words[0], (int64_t)0b01ull,
                      "gate row followed the child across the rebuild");
-        expect(s->maskFor(g->getChild(1)->getUuid()) == ~0ull,
+        expect(s->maskFor(g->getChild(1)->getUuid()) == StepMask::all(),
                "un-gated child still inherits ON");
       }
       // A destination with no Q: the song lands in its song grid, and is
@@ -2128,7 +2128,7 @@ class SequencerTests : public juce::UnitTest {
       expectEquals(s.visit_count, 2, "two visits: 0 -> 1 -> (0)");
       expectEquals(s.total, (int64_t)2000, "the orphan is not in the program");
       expect(!s.any_cue, "any_cue means 'some VISIT is cued': false");
-      expect((s.reachable & (1ull << 2)) == 0, "step 2 unreachable");
+      expect(!s.reachable.test(2), "step 2 unreachable");
 
       const int64_t F = 100;
       // All-on mask over every reachable visit: constant gain, and the

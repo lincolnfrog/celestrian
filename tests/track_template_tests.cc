@@ -132,7 +132,7 @@ class TrackTemplateTests : public juce::UnitTest {
         expectEquals((int)seq->steps[0].next.size(), 1,
                      "the successor naming no listed step is left out");
         expectEquals((int)seq->gates.size(), 1, "one row: the child it has");
-        expectEquals((int)seq->maskFor(stack->getChild(0)->getUuid()), 0b101,
+        expectEquals((int)seq->maskFor(stack->getChild(0)->getUuid()).words[0], 0b101,
                      "keyed onto the built child's uuid");
         expect(stack->isSequenceBypassed(), "bypassed, as the template says");
       }

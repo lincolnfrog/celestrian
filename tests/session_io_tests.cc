@@ -1184,7 +1184,7 @@ class SessionIoTests : public juce::UnitTest {
 
       // A gate row speaks for the song's steps alone.
       Sequence past_the_song = song();
-      past_the_song.gates[0].mask |= 0b100;
+      past_the_song.gates[0].mask.set(2, true);
       expect(Sequence::sameSong(&base, &past_the_song),
              "a gate bit past the last step does not count");
     }

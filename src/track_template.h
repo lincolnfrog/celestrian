@@ -133,7 +133,7 @@ inline juce::var capture(const AudioNode& node, int64_t q_samples = 0) {
           if (row.uuid == uuid) has_row = true;
         }
         if (!has_row) continue;  // absent = inherit ON (stays absent)
-        const uint64_t m = s->maskFor(uuid);
+        const StepMask m = s->maskFor(uuid);
         auto* g = new juce::DynamicObject();
         g->setProperty("child", i);
         juce::Array<juce::var> bits;

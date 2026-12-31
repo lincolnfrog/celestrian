@@ -538,7 +538,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * sample the view had seated the frame's zero on, snapped to the Q
    * grid; the island zero when absent — and clearing it un-anchors the
    * root (docs/frame.md §4). Nested stacks ignore `zero`.
-   * Refused (false, logged): not a stack; more than 64 steps, a
+   * Refused (false, logged): not a stack; more than 256 steps, a
    * non-positive length or a successor out of range; a radio anywhere
    * but the root (S12); a clear where no song is stored; anything while
    * a take is armed or capturing.
@@ -558,6 +558,28 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * step the active program does not reach.
    */
   bool auditionStep(const juce::String& uuid, int step);
+
+  /**
+   * SEQUENCER RECORD (docs/station.md §3, docs/sequencer.md §17). On: the
+   * stack's pads are played live and its song is written from them; it
+   * goes on from the end of the song there is, and over an empty stack it
+   * waits for the first take. Off: the song closes on the next bar line
+   * and its last step goes on sounding. Not undoable (what it writes is).
+   * `zero` is setSequence's: where a root's first song is anchored.
+   * False (logged): not a stack; no change; a take live; a song being
+   * written elsewhere; a loop region, one-shot or cued song that re-maps
+   * the stack's clock; a song with arrows; a song on an empty stack.
+   */
+  bool setSequenceRecord(const juce::String& uuid, bool on,
+                         std::optional<int64_t> zero = std::nullopt);
+  /** While a song is written: `child` on or off from the next bar line,
+   * which opens a step there (one step a line, whatever lands on it).
+   * Undoable, and live under a take. False: not being written, not a
+   * direct child, already so, or the song is full. */
+  bool pressPad(const juce::String& uuid, const juce::String& child, bool on);
+  /** Play the stack's song from its top, ending a performance. False: no
+   * song on, a take live, or the stack's clock re-mapped. */
+  bool playSequence(const juce::String& uuid);
 
   // --- Inputs, mixer, period source ---
   /** The active hardware audio inputs, in callback order:
@@ -949,9 +971,53 @@ class AudioEngine : public juce::AudioIODeviceCallback,
     // Hoist rides the take's log entry (reconcileTakes); empty
     // otherwise.
     juce::String hoist_clip, hoist_group;
+    // The stack Sequencer Record was on over at the arm (writeTakeStep);
+    // empty otherwise.
+    juce::String record_stack;
   };
   std::vector<PendingTake> pending_takes_;
   void reconcileTakes();
+
+  // --- SEQUENCER RECORD (engine/song_record.cc) ---
+  /** The stack Record is on over, or whose last step is held; null = none.
+   * One at a time. */
+  celestrian::StackNode* performer() const;
+  /** `stack`'s received clock from its frame origin: while its song is
+   * written, the place in it. */
+  int64_t songClockOf(const celestrian::StackNode& stack) const;
+  /** Which direct children of `stack` sound at this moment. */
+  std::map<juce::String, bool> soundingNow(
+      const celestrian::StackNode& stack) const;
+  /** Put the song's last step on air: at its start if that is still
+   * ahead, else on the next bar line; `sounding` until then. */
+  void airLastStep(celestrian::StackNode& stack,
+                   const std::map<juce::String, bool>& sounding);
+  void installLiveGates(celestrian::StackNode& stack,
+                        const celestrian::LiveGates* fresh);
+  void startLiveSong(celestrian::StackNode& stack,
+                     std::optional<int64_t> zero);
+  void closeLiveSong(celestrian::StackNode& stack);
+  void endLiveSong(celestrian::StackNode& stack);
+  /** The live step grows by the bar, and gates that landed settle: tick. */
+  void growLiveSong();
+  void setLiveLength(celestrian::StackNode& stack, int64_t length);
+  /** After every edit: the song on air is read again, or let go of when
+   * the edit took its ground away. */
+  void followLiveSong();
+  /** A verb that would re-map the clock of the stack performing (`node`,
+   * or one below it): false, logged, while its song is written; a song
+   * only held is let go of. */
+  bool yieldLiveSong(const celestrian::AudioNode* node, const char* verb);
+  /** The step a take recorded under Record opens, composed onto the
+   * take's own entry. */
+  void writeTakeStep(const juce::String& uuid,
+                     const std::vector<celestrian::ClipNode*>& committed);
+  juce::String performer_uuid_;
+  bool writing_song_ = false;  // inside startLiveSong
+  int composing_ = 0;          // depth of composed edits (Edit::then)
+  /** The seek itself (seekTransport): the phase advances by `advance`. */
+  void seekIsland(int64_t advance);
+
   void applyAutoGate(const juce::String& stack_uuid, int step,
                      const std::vector<celestrian::ClipNode*>& committed);
   /** Keep committed pages ahead of every live take's write head
@@ -975,6 +1041,9 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // registers nothing, so this is how the engine tells one whose blocks
   // run on the calling thread from one whose blocks run beside it.
   std::atomic<juce::Thread::ThreadID> callback_thread_{nullptr};
+  // The device's last block, samples: how far ahead of the line a live
+  // gate must be published (airLastStep).
+  std::atomic<int> largest_block_samples_{0};
   /** WHO RUNS THE BLOCKS: true when a thread other than the caller's may
    * be inside one — a device callback is registered, or the last block
    * ran on another thread. False only for a host that drives the callback

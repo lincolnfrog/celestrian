@@ -122,6 +122,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/audio_engine.cc
     src/engine/island_geometry.cc
     src/engine/loop_bars.cc
+    src/engine/song_record.cc
     src/engine/definer.cc
     src/engine/input_names.cc
     src/engine/edit_log.cc
@@ -371,6 +372,7 @@ target_sources(CelestrianTests PRIVATE
     tests/midi_tests.cc
     tests/midi_record_tests.cc
     tests/sequencer_tests.cc
+    tests/song_record_tests.cc
     tests/bounce_tests.cc
     tests/monitor_tests.cc
     tests/import_tests.cc

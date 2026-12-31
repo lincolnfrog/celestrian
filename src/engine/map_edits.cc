@@ -171,6 +171,7 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
 
 bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
                             bool live, std::optional<int64_t> top) {
+  if (!yieldLiveSong(&target, "map edit")) return false;
   const int64_t duration = target.getIntrinsicDuration();
   // THE DEFINER's map RE-ESTABLISHES Q (Q13; a designated definer, Q22):
   // every gate is engine_internal::definer's.
@@ -281,6 +282,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
 bool AudioEngine::toggleLoopWindow(const juce::String& uuid) {
   auto* node = findNodeByUuid(uuid);
   if (node == nullptr) return false;
+  if (!yieldLiveSong(node, "toggleLoopWindow")) return false;
   if (isRootOfEmptyIsland(*node)) {
     juce::Logger::writeToLog(
         "AudioEngine::toggleLoopWindow refused - the island is empty: its "
@@ -355,6 +357,10 @@ bool AudioEngine::setSequence(const juce::String& uuid,
   };
   auto* stack = dynamic_cast<StackNode*>(findNodeByUuid(uuid));
   if (stack == nullptr) return refuse("target is not a stack");
+  if (stack->songRecord() == celestrian::SongRecord::WRITING ||
+      stack->songRecord() == celestrian::SongRecord::WAITING) {
+    return refuse("the song is being written (switch Record off first)");
+  }
   Edit e(Edit::Kind::Sequence);
   e.uuid = uuid;
   juce::String malformed;
@@ -411,6 +417,7 @@ bool AudioEngine::toggleSequence(const juce::String& uuid) {
         "AudioEngine::toggleSequence refused - no song to bypass");
     return false;
   }
+  if (!yieldLiveSong(stack, "toggleSequence")) return false;
   Edit e(Edit::Kind::SequenceBypass);
   e.uuid = uuid;
   e.b1 = !stack->isSequenceBypassed();
@@ -429,6 +436,7 @@ bool AudioEngine::auditionStep(const juce::String& uuid, int step) {
     return false;
   }
   if (refusedUnderLiveTake("auditionStep")) return false;
+  if (!yieldLiveSong(stack, "auditionStep")) return false;
   if (step >= 0) {
     const celestrian::Sequence* sequence = stack->activeSequence();
     if (sequence == nullptr || !sequence->reachableStep(step)) {
