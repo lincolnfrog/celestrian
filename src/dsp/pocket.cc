@@ -1986,7 +1986,7 @@ Measurement measure(const Take& take, const Tuning& given, StageTimes* times) {
   measurement.company_cells = std::max(1, take.company_cells);
   // A Q shorter than the reach of a lean on both sides holds no cell.
   if (take.samples == nullptr || take.sample_count <= 0 ||
-      take.sample_rate <= 0.0 ||
+      !std::isfinite(take.sample_rate) || take.sample_rate <= 0.0 ||
       millisecondsOf(take.quantum, std::max(1.0, take.sample_rate)) <
           4.0 * tuning.lean_search_ms) {
     measurement.refusal = Refusal::NO_QUANTUM;

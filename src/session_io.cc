@@ -25,12 +25,42 @@ using timing::QTime;
 // save format and the metadata path can never drift apart.
 juce::var qvar(QTime q) { return AudioNode::qtimeVar(q); }
 
+// NUMBERS FROM A FILE. JSON carries every sample count as a double, and a
+// damaged or hand-edited one can hold anything: a cast of a number no
+// int64 holds is undefined, and a product of two huge ones overflows.
+// Past 2^53 a double no longer names one sample, so nothing this app
+// wrote lies there.
+constexpr double kMaxFileNumber = 9007199254740992.0;  // 2^53
+
+/** A whole number from the file; 0 for one that could not be ours. */
+int64_t wholeOf(const juce::var& v) {
+  const double d = (double)v;
+  return std::abs(d) <= kMaxFileNumber ? (int64_t)d : 0;
+}
+
+QTime qpair(const juce::var& num, const juce::var& den) {
+  return timing::qtime(wholeOf(num), wholeOf(den));
+}
+
 QTime qread(const juce::var& v) {
   if (auto* o = v.getDynamicObject()) {
-    return timing::qtime((int64_t)(double)o->getProperty("num"),
-                         (int64_t)(double)o->getProperty("den"));
+    return qpair(o->getProperty("num"), o->getProperty("den"));
   }
   return {0, 1};
+}
+
+/** THE rounding law (timing::toSamples) on a position read from a file; 0
+ * for one that lies past every sample count. */
+int64_t samplesOf(QTime t, int64_t q) {
+  const double reach = std::abs((double)t.num / (double)t.den * (double)q);
+  return reach <= kMaxFileNumber ? timing::toSamples(t, q) : 0;
+}
+
+/** A take's length, bounded as a recorded one is: 0 (no take) for a
+ * length no take can have. */
+int64_t takeLength(QTime t, int64_t q) {
+  const int64_t samples = samplesOf(t, q);
+  return samples >= 0 && samples <= ClipNode::kMaxTakeSamples ? samples : 0;
 }
 
 // A POSITION'S TWO SPELLINGS: on an island with Q, a QTime of Q under the
@@ -47,7 +77,7 @@ void writePosition(juce::DynamicObject& o, const char* key, int64_t samples,
 }
 int64_t readPosition(const juce::var& record, const char* key, int64_t q) {
   const juce::var v = record.getProperty(positionKey(key, q), {});
-  return q > 0 ? timing::toSamples(qread(v), q) : (int64_t)(double)v;
+  return q > 0 ? samplesOf(qread(v), q) : wholeOf(v);
 }
 bool hasPosition(const juce::var& record, const char* key, int64_t q) {
   auto* o = record.getDynamicObject();
@@ -202,9 +232,7 @@ std::vector<MidiEvent> parseMidiEvents(const juce::var& v, int64_t q) {
       auto* fields = ev.getArray();
       if (!fields || fields->size() < 3) continue;
       MidiEvent e;
-      e.pos = timing::toSamples(timing::qtime((int64_t)(double)(*fields)[0],
-                                              (int64_t)(double)(*fields)[1]),
-                                q);
+      e.pos = samplesOf(qpair((*fields)[0], (*fields)[1]), q);
       const int size = std::min(3, fields->size() - 2);
       e.size = (juce::uint8)size;
       for (int k = 0; k < size; ++k)
@@ -225,7 +253,14 @@ bool readClipWav(const juce::File& file, juce::AudioBuffer<float>& out) {
   std::unique_ptr<juce::AudioFormatReader> reader(
       fmt.createReaderFor(stream.release(), true));
   if (!reader) return false;
-  const int len = (int)reader->lengthInSamples;
+  // A header can claim any length; a take is never longer than this.
+  if (reader->lengthInSamples > ClipNode::kMaxTakeSamples) {
+    juce::Logger::writeToLog("session_io: " + file.getFullPathName() +
+                             " claims " + juce::String(reader->lengthInSamples) +
+                             " samples, more than a take can hold - not read");
+    return false;
+  }
+  const int len = (int)std::max<juce::int64>(0, reader->lengthInSamples);
   const int chans = std::max(1, (int)reader->numChannels);
   out.setSize(chans, len);
   reader->read(&out, 0, len, 0, /*useReaderLeftChan=*/true,
@@ -321,7 +356,7 @@ void applySequenceVar(StackNode& stack, const juce::var& block, int64_t q,
   auto seq = q > 0 ? Sequence::fromVar(
                          block, Sequence::kQKeys,
                          [q](const juce::var& v) {
-                           return timing::toSamples(qread(v), q);
+                           return samplesOf(qread(v), q);
                          },
                          dropped)
                    : Sequence::fromVar(
@@ -331,7 +366,7 @@ void applySequenceVar(StackNode& stack, const juce::var& block, int64_t q,
                          },
                          dropped);
   if (seq != nullptr && q <= 0) {
-    const int64_t grid = (int64_t)(double)block.getProperty("grid", 0);
+    const int64_t grid = wholeOf(block.getProperty("grid", 0));
     seq->grid = grid > 0 ? grid : no_q_grid;
   }
   if (dropped.any()) {
@@ -542,11 +577,9 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
   } else {
     auto clip = std::make_unique<ClipNode>(name, content_rate);
     const int64_t origin =
-        zero + timing::toSamples(qread(o->getProperty("originQ")), q);
-    const int64_t duration =
-        timing::toSamples(qread(o->getProperty("periodQ")), q);
-    const int64_t ctx =
-        timing::toSamples(qread(o->getProperty("contextCycleQ")), q);
+        zero + samplesOf(qread(o->getProperty("originQ")), q);
+    const int64_t duration = takeLength(qread(o->getProperty("periodQ")), q);
+    const int64_t ctx = samplesOf(qread(o->getProperty("contextCycleQ")), q);
     clip->setInputChannel((int)o->getProperty("inputChannel"));
     // An absent key reads as 0, which would arm a stereo pair: −1 (mono).
     clip->setInputChannelRight(o->hasProperty("inputChannelR")
@@ -555,7 +588,7 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
     clip->setMonitoring((bool)o->getProperty("monitor"));
     // Mic alignment, in the take's own samples (the clip keeps the
     // content rate it was recorded at).
-    clip->setAlign((int64_t)std::llround((double)o->getProperty("align")));
+    clip->setAlign(wholeOf(o->getProperty("align")));
     clip->setPolarity((bool)o->getProperty("polarity"));
     clip->origin_samples.store(origin);
     clip->duration_samples.store(duration);
@@ -602,9 +635,9 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
       std::vector<int> cells;
       for (const auto& c : *comp) cells.push_back((int)c);
       const int64_t cell_len =
-          timing::toSamples(qread(o->getProperty("compCellQ")), q);
+          samplesOf(qread(o->getProperty("compCellQ")), q);
       const int64_t cell_off =
-          timing::toSamples(qread(o->getProperty("compOffsetQ")), q);
+          samplesOf(qread(o->getProperty("compOffsetQ")), q);
       if (cell_len > 0) clip->setCompCells(cells, cell_len, cell_off);
     }
     node = std::move(clip);
@@ -674,9 +707,11 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
     timing::TimeMap m;
     for (const auto& sv : *segs) {
       if (m.n >= timing::TimeMap::kMaxSegments) break;
-      m.segs[m.n++] = {readPosition(sv, "start", q), readPosition(sv, "end", q)};
+      const int64_t start = readPosition(sv, "start", q);
+      const int64_t end = readPosition(sv, "end", q);
+      if (end > start) m.segs[m.n++] = {start, end};
     }
-    node.setMap(m);
+    if (m.n >= 2) node.setMap(m);
   }
   // The top and the re-time, as saved: a load is not a map edit, so
   // nothing reconciles the top against the map.
@@ -802,19 +837,26 @@ LoadedSession load(const juce::File& dir, double device_sample_rate,
     return out;
   }
 
-  out.q_samples = (int64_t)(double)o->getProperty("qSamples");
-  out.zero = (int64_t)(double)(o->hasProperty("zero")
-                                   ? o->getProperty("zero")
-                                   : o->getProperty("epoch"));
+  // Every length in the bundle is written in this Q: with one that cannot
+  // be a Q, nothing in it can be placed.
+  const double q_samples = (double)o->getProperty("qSamples");
+  if (!(q_samples >= 0.0 && q_samples <= (double)ClipNode::kMaxTakeSamples)) {
+    juce::Logger::writeToLog("session_io: load refused - " +
+                             jf.getFullPathName() + " has no usable Q (" +
+                             juce::String(q_samples) + " samples)");
+    return out;
+  }
+  out.q_samples = (int64_t)q_samples;
+  out.zero = wholeOf(o->hasProperty("zero") ? o->getProperty("zero")
+                                            : o->getProperty("epoch"));
   // A zero ahead of this run's clock would sit the whole island in the
   // future (arms would wait for it, the recording view would fold a
   // negative phase). It is seated at the clock BEFORE any origin below
   // is resolved from it, so the island moves as one.
   if (out.zero > clock) out.zero = clock;
   if (o->hasProperty("definer")) out.definer = o->getProperty("definer").toString();
-  out.sample_rate = o->hasProperty("sampleRate")
-                        ? (double)o->getProperty("sampleRate")
-                        : device_sample_rate;
+  const double rate = (double)o->getProperty("sampleRate");
+  out.sample_rate = std::isfinite(rate) && rate > 0.0 ? rate : device_sample_rate;
   out.root = o->getProperty("root").isObject() ? o->getProperty("root")
                                                 : legacyRootRecord(*o);
   if (auto* r = out.root.getDynamicObject();

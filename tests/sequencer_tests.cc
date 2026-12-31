@@ -1108,10 +1108,11 @@ class SequencerTests : public juce::UnitTest {
       expect(is.engine.setLoopPoints(k, Q1, 2 * Q1), "a window on it");
       expect(is.engine.setDefiner(a), "the track defines Q");
       const juce::var before = test_utils::graphFacts(is.engine);
-      for (const int64_t end : {3 * kQ + 7, 2 * kQ + 3, 2 * kQ + 1}) {
+      // A drag's first commit opens the step; the rest join it.
+      expect(is.engine.setLoopPoints(a, 0, 3 * kQ + 7), "the drag's first commit");
+      for (const int64_t end : {2 * kQ + 3, 2 * kQ}) {
         expect(is.engine.setLoopPoints(a, 0, end, /*live=*/true), "a live commit");
       }
-      expect(is.engine.setLoopPoints(a, 0, 2 * kQ), "the release");
       expectEquals(is.iprop(k, "loopStart"), is.Q(), "the window lands with Q");
       expect(is.engine.undo(), "one undo");
       expectEquals(

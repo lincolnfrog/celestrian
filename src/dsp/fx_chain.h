@@ -396,7 +396,10 @@ class FxScope {
  private:
   double prepared_sample_rate_ = 0.0;
   std::atomic<bool> scope_on_{false};
-  std::vector<float> ring_;  // sized in prepare; empty = not ready
+  // Sized in prepare; empty = not ready. Written by the audio thread while
+  // the message thread reads it: relaxed atomics, and a read that catches
+  // the writer mid-way only blurs one picture.
+  std::vector<std::atomic<float>> ring_;
   std::atomic<int> write_{0};
   std::atomic<float> in_peak_{0.0f};
 };

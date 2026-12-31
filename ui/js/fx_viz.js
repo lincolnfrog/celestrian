@@ -215,11 +215,19 @@ const EQ_DB_RANGE = 15;        // the response curve spans ± this about the mid
 const COMP_DB_FLOOR = -60;     // the compressor envelope maps [this, 0] dB
 const GR_FULL_SCALE_DB = 24;   // gain reduction that fills the meter strip
 
-/** Fit an fx card's canvas to its CSS layout size (min 20px). */
+/** Read a card's canvas size off the layout, for the draws that follow.
+ * A caller drawing several cards measures them all first (fitCard). */
+export function measureCard(canvas) {
+    canvas._cssSize = { w: canvas.clientWidth || 0, h: canvas.clientHeight || 0 };
+}
+
+/** Fit an fx card's canvas to its CSS layout size (min 20px): the size
+ * measureCard read, else the layout's now. */
 function fitCard(canvas) {
-    return fitCanvas(canvas,
-        Math.max(20, canvas.clientWidth || 0),
-        Math.max(20, canvas.clientHeight || 0));
+    if (!canvas._cssSize) measureCard(canvas);
+    const { w, h } = canvas._cssSize;
+    canvas._cssSize = null;
+    return fitCanvas(canvas, Math.max(20, w), Math.max(20, h));
 }
 
 /** Stroke one connected polyline through [x, y] points. */

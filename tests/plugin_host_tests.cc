@@ -1,6 +1,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_core/juce_core.h>
 
+#if !JUCE_WINDOWS
+#include <signal.h>
+#endif
+
 #include "../src/plugin_host_service.h"
 #include "stub_plugin_instance.h"
 #include "test_utils.h"
@@ -239,6 +243,30 @@ class PluginHostTests : public juce::UnitTest {
                    juce::String("nothing blacklisted"));
 #endif
     }
+
+#if !JUCE_WINDOWS
+    beginTest("a scan abandoned mid-probe leaves no worker behind, dead or alive");
+    {
+      const auto dir = freshDataDir("abandoned_worker");
+      const auto plugins = dir.getChildFile("plugins");
+      plugins.getChildFile("Fake.vst3").createDirectory();
+      const auto pid_file = dir.getChildFile("worker.pid");
+      {
+        celestrian::PluginHostService service(dir);
+        service.setScanWorkerCommand(
+            {"/bin/sh", "-c",
+             "echo $$ > '" + pid_file.getFullPathName() + "'; exec sleep 30"});
+        service.startScan(plugins.getFullPathName(),
+                          /*include_default_locations=*/false);
+        for (int i = 0; i < 500 && pid_file.getSize() == 0; ++i)
+          juce::Thread::sleep(10);
+      }
+      const int pid = pid_file.loadFileAsString().getIntValue();
+      expect(pid > 0, "the worker ran");
+      // A zombie still answers a signal; a reaped process does not exist.
+      expect(::kill(pid, 0) != 0, "the worker is gone");
+    }
+#endif
 
     beginTest("startScan can be confined to one directory (no defaults)");
     {

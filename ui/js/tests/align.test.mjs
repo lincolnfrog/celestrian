@@ -191,3 +191,18 @@ test('(e) the DEFINER kit — the island’s only content, drawn as the trim vie
     assert.equal(mic.alignBypassed, true, 'and reads the kit’s bypass');
     assert.equal(laneOf(vm, m1).aligned, false, 'the reference stores nothing');
 });
+
+test('the panel remembers nothing past its truth: a picked mic that left the kit, a skip since set by hand', async () => {
+    const { refOf, skippedMic } = await import('../session_view/align_panel.js');
+    const kit = [{ id: 'a', align: 0 }, { id: 'b', align: 12 }];
+    assert.equal(refOf('g', kit, new Map([['g', 'b']])), 'b');
+    assert.equal(refOf('g', kit, new Map([['g', 'gone']])), '', 'back to automatic');
+    assert.equal(refOf('g', kit, new Map()), '');
+    const report = { members: [
+        { uuid: 'a', alignSamples: 0, skipped: true, why: 'no clear alignment' },
+        { uuid: 'b', alignSamples: 12, skipped: false }] };
+    assert.equal(skippedMic(report, kit[0]).why, 'no clear alignment');
+    assert.equal(skippedMic(report, { id: 'a', align: 40 }), null, 'moved by hand since');
+    assert.equal(skippedMic(report, kit[1]), null, 'it was aligned');
+    assert.equal(skippedMic(null, kit[0]), null);
+});

@@ -20,8 +20,9 @@ namespace celestrian {
 void ClipNode::control(const float* const* input_channels,
                        int num_input_channels, const ProcessContext& context) {
   jassert(context.snap != nullptr && context.island != nullptr);
-  // Last block's commit has rendered its one silent block.
-  committed_this_block_.store(false);
+  // Last block's commit has rendered its one silent block. A later run of
+  // a block split at a seam is still the committing block.
+  if (context.block_offset == 0) committed_this_block_.store(false);
   adoptOriginGate(context);
   // A device-stop request becomes this block's edge: render only sends
   // what control decided.

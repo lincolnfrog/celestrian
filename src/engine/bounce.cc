@@ -92,6 +92,9 @@ bool AudioEngine::bounce(const juce::String& uuid,
     juce::Logger::writeToLog("AudioEngine: bounce refused - " + why);
     return false;
   };
+  // The render runs the racks on the message thread, which has not the
+  // audio callback's guard: a decaying tail would crawl through denormals.
+  const juce::ScopedNoDenormals no_denormals;
   // Refused mid-take: the render advances every leaf's control phase on
   // its own clock, which would corrupt a take's placement.
   if (root_node->hasActiveTake() || root_node->isArmedOrRecording()) {

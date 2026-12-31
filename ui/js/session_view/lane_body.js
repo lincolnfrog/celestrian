@@ -622,7 +622,9 @@ export function patchLaneBody(row, lane, vm, aux) {
     const { grid, overlay } = layersOf(body);
     const bodyW = body.clientWidth;
     const peaks = lanePeaks(lane, aux, bodyW);
-    const bodyH = body.clientHeight - BODY_V_INSET_PX || BODY_H_FALLBACK_PX;
+    // A body squeezed under its own inset has no height to draw at.
+    const innerH = body.clientHeight - BODY_V_INSET_PX;
+    const bodyH = innerH > 0 ? innerH : BODY_H_FALLBACK_PX;
     body._cycleQ = cycleQ;
     body._peaks = peaks;
     body._isGroup = lane.kind === 'group';

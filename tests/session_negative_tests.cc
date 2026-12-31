@@ -246,6 +246,54 @@ class SessionNegativeTests : public juce::UnitTest {
                    "created stamp echoed verbatim");
     }
 
+    beginTest("numbers no session could hold: the bundle is refused for its Q, "
+              "and otherwise loads with them left out");
+    {
+      StackNode root("Root");
+      root.setQuantum(Q, 0);
+      root.addChild(twoQClip("Take", sine, 0));
+      const auto dir = freshTempDir("neg_numbers");
+      expect(session_io::save(root, (double)Q, dir), "save");
+      const auto json_file = dir.getChildFile("session.json");
+      const juce::var good = juce::JSON::parse(json_file.loadFileAsString());
+      const auto withFacts =
+          [&](const std::function<void(juce::DynamicObject&, juce::DynamicObject&)>&
+                  damage) {
+            juce::var bad = good.clone();
+            damage(*bad.getDynamicObject(),
+                   *(*bad["root"]["nodes"].getArray())[0].getDynamicObject());
+            json_file.replaceWithText(juce::JSON::toString(bad));
+            return session_io::load(dir, (double)Q);
+          };
+      const auto ratio = [](double num, double den) {
+        auto* o = new juce::DynamicObject();
+        o->setProperty("num", num);
+        o->setProperty("den", den);
+        return juce::var(o);
+      };
+      for (const double q : {-1.0, 1.0e300, 4.0e9}) {
+        expect(!withFacts([&](auto& top, auto&) { top.setProperty("qSamples", q); })
+                    .ok,
+               "no Q of " + juce::String(q));
+      }
+      const auto huge = withFacts([&](auto& top, auto& clip) {
+        top.setProperty("zero", -1.0e300);
+        top.setProperty("sampleRate", -5.0);
+        clip.setProperty("periodQ", ratio(1.0e300, 1.0));
+        clip.setProperty("originQ", ratio(9.0e15, 1.0));
+        clip.setProperty("windowEndQ", ratio(1.0, 1.0e300));
+        clip.setProperty("align", 1.0e300);
+      });
+      expect(huge.ok && huge.children.size() == 1, "it loads");
+      expectEquals(huge.zero, (int64_t)0, "no zero");
+      expectEquals(huge.sample_rate, (double)Q, "the device's rate");
+      const auto& clip = static_cast<const ClipNode&>(*huge.children[0]);
+      expectEquals(clip.duration_samples.load(), (int64_t)0, "no length");
+      expectEquals(clip.origin_samples.load(), (int64_t)0, "no origin");
+      expectEquals(clip.getLoopEnd(), (int64_t)0, "no window");
+      expectEquals(clip.align(), (int64_t)0, "no alignment");
+    }
+
     beginTest(
         "load: session.json referencing a missing wav ->clip loads EMPTY, "
         "session still ok");

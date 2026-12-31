@@ -381,7 +381,7 @@ int FxChain::totalLatencySamples() const {
 void FxScope::prepare(double sample_rate) {
   prepared_sample_rate_ = sample_rate;
   if (!ring_.empty()) return;  // sized once: the audio thread writes it
-  ring_.assign((size_t)kScopeSize, 0.0f);
+  ring_ = std::vector<std::atomic<float>>((size_t)kScopeSize);
   write_.store(0);
 }
 
@@ -397,8 +397,9 @@ void FxScope::capture(const float* left, const float* right,
   float peak = 0.0f;
   int w = write_.load();
   for (int i = 0; i < sample_count; ++i) {
-    const float sample = right ? 0.5f * (left[i] + right[i]) : left[i];
-    ring_[(size_t)w] = sample;
+    const float sample =
+        soundOrSilence(right ? 0.5f * (left[i] + right[i]) : left[i]);
+    ring_[(size_t)w].store(sample, std::memory_order_relaxed);
     w = (w + 1) & (kScopeSize - 1);
     const float a = std::abs(sample);
     if (a > peak) peak = a;
@@ -427,12 +428,15 @@ juce::var FxScope::metadataVar(float gr) const {
     const double coeff = 2.0 * std::cos(w);
     double s1 = 0.0, s2 = 0.0;
     for (int i = 0; i < kScopeSize; ++i) {
-      const double s0 = (double)ring_[(size_t)i] + coeff * s1 - s2;
+      const double s0 = (double)ring_[(size_t)i].load(std::memory_order_relaxed) +
+                        coeff * s1 - s2;
       s2 = s1;
       s1 = s0;
     }
-    const double magnitude =
-        std::sqrt(s1 * s1 + s2 * s2 - coeff * s1 * s2) / (kScopeSize / 2.0);
+    // The power is a difference of near-equal numbers at a quiet bin, and
+    // rounding can leave it just below zero.
+    const double power = std::max(0.0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+    const double magnitude = std::sqrt(power) / (kScopeSize / 2.0);
     const double db = 20.0 * std::log10(magnitude + kSpectrumFloor);
     spectrum.add(
         juce::jlimit(0.0, 1.0, (db + kSpectrumRangeDb) / kSpectrumRangeDb));
