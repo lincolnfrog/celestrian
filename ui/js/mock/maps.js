@@ -19,6 +19,7 @@ import {
 } from './state.js';
 import { coalescedThisCall } from './undo.js';
 import { activeSeqLen } from './seq_query.js';
+import { yieldLiveSong } from './song_record.js';
 import { setIslandQuantum } from './sequence.js';
 import { loopBars } from './loop_bars.js';
 import { mapDomainOfNode } from './cycles.js';
@@ -86,6 +87,7 @@ function makeMembersWhole(stack) {
  * rider. Identity and coherence are judged on the map as stored. The
  * root of an island with no Q has no region to set (hasNoLoopRegion). */
 function commitMap(target, requested) {
+    if (!yieldLiveSong(target)) return;
     const duration = intrinsicOfNode(target);
     const definer = duration > 0 && islandDefiner() === target;
     // The definer's trims keep its bar count, in whole samples (Q23).
@@ -203,5 +205,5 @@ export function setTiming(id, shiftSamples, topSamples = null) {
  * root of an island with no Q has none to bypass. */
 export function toggleLoopWindow(id) {
     const node = nodeOrRoot(id);
-    if (node && !hasNoLoopRegion(node)) node.loopBypassed = !node.loopBypassed;
+    if (node && yieldLiveSong(node) && !hasNoLoopRegion(node)) node.loopBypassed = !node.loopBypassed;
 }

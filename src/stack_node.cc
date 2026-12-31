@@ -138,7 +138,8 @@ juce::var StackNode::getMetadata() const {
     obj->setProperty("sequence", juce::var(so));
   }
   // Record is on over a stack that holds nothing yet: no song to say so.
-  if (song_record_ == SongRecord::WAITING) obj->setProperty("songWaiting", true);
+  if (song_record_ == SongRecord::WAITING)
+    obj->setProperty("songWaiting", true);
   juce::Array<juce::var> childData;
   for (const auto& child : kids) {
     childData.add(child->getMetadata());
@@ -354,8 +355,8 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
       // every row-less child inherits: each run then has constant-slope
       // gates and a single visit.
       const int64_t srel = facts.seq->fold(at.inner);
-      reach = std::min<int64_t>(reach,
-                                facts.seq->cornerDistance(srel, fade, StepMask::all()));
+      reach = std::min<int64_t>(
+          reach, facts.seq->cornerDistance(srel, fade, StepMask::all()));
       for (const auto& row : facts.seq->gates) {
         reach = std::min<int64_t>(
             reach, facts.seq->cornerDistance(srel, fade, row.mask));

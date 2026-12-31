@@ -2179,4 +2179,5 @@ journey('session/save-load', async s => {
 });
 
 journeys.push(...(await import('./journeys_graft.mjs')).graftJourneys(Q));
+journeys.push(...(await import('./journeys_record.mjs')).recordJourneys(Q));
 export const JOURNEYS = journeys;

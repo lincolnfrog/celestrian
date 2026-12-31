@@ -35,7 +35,7 @@ struct LiveGates {
     bool before = true;
     bool after = true;
   };
-  int64_t from = 0;  // the stack's received clock: where `after` lands
+  int64_t from = 0;       // the stack's received clock: where `after` lands
   std::vector<Row> rows;  // absent = on throughout
 
   const Row* rowFor(const juce::String& uuid) const {

@@ -13,7 +13,8 @@
 import { state, nodeOrRoot, eachNode, storedMap, setStoredMap } from './state.js';
 import { posMod } from '../math_utils.js';
 import { programOf, sequenceProgram } from '../sequence_program.js';
-import { activeSeqLen, seqBounds } from './seq_query.js';
+import { activeSeqLen, seqBounds, liveSong } from './seq_query.js';
+import { yieldLiveSong, MAX_STEPS } from './song_record.js';
 import { getSampleRate } from './rate.js';
 
 /** Engine AudioEngine::songGrid: what a song set now is written in — the
@@ -66,8 +67,6 @@ function relandSongMap(holder, seq, q) {
     if (holder.storedTop != null) holder.storedTop = land(holder.storedTop);
 }
 
-const MAX_STEPS = 64;
-
 const stackOf = id => {
     const node = nodeOrRoot(id);
     return node && node.type === 'stack' ? node : null;
@@ -114,6 +113,7 @@ function clearSong(holder) {
 export function setSequence(id, payload, zero) {
     const holder = stackOf(id);
     if (!holder) return;
+    if (liveSong.id === id && (liveSong.phase === 'writing' || liveSong.phase === 'waiting')) return;
     if (!payload || !Array.isArray(payload.steps) || !payload.steps.length) {
         if (holder.sequence) clearSong(holder);  // the bypass flag survives
         return;
@@ -149,7 +149,7 @@ export function setSequence(id, payload, zero) {
  * anything but a stack and for a step the active program does not reach. */
 export function auditionStep(id, step) {
     const holder = stackOf(id);
-    if (!holder) return false;
+    if (!holder || !yieldLiveSong(holder)) return false;
     const n = Number(step);
     if (n >= 0) {
         const seq = activeSeqLen(holder) > 0 ? holder.sequence : null;
@@ -163,7 +163,7 @@ export function auditionStep(id, step) {
  * toggle. */
 export function toggleSequence(id) {
     const holder = stackOf(id);
-    if (holder && holder.sequence) holder.sequenceBypassed = !holder.sequenceBypassed;
+    if (holder && holder.sequence && yieldLiveSong(holder)) holder.sequenceBypassed = !holder.sequenceBypassed;
 }
 
 /** Engine setIslandQuantum: write (Q, zero) and the bar count that goes

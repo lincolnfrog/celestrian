@@ -43,8 +43,10 @@ struct StepMask {
   constexpr void set(int i, bool on) {
     if (i < 0 || i >= kSteps) return;
     const uint64_t bit = 1ull << (i % 64);
-    if (on) words[i / 64] |= bit;
-    else words[i / 64] &= ~bit;
+    if (on)
+      words[i / 64] |= bit;
+    else
+      words[i / 64] &= ~bit;
   }
   constexpr bool none() const {
     for (const auto w : words) {
@@ -486,9 +488,7 @@ struct Sequence {
   }
 
   /** Whether step i is gated ON under `mask`. */
-  bool on(const StepMask& mask, int step) const {
-    return mask.test(step);
-  }
+  bool on(const StepMask& mask, int step) const { return mask.test(step); }
 
   /** Whether visit k is gated ON under `mask`. */
   bool onVisit(const StepMask& mask, int k) const {
@@ -601,8 +601,7 @@ struct Sequence {
    * constant-slope gain: the (g0, g1) endpoints the parent hands each
    * child are then exact. O(log visits) plus the run walk.
    */
-  int64_t cornerDistance(int64_t rel, int64_t fade,
-                         const StepMask& m) const {
+  int64_t cornerDistance(int64_t rel, int64_t fade, const StepMask& m) const {
     const int n = visit_count;
     if (n <= 0 || total <= 0) return 1;
     rel = fold(rel);

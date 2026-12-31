@@ -87,7 +87,8 @@ class SessionNegativeTests : public juce::UnitTest {
           expectEquals(seq->steps[0].next[1].weight, 1,
                        "an absent weight is 1");
           expectEquals((int)seq->seed, 9);
-          expectEquals((int)seq->maskFor("kid").words[0], 0b01, "gate bits as a mask");
+          expectEquals((int)seq->maskFor("kid").words[0], 0b01,
+                       "gate bits as a mask");
           expect(seq->visit_count > 0, "finalized");
         }
       }

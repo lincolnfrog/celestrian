@@ -30,7 +30,8 @@ bool AudioEngine::togglePlayback() {
   if (is_playing_global.load() && refusedUnderLiveTake("pause")) return false;
   // A PAUSE ENDS THE PERFORMANCE: the song closes, and the next play is
   // the song's.
-  if (StackNode* stack = performer(); stack != nullptr && is_playing_global.load()) {
+  if (StackNode* stack = performer();
+      stack != nullptr && is_playing_global.load()) {
     if (stack->songRecord() == SongRecord::WRITING) closeLiveSong(*stack);
     if (stack->songRecord() == SongRecord::HOLDING) endLiveSong(*stack);
   }

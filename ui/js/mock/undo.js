@@ -12,7 +12,7 @@
  */
 
 import {
-    serializeGraph, restoreGraph, eachNode, shiftIsland, takeLive,
+    serializeGraph, restoreGraph, eachNode, nodeOrRoot, shiftIsland, takeLive,
 } from './state.js';
 
 const UNDOABLE = new Set([
@@ -22,7 +22,7 @@ const UNDOABLE = new Set([
     'setNodeInput', 'setNodeInputRight', 'setPeriodSource', 'setDefiner',
     'setLoopBars',
     'moveChainSlot', 'addPluginToChain', 'removeChainSlot',
-    'createFromTrackTemplate', 'setSequence', 'toggleSequence',
+    'createFromTrackTemplate', 'setSequence', 'toggleSequence', 'pressPad',
     'selectTake', 'deleteTake', 'setComp', 'importAudio', 'importAudioWithDialog',
 ]);
 const MAX_STEPS = 128;
@@ -87,7 +87,7 @@ export function beginCall(method, args) {
         gesture.family === family && gesture.arg0 === args[0];
     if (call.coalesced) return;
     call.redo = redoStack;
-    push(call.before);
+    push(method === 'pressPad' ? markPerformed(call.before, args[0]) : call.before);
     call.pushed = true;
     if (family !== undefined) {
         gesture = { family, arg0: args[0], logged: true, redo: call.redo };
@@ -128,6 +128,30 @@ export function clearUndoHistory() {
 export function canUndo() { return undoStack.length > 0; }
 export function canRedo() { return redoStack.length > 0; }
 
+/** A step made by performing on stack `id` (engine Edit::performed): its
+ * undo and redo leave the song's end where the performance took it. */
+const markPerformed = (snap, id) => JSON.stringify({ ...JSON.parse(snap), performed: id });
+
+const sequenceOf = id => {
+    const node = nodeOrRoot(id);
+    return (node && node.sequence) || null;
+};
+const lengthOf = seq => seq.steps.reduce((total, step) => total + step.len, 0);
+
+/** Restore `snap`; answers the graph it replaced, for the other log. */
+function swapWith(snap) {
+    const { performed } = JSON.parse(snap);
+    const now = serializeGraph();
+    const was = performed ? sequenceOf(performed) : null;
+    restoreStep(snap);
+    if (!performed) return now;
+    const song = sequenceOf(performed);
+    if (was && song && lengthOf(song) < lengthOf(was)) {
+        lengthenSong(nodeOrRoot(performed), lengthOf(was) - lengthOf(song));
+    }
+    return markPerformed(now, performed);
+}
+
 const sameSteps = (a, b) => !!a && !!b && a.steps.length === b.steps.length;
 
 /** Restore a logged snapshot, keeping what the engine does not log: each
@@ -157,16 +181,16 @@ function restoreStep(snap) {
 export function mockUndo() {
     if (!undoStack.length) return false;
     gesture = null;
-    redoStack.push(serializeGraph());
-    restoreStep(undoStack.pop());
+    const undone = swapWith(undoStack.pop());  // (it may rewrite both logs)
+    redoStack.push(undone);
     return true;
 }
 
 export function mockRedo() {
     if (!redoStack.length) return false;
     gesture = null;
-    undoStack.push(serializeGraph());
-    restoreStep(redoStack.pop());
+    const redone = swapWith(redoStack.pop());
+    undoStack.push(redone);
     return true;
 }
 
@@ -206,14 +230,36 @@ export function pushTakeStep(armSnap) {
     push(JSON.stringify({ ...then, root: now.root }));
 }
 
-/** A seek re-frames what the logs hold (engine shiftHistoryAbsolutes). */
-export function reframeHistory(delta) {
-    const shifted = snap => {
+/** Lengthen `stack`'s last step by `by`, unlogged. The engine logs songs
+ * alone, so an edit of another kind is undone without the song's length:
+ * the logged graphs holding this very song take its length too. */
+export function lengthenSong(stack, by) {
+    const same = JSON.stringify(stack.sequence);
+    const last = stack.sequence.steps.length - 1;
+    const grown = () => {
+        const song = JSON.parse(same);
+        song.steps[last].len += by;
+        return song;
+    };
+    stack.sequence = grown();
+    amendHistory(graph => eachNode(n => {
+        if (n.id === stack.id && JSON.stringify(n.sequence) === same) n.sequence = grown();
+    }, graph.root));
+}
+
+/** Rewrite every logged graph: `change(graph)` edits it in place. */
+function amendHistory(change) {
+    const amended = snap => {
         const o = JSON.parse(snap);
-        shiftIsland(o, delta);
+        change(o);
         return JSON.stringify(o);
     };
-    undoStack = undoStack.map(shifted);
-    redoStack = redoStack.map(shifted);
-    if (gesture && gesture.redo) gesture.redo = gesture.redo.map(shifted);
+    undoStack = undoStack.map(amended);
+    redoStack = redoStack.map(amended);
+    if (gesture && gesture.redo) gesture.redo = gesture.redo.map(amended);
+}
+
+/** A seek re-frames what the logs hold (engine shiftHistoryAbsolutes). */
+export function reframeHistory(delta) {
+    amendHistory(graph => shiftIsland(graph, delta));
 }

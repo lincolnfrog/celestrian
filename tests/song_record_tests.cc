@@ -33,8 +33,7 @@ constexpr int64_t Q = 20000;
 using Samples = std::vector<std::pair<int64_t, float>>;
 
 StackNode* stackOf(Island& is, const juce::String& id = "") {
-  return dynamic_cast<StackNode*>(
-      is.nodePtr(id.isEmpty() ? is.rootId() : id));
+  return dynamic_cast<StackNode*>(is.nodePtr(id.isEmpty() ? is.rootId() : id));
 }
 
 /** Drive with the host polling after every block, as the app runs: the
@@ -51,8 +50,8 @@ void play(Island& is, int64_t span, Samples* out = nullptr) {
 /** Where the stack's clock stands from its song's top. */
 int64_t place(Island& is, const juce::String& id = "") {
   const StackNode* stack = stackOf(is, id);
-  const int64_t zero = stack->isAnchored() ? stack->origin_samples.load()
-                                           : is.zero();
+  const int64_t zero =
+      stack->isAnchored() ? stack->origin_samples.load() : is.zero();
   return is.clock - zero;
 }
 
@@ -149,14 +148,15 @@ class SongRecordTests : public juce::UnitTest {
                    "Q want " + juce::String(want, 7) + " got " +
                    juce::String(v, 7));
     }
-    expect(compared > at_least, label + ": compared " +
-                                      juce::String(compared) + " samples");
+    expect(compared > at_least,
+           label + ": compared " + juce::String(compared) + " samples");
     expectEquals(bad, 0, label);
   }
 
   void runTest() override {
-    beginTest("StepMask: bits past 64 hold, and a plain number reads as the "
-              "low 64");
+    beginTest(
+        "StepMask: bits past 64 hold, and a plain number reads as the "
+        "low 64");
     {
       StepMask mask = uint64_t{0b101};
       expect(mask.test(0) && !mask.test(1) && mask.test(2), "the low bits");
@@ -169,8 +169,9 @@ class SongRecordTests : public juce::UnitTest {
       expect(StepMask{}.none() && !mask.none(), "none");
     }
 
-    beginTest("openStepAt: cuts the step that is live there, lengthens a song "
-              "that ends before it, and opens nothing twice");
+    beginTest(
+        "openStepAt: cuts the step that is live there, lengthens a song "
+        "that ends before it, and opens nothing twice");
     {
       Sequence song;
       song.steps.resize(1);
@@ -187,8 +188,9 @@ class SongRecordTests : public juce::UnitTest {
       expectEquals(song.openStepAt(-Q, Q), -1, "never above the top");
     }
 
-    beginTest("a stack with nothing in it waits: the first take starts the "
-              "song, each later take opens a step it is on from");
+    beginTest(
+        "a stack with nothing in it waits: the first take starts the "
+        "song, each later take opens a step it is on from");
     {
       Island is;
       const juce::String root = is.rootId();
@@ -208,16 +210,17 @@ class SongRecordTests : public juce::UnitTest {
       const int64_t began = (is.captured[c2] - top) / Q;
       expectEquals(gates(is, c1), juce::String("11"), "the first plays on");
       expectEquals(gates(is, c2), juce::String("01"), "on from its take");
-      expectEquals((int64_t)stackOf(is)->sequencePtr()->steps[0].len,
-                   began * Q, "the first step ends where the take began");
+      expectEquals((int64_t)stackOf(is)->sequencePtr()->steps[0].len, began * Q,
+                   "the first step ends where the take began");
       // The live step is whole bars, the one in progress included.
       const int64_t total = stackOf(is)->sequencePtr()->total;
       expectEquals(total % Q, (int64_t)0, "whole bars");
       expect(total > place(is) && total - place(is) <= Q, "to the bar ahead");
     }
 
-    beginTest("a pad lands on the next bar line; the presses before one line "
-              "are one step, and one pressed back is none");
+    beginTest(
+        "a pad lands on the next bar line; the presses before one line "
+        "are one step, and one pressed back is none");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -250,15 +253,18 @@ class SongRecordTests : public juce::UnitTest {
       expectEquals(is.state()["sequence"]["landing"].size(), 0, "landed");
 
       const int now = stackOf(is)->sequencePtr()->numSteps();
-      expect(!is.engine.pressPad(is.rootId(), c1, false), "it is off: no press");
+      expect(!is.engine.pressPad(is.rootId(), c1, false),
+             "it is off: no press");
       expect(is.engine.pressPad(is.rootId(), c1, true), "on");
       expect(is.engine.pressPad(is.rootId(), c1, false), "and back");
       expectEquals(stackOf(is)->sequencePtr()->numSteps(), now, "no step");
-      expect(!is.engine.pressPad(is.rootId(), "nobody", false), "no such child");
+      expect(!is.engine.pressPad(is.rootId(), "nobody", false),
+             "no such child");
     }
 
-    beginTest("THE PROMISE: a performed song plays back from its top as it was "
-              "performed, and says so again after save and load");
+    beginTest(
+        "THE PROMISE: a performed song plays back from its top as it was "
+        "performed, and says so again after save and load");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -300,8 +306,9 @@ class SongRecordTests : public juce::UnitTest {
       dir.deleteRecursively();
     }
 
-    beginTest("Record off goes on sounding as it did; play from the top, a "
-              "pause or an edit ends that");
+    beginTest(
+        "Record off goes on sounding as it did; play from the top, a "
+        "pause or an edit ends that");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -326,8 +333,9 @@ class SongRecordTests : public juce::UnitTest {
       expect(stackOf(is)->activeSequence() != nullptr, "the song is back");
     }
 
-    beginTest("Record on again writes on from the song's end, with the loops "
-              "where they stood and what sounds unbroken");
+    beginTest(
+        "Record on again writes on from the song's end, with the loops "
+        "where they stood and what sounds unbroken");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -361,15 +369,16 @@ class SongRecordTests : public juce::UnitTest {
       expectReplays(is, more, top, {}, "the second stretch", 8 * Q);
     }
 
-    beginTest("Record over a finished song goes on from its end, from the "
-              "gates sounding as it is switched on");
+    beginTest(
+        "Record over a finished song goes on from its end, from the "
+        "gates sounding as it is switched on");
     {
       Island is;
       const juce::String c1 = is.record(Q);
       const juce::String c2 = is.record(2 * Q);
-      is.engine.setSequence(is.rootId(),
-                            seqPayload({{4 * Q}, {4 * Q}},
-                                       {{c1, {true, false}}, {c2, {false, true}}}));
+      is.engine.setSequence(
+          is.rootId(), seqPayload({{4 * Q}, {4 * Q}},
+                                  {{c1, {true, false}}, {c2, {false, true}}}));
       is.driveToCycleTop();
       is.drive(Q);
       const int64_t zero = is.zero();
@@ -385,8 +394,9 @@ class SongRecordTests : public juce::UnitTest {
              "still the first step's sound");
     }
 
-    beginTest("Record over loops with no song starts one at the phrase top, "
-              "everything on");
+    beginTest(
+        "Record over loops with no song starts one at the phrase top, "
+        "everything on");
     {
       Island is;
       const juce::String c1 = is.record(Q);
@@ -407,8 +417,9 @@ class SongRecordTests : public juce::UnitTest {
       expect(stackOf(is)->songRecord() == SongRecord::OFF, "and not writing");
     }
 
-    beginTest("undo takes a take and its step back together, and a press by "
-              "itself; the performance goes on");
+    beginTest(
+        "undo takes a take and its step back together, and a press by "
+        "itself; the performance goes on");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -445,8 +456,28 @@ class SongRecordTests : public juce::UnitTest {
       expectEquals(gates(is, c2), juce::String("01"), "and the second take");
     }
 
-    beginTest("a pad pressed under a live take lands; the take still opens "
-              "its step where it began");
+    beginTest("undoing a press after the performance leaves the song's end");
+    {
+      Island is;
+      const juce::String c1 = is.record(Q);
+      const juce::String c2 = is.record(2 * Q);
+      is.driveToCycleTop();
+      is.engine.setSequenceRecord(is.rootId(), true);
+      playTo(is, 4 * Q + 100);
+      is.engine.pressPad(is.rootId(), c1, false);
+      playTo(is, 12 * Q - 100);
+      is.engine.setSequenceRecord(is.rootId(), false);
+      expectEquals(lengths(is), juce::String("5 7"), "two steps, 12 bars");
+      is.engine.undo();
+      expectEquals(lengths(is), juce::String("12"), "one step, 12 bars");
+      is.engine.redo();
+      expectEquals(lengths(is), juce::String("5 7"), "and back");
+      juce::ignoreUnused(c2);
+    }
+
+    beginTest(
+        "a pad pressed under a live take lands; the take still opens "
+        "its step where it began");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -477,8 +508,9 @@ class SongRecordTests : public juce::UnitTest {
       expectReplays(is, live, top, {c1, c2, c3}, "from its top", 10 * Q);
     }
 
-    beginTest("the same performance in other block sizes writes and sounds "
-              "the same");
+    beginTest(
+        "the same performance in other block sizes writes and sounds "
+        "the same");
     {
       const auto perform = [&](int block, Samples& out) {
         Island is;
@@ -513,8 +545,9 @@ class SongRecordTests : public juce::UnitTest {
       expectEquals(bad, 0, "the same sound");
     }
 
-    beginTest("a group's own song is written while the rest of the island "
-              "plays on");
+    beginTest(
+        "a group's own song is written while the rest of the island "
+        "plays on");
     {
       Island is;
       const juce::String out_clip = is.record(Q);
@@ -544,8 +577,9 @@ class SongRecordTests : public juce::UnitTest {
       expectEquals(place(is, group), (int64_t)0, "at the group's own top");
     }
 
-    beginTest("what would move the song under the performer is refused while "
-              "it is written; mute and the fader are not part of it");
+    beginTest(
+        "what would move the song under the performer is refused while "
+        "it is written; mute and the fader are not part of it");
     {
       Island is;
       const juce::String c1 = is.record(Q);
@@ -575,7 +609,8 @@ class SongRecordTests : public juce::UnitTest {
                  stackOf(is)->songRecord() == SongRecord::HOLDING,
              "the song stands");
 
-      is.engine.setSequence(root, seqPayload({{Q, false, {1}}, {Q, false, {0}}}));
+      is.engine.setSequence(root,
+                            seqPayload({{Q, false, {1}}, {Q, false, {0}}}));
       if (const Sequence* song = stackOf(is)->sequencePtr();
           song != nullptr && !song->isPlainLoop())
         expect(!is.engine.setSequenceRecord(root, true), "a song with arrows");
@@ -584,8 +619,9 @@ class SongRecordTests : public juce::UnitTest {
       expect(!is.engine.setSequenceRecord(root, true), "under a loop region");
     }
 
-    beginTest("a one-shot recorded under Record sounds once, where it was "
-              "played");
+    beginTest(
+        "a one-shot recorded under Record sounds once, where it was "
+        "played");
     {
       Island is;
       is.engine.setSequenceRecord(is.rootId(), true);
@@ -621,10 +657,12 @@ class SongRecordTests : public juce::UnitTest {
                    "as many as it holds");
       expectEquals(gates(is, c1).substring(98, 102), juce::String("1010"),
                    "each with its own gates");
+      expect(stackOf(is)->sequencePtr()->isPlainLoop(), "a song that loops");
     }
 
-    beginTest("deleting the performing group, or its last track, leaves "
-              "nothing on air");
+    beginTest(
+        "deleting the performing group, or its last track, leaves "
+        "nothing on air");
     {
       Island is;
       is.record(Q);

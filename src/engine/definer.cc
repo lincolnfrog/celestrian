@@ -118,8 +118,7 @@ bool isDefinerTarget(const StackNode& root, const AudioNode& node) {
     if (node.getIntrinsicDuration() <= 0) return false;
   } else {
     const auto* stack = dynamic_cast<const StackNode*>(&node);
-    if (stack == nullptr || carriesSong(*stack) ||
-        !isOneTakeStack(*stack)) {
+    if (stack == nullptr || carriesSong(*stack) || !isOneTakeStack(*stack)) {
       return false;
     }
   }
@@ -164,8 +163,7 @@ Graft graftOf(StackNode& root, const std::vector<ClipNode*>& targets) {
     if (child->periodFromContext()) return {};
   }
   const auto remaps_time = [](const AudioNode& a) {
-    return a.isLoopWindowActive() || carriesSong(a) ||
-           a.periodFromContext();
+    return a.isLoopWindowActive() || carriesSong(a) || a.periodFromContext();
   };
   if (nearestAncestor(*group, remaps_time) != nullptr) return {};
   for (const ClipNode* target : targets) {

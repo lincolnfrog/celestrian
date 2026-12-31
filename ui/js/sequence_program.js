@@ -13,8 +13,8 @@
  * and a return to step 0, the program is that loop. Otherwise the
  * sequence is a RADIO — no period, root only (S12) — unrolled to
  * MAX_VISITS, after which it repeats. A periodic walk plays each step
- * at most once, and a sequence holds at most 64 steps
- * (Sequence::kMaxSteps), so it closes long before that horizon.
+ * at most once, and a sequence holds at most as many steps as that
+ * (Sequence::kMaxSteps), so it closes within that horizon.
  *
  * The second half reads a PUBLISHED sequence (a node's or the root
  * state's `sequence` metadata); it has no C++ twin and no golden.
@@ -174,11 +174,11 @@ export function sequenceTotalSamples(s) {
 }
 
 /** The ACTIVE sequence length of a holder in samples — the period law's
- * `seqLen` (docs/sequencer.md §2). 0 with no sequence, or a bypassed
- * one. */
+ * `seqLen` (docs/sequencer.md §2). 0 with no sequence, a bypassed one,
+ * or one on air (§17): its stack plays the jam. */
 export function activeSequenceSamples(holder) {
     const s = publishedSequence(holder);
-    return s && !s.bypassed ? sequenceTotalSamples(s) : 0;
+    return s && !s.bypassed && !s.live ? sequenceTotalSamples(s) : 0;
 }
 
 /** The step a published sequence auditions (§11.2), or −1. */
@@ -194,5 +194,5 @@ export function auditionStepOf(s) {
  */
 export function isAuditionWindow(holder) {
     const s = holder && holder.sequence;
-    return !!s && !s.bypassed && auditionStepOf(s) >= 0;
+    return !!s && !s.bypassed && !s.live && auditionStepOf(s) >= 0;
 }

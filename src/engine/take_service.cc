@@ -12,11 +12,10 @@
 // loop could straddle an audio block and split the group across two
 // boundaries.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 #include <atomic>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../dsp/vst3_slot.h"
 #include "../heard_index.h"

@@ -40,9 +40,11 @@ std::vector<float> rendered(Island& is, int64_t span) {
 
 class LoopBarsTests : public juce::UnitTest {
  public:
-  LoopBarsTests() : juce::UnitTest("The bar count (Q23, setLoopBars)", "Definer") {}
+  LoopBarsTests()
+      : juce::UnitTest("The bar count (Q23, setLoopBars)", "Definer") {}
 
-  void expectGraph(Island& is, const juce::var& want, const juce::String& label) {
+  void expectGraph(Island& is, const juce::var& want,
+                   const juce::String& label) {
     const juce::String diff =
         test_utils::firstDifference(want, test_utils::graphFacts(is.engine));
     expect(diff.isEmpty(), label + (diff.isEmpty() ? "" : " - " + diff));

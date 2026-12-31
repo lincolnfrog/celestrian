@@ -127,12 +127,19 @@ Edit AudioEngine::applySequence(Edit e) {
   if (!stack) return {};
   Edit inv(Edit::Kind::Sequence);
   inv.uuid = e.uuid;
+  inv.performed = e.performed;
   // The step audition names a step by INDEX: it follows a resize, but a
   // change of step count would silently re-aim it at a neighbour.
   const celestrian::Sequence* old = stack->sequencePtr();
   const int steps_before = old != nullptr ? old->numSteps() : 0;
   const int steps_after = e.seq != nullptr ? e.seq->numSteps() : 0;
   if (steps_before != steps_after) stack->setAuditionStep(-1);
+  // A PERFORMED SONG KEEPS ITS END (sequencer.md §17): how long it was
+  // played is no part of a press, so undoing one never shortens it.
+  if (e.performed && e.seq != nullptr && old != nullptr &&
+      e.seq->total < old->total) {
+    e.seq->setLastLength(old->total - e.seq->lastStart());
+  }
   // The inverse holds the RAW old sequence: a bypassed one survives undo.
   inv.seq = swapSequence(*stack, e.seq.get());
   return inv;

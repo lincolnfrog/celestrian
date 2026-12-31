@@ -15,10 +15,9 @@
 // the bar line they land on. The stored song only records them: its last
 // step is live, and tick lets it grow a bar at a time.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../heard_index.h"
 #include "../live_song.h"
@@ -127,8 +126,9 @@ std::map<juce::String, bool> AudioEngine::soundingNow(
       heard::receivedAt(stack, global_transport_pos.load(), rootScope());
   const LiveGates* live = stack.liveGates();
   const Sequence* song = stack.activeSequence();
-  const int step =
-      song != nullptr ? song->stepAt(heard::songPositionAt(stack, received)) : -1;
+  const int step = song != nullptr
+                       ? song->stepAt(heard::songPositionAt(stack, received))
+                       : -1;
   for (const auto& child : stack.ownedChildren()) {
     const juce::String& uuid = child->getUuid();
     out[uuid] = live != nullptr   ? live->onAt(uuid, received.clock)
@@ -185,7 +185,10 @@ void AudioEngine::followLiveSong() {
   }
   const bool holds_content = countCommittedClips(*stack) > 0;
   const Sequence* song = stack->sequencePtr();
+  // Waiting goes on: an imported loop is no take, so it starts no song.
+  if (stack->songRecord() == SongRecord::WAITING && song == nullptr) return;
   if (song != nullptr && holds_content && song->isPlainLoop() &&
+      !song->steps.back().cue &&  // what is played on is no cue
       root_node->getQuantum() > 0 && cannotPerform(*stack) == nullptr) {
     // A redo of the first take brings its song back with it.
     if (stack->songRecord() == SongRecord::WAITING) {
@@ -206,9 +209,9 @@ void AudioEngine::growLiveSong() {
   StackNode* stack = performer();
   if (stack == nullptr) return;
   if (const LiveGates* live = stack->liveGates();
-      live != nullptr && global_transport_pos.load() >=
-                             live->from + Sequence::fadeSamples(
-                                              currentSampleRateOrFallback())) {
+      live != nullptr &&
+      global_transport_pos.load() >=
+          live->from + Sequence::fadeSamples(currentSampleRateOrFallback())) {
     // Landed: what was coming is what sounds.
     const bool landing = std::any_of(
         live->rows.begin(), live->rows.end(),
@@ -271,16 +274,18 @@ bool AudioEngine::setSequenceRecord(const juce::String& uuid, bool on,
   const Sequence* song = stack->sequencePtr();
   if (countCommittedClips(*stack) == 0) {
     if (song != nullptr) {
-      return refuse(kVerb, "the song was written before any take (clear it, or "
-                           "record a take first)");
+      return refuse(kVerb,
+                    "the song was written before any take (clear it, or "
+                    "record a take first)");
     }
     performer_uuid_ = uuid;
     stack->setSongRecord(SongRecord::WAITING);
     return true;
   }
   if (song != nullptr && !song->isPlainLoop()) {
-    return refuse(kVerb, "the song's steps have arrows (Record goes on from the "
-                         "end of a plain song)");
+    return refuse(kVerb,
+                  "the song's steps have arrows (Record goes on from the "
+                  "end of a plain song)");
   }
   startLiveSong(*stack, zero);
   return true;
@@ -339,9 +344,9 @@ void AudioEngine::startLiveSong(StackNode& stack, std::optional<int64_t> zero) {
   const int64_t advance = (place - until) - (clock - top);
   seekIsland(advance);
   if (!playing) is_playing_global = true;
-  juce::Logger::writeToLog(
-      "AudioEngine: writing the song of " + stack.getName() + " from " +
-      juce::String(place) + (was_holding ? " (went on)" : ""));
+  juce::Logger::writeToLog("AudioEngine: writing the song of " +
+                           stack.getName() + " from " + juce::String(place) +
+                           (was_holding ? " (went on)" : ""));
 
   // THE LIVE STEP: a new song's first one, from its top; the last one of
   // a song there is, unless it is cued — what is played now is not.
@@ -397,9 +402,8 @@ bool AudioEngine::pressPad(const juce::String& uuid, const juce::String& child,
     return refuse(kVerb, "the song is not being written");
   }
   const auto& kids = stack->ownedChildren();
-  if (std::none_of(kids.begin(), kids.end(), [&](const auto& kid) {
-        return kid->getUuid() == child;
-      })) {
+  if (std::none_of(kids.begin(), kids.end(),
+                   [&](const auto& kid) { return kid->getUuid() == child; })) {
     return refuse(kVerb, child + " is no direct child of the stack");
   }
   const Sequence& now = *stack->sequencePtr();
@@ -408,8 +412,8 @@ bool AudioEngine::pressPad(const juce::String& uuid, const juce::String& child,
   // ONE LINE, ONE STEP (Q-S2): the press lands on the next bar line. A
   // step already opened there takes it; else the live one ends there.
   const int64_t q = root_node->getQuantum();
-  const int64_t line = std::max(lineAtOrAfter(songClockOf(*stack), q),
-                                now.lastStart());
+  const int64_t line =
+      std::max(lineAtOrAfter(songClockOf(*stack), q), now.lastStart());
   auto song = copyOf(*stack);
   const int step = song->openStepAt(line, q);
   if (step < 0) {
@@ -472,6 +476,7 @@ void AudioEngine::writeTakeStep(const juce::String& uuid,
   const int64_t began = committed.front()->origin_samples.load();
   Edit e(Edit::Kind::Sequence);
   e.uuid = uuid;
+  e.performed = true;
   if (stack->sequencePtr() == nullptr) {
     // THE FIRST TAKE starts the song: its top is the song's.
     e.seq = std::make_unique<Sequence>();
@@ -495,8 +500,9 @@ void AudioEngine::writeTakeStep(const juce::String& uuid,
     // stands, on the steps after.
     const int step = e.seq->openStepAt(place, q);
     if (step < 0) {
-      juce::Logger::writeToLog("AudioEngine: the take opened no step (the "
-                               "song is full)");
+      juce::Logger::writeToLog(
+          "AudioEngine: the take opened no step (the "
+          "song is full)");
       return;
     }
     for (const AudioNode* child : brought) {

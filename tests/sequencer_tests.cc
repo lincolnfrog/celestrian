@@ -1355,7 +1355,8 @@ class SequencerTests : public juce::UnitTest {
         expectEquals(s->steps[0].name, juce::String("one"), "name back");
         expectEquals((int64_t)s->maskFor(bId).words[0], (int64_t)0b01ull,
                      "gates re-keyed to the child uuid");
-        expect(s->maskFor("unknown") == StepMask::all(), "absent uuid inherits ON");
+        expect(s->maskFor("unknown") == StepMask::all(),
+               "absent uuid inherits ON");
       }
     }
 

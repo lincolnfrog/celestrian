@@ -18,7 +18,7 @@ import {
     state, transport, nodeOrRoot, findNode, findParent, ancestorsOf, eachNode,
     activeMapOf, storedMap, setStoredMap, storesGeometry,
     takeLive, takeLength, takesOf, isCommittedClip, islandDefiner,
-    holdsAllContent, settleAnchors, frameOriginOf, serializeGraph, restoreGraph,
+    holdsAllContent, carriesSong, settleAnchors, frameOriginOf, serializeGraph, restoreGraph,
 } from './state.js';
 import { pushUndoSnapshot, pushTakeStep, onHistoryCleared } from './undo.js';
 import { effectiveCycle, audibleCycle, mapDomainOfNode } from './cycles.js';
@@ -31,13 +31,14 @@ import { lockCollapse, hoistOntoGroup } from './definer.js';
 import { autoPocket } from './pocket.js';
 import { relandSongs } from './sequence.js';
 import { MAX_TAKES } from './takes.js';
+import { writeTakeStep, writerOver, snapWithLiveSong, followLiveSong } from './song_record.js';
 
 /** The cursor view under a take (engine view_base_ / view_anchor_t_):
  * frozen at the arm, the published masterPos then grows linearly. */
 export const recView = { active: false, base: 0, anchor: 0, heardAtArm: 0 };
 
 /** Performances armed and not yet logged: { ids, snap, retake,
- * gateStack, gateStep } — `snap` is the graph at the arm, what the
+ * gateStack, gateStep, recordStack } — `snap` is the graph at the arm, what the
  * take's undo returns to. */
 const pendingTakes = [];
 onHistoryCleared(() => { pendingTakes.length = 0; });
@@ -99,9 +100,9 @@ function graftOf(targets) {
     const sole = definer.type === 'clip' ? definer : null;
     const group = sole ? findParent(sole.id) : definer;
     if (!group || group === state.root) return null;
-    if (activeSeqLen(group) > 0 || group.periodSource === 'context') return null;
+    if (carriesSong(group) || group.periodSource === 'context') return null;
     if ((group.nodes || []).some(c => c.periodSource === 'context')) return null;
-    const remapsTime = a => !!activeMapOf(a) || activeSeqLen(a) > 0 || a.periodSource === 'context';
+    const remapsTime = a => !!activeMapOf(a) || carriesSong(a) || a.periodSource === 'context';
     if (ancestorsOf(group).some(remapsTime)) return null;
     if (targets.some(t => findParent(t.id) !== group)) return null;
     const frame = sole || group;
@@ -268,6 +269,7 @@ export function startRecordingInNode(id) {
     pendingTakes.push({ ids: targets.map(t => t.id), snap, retake: false,
                         gateStack: gated ? gated.id : null,
                         gateStep: gated ? gated.auditionStep : -1,
+                        recordStack: writerOver(targets),
                         hoist: graft && graft.sole
                             ? { clip: graft.sole.id, group: graft.group.id } : null });
     return true;
@@ -487,7 +489,9 @@ function reconcileTakes() {
                 }
             }
         }
-        pushTakeStep(p.snap);
+        pushTakeStep(p.recordStack ? writeTakeStep(p.recordStack, committed, p.snap)
+                                   : snapWithLiveSong(p.snap));
+        followLiveSong();
         // POCKET (engine startAutoPocket, docs/pocket.md §2.3): a lit node
         // this first take is the whole of gets its pick — its own step
         // after the take's, as the engine logs it.

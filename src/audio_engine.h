@@ -994,8 +994,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
                    const std::map<juce::String, bool>& sounding);
   void installLiveGates(celestrian::StackNode& stack,
                         const celestrian::LiveGates* fresh);
-  void startLiveSong(celestrian::StackNode& stack,
-                     std::optional<int64_t> zero);
+  void startLiveSong(celestrian::StackNode& stack, std::optional<int64_t> zero);
   void closeLiveSong(celestrian::StackNode& stack);
   void endLiveSong(celestrian::StackNode& stack);
   /** The live step grows by the bar, and gates that landed settle: tick. */

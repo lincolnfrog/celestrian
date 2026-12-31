@@ -619,14 +619,15 @@ class BridgeDispatchTests : public juce::UnitTest {
       Host host("missing");
       for (const char* name :
            {"startRecordingInNode", "stopRecordingInNode", "newTake",
-            "selectTake", "deleteTake", "setComp", "deleteNode", "renameNode",
-            "reorderNode", "cancelGesture", "setNodeInput",
-            "setNodeInputRight", "setMonitor", "toggleMute",
-            "setPeriodSource", "setDefiner", "setLoopBars", "setSlotEnabled",
-            "moveChainSlot",
-            "addPluginToChain", "removeChainSlot", "setLoopPoints",
-            "setSegments", "setTiming", "toggleLoopWindow", "setSequence",
-            "toggleSequence", "auditionStep"}) {
+            "selectTake",           "deleteTake",          "setComp",
+            "deleteNode",           "renameNode",          "reorderNode",
+            "cancelGesture",        "setNodeInput",        "setNodeInputRight",
+            "setMonitor",           "toggleMute",          "setPeriodSource",
+            "setDefiner",           "setLoopBars",         "setSlotEnabled",
+            "moveChainSlot",        "addPluginToChain",    "removeChainSlot",
+            "setLoopPoints",        "setSegments",         "setTiming",
+            "toggleLoopWindow",     "setSequence",         "toggleSequence",
+            "auditionStep"}) {
         const juce::var answer = host.call(name);
         expect(answer.isBool() && !(bool)answer,
                juce::String(name) + " with no arguments answers false");

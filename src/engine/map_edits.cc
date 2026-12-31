@@ -175,13 +175,11 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
   const int64_t duration = target.getIntrinsicDuration();
   // THE DEFINER's map RE-ESTABLISHES Q (Q13; a designated definer, Q22):
   // every gate is engine_internal::definer's.
-  const bool definer =
-      duration > 0 &&
-      celestrian::engine_internal::definer(*root_node) == &target;
+  const bool definer = duration > 0 && celestrian::engine_internal::definer(
+                                           *root_node) == &target;
   // ITS TRIMS KEEP ITS BAR COUNT (Q23): the loop is that many whole Qs.
   const int bars = definer && root_node->loopBars() > 1 ? loopBars() : 1;
-  if (bars > 1 &&
-      (requested.active() ? requested.period() : duration) < bars) {
+  if (bars > 1 && (requested.active() ? requested.period() : duration) < bars) {
     juce::Logger::writeToLog(
         "AudioEngine: map edit refused - the loop is too short for its " +
         juce::String(bars) + " bars");

@@ -81,6 +81,11 @@ function sequenceRows(on) {
         part('radio', seq => bool(seq.radio), 'the program has no period'),
         part('auditionStep', seq => (seq.auditionStep === undefined ? -1 : int(seq.auditionStep)),
             'the step being auditioned (−1: none)'),
+        part('live', seq => seq.live || 'off', 'Sequencer Record: the song is being written, or its last step held'),
+        part('landing', (seq, ctx) => (seq.landing || []).map(id => ctx.labelOf(id) || `?${id}`).sort(),
+            'the children whose pad has been pressed and has not landed yet, by label'),
+        { field: 'songWaiting', on, read: n => bool(n.songWaiting),
+          note: 'Record is on over a stack that holds nothing yet' },
     ];
 }
 

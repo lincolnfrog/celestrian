@@ -68,8 +68,7 @@ Edit::RescaleRider timeFactsOf(const AudioNode& node) {
     rider.duration = clip->getIntrinsicDuration();
     rider.collapsed_from = clip->collapsedFrom();
   }
-  rider.setsOrigin =
-      clip != nullptr ? rider.duration > 0 : node.isAnchored();
+  rider.setsOrigin = clip != nullptr ? rider.duration > 0 : node.isAnchored();
   rider.origin = node.origin_samples.load();
   return rider;
 }
@@ -148,13 +147,13 @@ bool AudioEngine::setLoopBars(double count) {
   int64_t divisor = bars;
   forEachPeriod(root, [&](const AudioNode& holder, int64_t period) {
     if (!isPeriodCoherentWithQuantum(period, q)) return;  // drifts already
-    const int64_t in_bars = period * bars;  // over `from`
+    const int64_t in_bars = period * bars;                // over `from`
     if (in_bars % from != 0 && from % in_bars != 0) {
       misfit = holder.getName();
       return;
     }
-    divisor = std::min(from + 1,
-                       std::lcm(divisor, from / std::gcd(period, from)));
+    divisor =
+        std::min(from + 1, std::lcm(divisor, from / std::gcd(period, from)));
   });
   if (misfit.isNotEmpty()) {
     return refuse(misfit + " would not be a whole number of such bars");
@@ -178,8 +177,7 @@ bool AudioEngine::setLoopBars(double count) {
     const int64_t zero = root.getZero();
     e.izero = clock - rescaleSpan(clock - zero, to, from);
     forEachNode(root, [&](AudioNode& member) {
-      e.rescales.push_back(
-          rescaledFactsOf(member, to, from, zero, e.izero));
+      e.rescales.push_back(rescaledFactsOf(member, to, from, zero, e.izero));
     });
     forEachStack(root, [&](StackNode& stack) {
       if (stack.sequencePtr() == nullptr) return;
