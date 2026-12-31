@@ -84,6 +84,11 @@ class ProjectManager {
    * folder name is irrelevant, identity lives inside). The current
    * session is flushed first. */
   bool openProject(const juce::File& dir);
+  /** Why the last open or new-from-template was refused, when there is
+   * something the user can do about it (AudioEngine::loadRefusal); empty
+   * otherwise, and once an open is chosen anew (forgetOpenRefusal). */
+  const juce::String& openRefusal() const { return open_refusal_; }
+  void forgetOpenRefusal() { open_refusal_ = {}; }
 
   /** Load the template whose folder is `template_id` (a listTemplates
    * id) as a fresh UNBORN session: the seed take will birth (and name)
@@ -149,6 +154,8 @@ class ProjectManager {
   /** Give the unborn session its identity: the next serial folder, a
    * display name equal to its id, and a creation stamp. */
   void birth();
+  /** The engine's load of `dir`, its refusal kept for openRefusal. */
+  bool loadInto(const juce::File& dir);
   /** Back to unborn: the three identity fields empty. Writes nothing. */
   void forgetIdentity();
   /** How the mirror writes take WAVs: INCREMENTAL writes a take's file
@@ -171,6 +178,7 @@ class ProjectManager {
   juce::File folder_;  // empty = unborn
   juce::String display_name_;
   juce::String created_;
+  juce::String open_refusal_;
   uint64_t mirrored_revision_ = 0;
   bool dirty_ = false;
 };

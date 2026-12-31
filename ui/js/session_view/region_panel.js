@@ -529,7 +529,7 @@ function drawStripWave(strip, peaks, isComposite, midi, totalQ, v) {
     const w = strip.clientWidth;
     const h = strip.clientHeight - STRIP_V_INSET_PX;
     const c = stripContent(peaks, midi);
-    if (!c || !(w > 0) || !(totalQ > 0)) {
+    if (!c || !(w > 0) || !(h > 0) || !(totalQ > 0)) {
         if (canvas.style.display !== 'none') canvas.style.display = 'none';
         return;
     }

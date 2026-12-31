@@ -54,15 +54,19 @@ function rescaledPosition(seq, p, to, from) {
     return landed + scale(p - b[b.length - 1], to, from);
 }
 
-/** Engine relandSongMap: a map over the song (window domain 'sequence')
- * lands where the song lands, the stored top it keeps with it; a segment
- * the rounding empties leaves no map. */
-function relandSongMap(holder, seq, q) {
+/** Engine relandSongMap: a map over the song (window domain 'sequence'),
+ * or with no map a ↺ on the song in force, lands where the song lands as
+ * it goes from `from` samples per Q to `q`; a segment the rounding
+ * empties leaves no map. */
+function relandSongMap(holder, seq, from, q) {
     const segs = storedMap(holder).segs;
-    if (!segs.length || holder.windowDomain !== 'sequence') return;
-    const land = p => rescaledPosition(seq, p, q, seq.grid);
-    const landed = segs.map(([s, e]) => [land(s), land(e)]);
-    setStoredMap(holder, landed.every(([s, e]) => e > s) ? landed : []);
+    const onSong = segs.length ? holder.windowDomain === 'sequence' : activeSeqLen(holder) > 0;
+    if (!onSong) return;
+    const land = p => rescaledPosition(seq, p, q, from);
+    if (segs.length) {
+        const landed = segs.map(([s, e]) => [land(s), land(e)]);
+        setStoredMap(holder, landed.every(([s, e]) => e > s) ? landed : []);
+    }
     if (holder.storedTop != null) holder.storedTop = land(holder.storedTop);
 }
 
@@ -167,11 +171,13 @@ export function toggleSequence(id) {
 }
 
 /** Engine setIslandQuantum: write (Q, zero); a re-established Q rescales
- * every song's lengths and fades. An island reverting to no Q keeps
+ * every song's lengths and fades, and what is placed on a song lands
+ * with it — but on `edited`, the node of the map edit that moved Q: its
+ * map is already the edit's. An island reverting to no Q keeps
  * every song, as one authored before any take — its lengths stand,
  * written in the Q the island leaves (`grid`), and the root lets go of
  * its anchor, so the song's top lands on the zero the next take sets. */
-export function setIslandQuantum(q, zero) {
+export function setIslandQuantum(q, zero, edited = null) {
     const oldQ = state.islandQ;
     state.islandQ = q;
     state.islandZero = zero;
@@ -189,6 +195,7 @@ export function setIslandQuantum(q, zero) {
     eachNode(holder => {
         if (holder.type !== 'stack' || !holder.sequence) return;
         if (!(oldQ > 0)) return;
+        if (holder !== edited) relandSongMap(holder, holder.sequence, oldQ, q);
         holder.sequence = rescaled(holder.sequence, q, oldQ);
     });
 }
@@ -199,7 +206,7 @@ export function setIslandQuantum(q, zero) {
 export function relandSongs(q) {
     eachNode(holder => {
         if (holder.type !== 'stack' || !holder.sequence || !(holder.sequence.grid > 0)) return;
-        relandSongMap(holder, holder.sequence, q);
+        relandSongMap(holder, holder.sequence, holder.sequence.grid, q);
         const { grid, ...song } = rescaled(holder.sequence, q, holder.sequence.grid);
         holder.sequence = song;
     });

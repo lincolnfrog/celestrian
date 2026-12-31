@@ -309,6 +309,65 @@ int AudioEngine::islandCommittedClipCount() const {
   return countCommittedClips(*root_node);
 }
 
+namespace {
+/** `node`'s map and stored top as they are now, for `inv` to put back. */
+celestrian::Edit::WindowRider windowAsItIs(const celestrian::AudioNode& node) {
+  celestrian::Edit::WindowRider back;
+  back.uuid = node.getUuid();
+  back.start = node.getLoopStart();
+  back.end = node.getLoopEnd();
+  back.setsMap = true;
+  back.tmap = node.storedMap();
+  back.setsTop = true;
+  back.top = node.storedTop();
+  return back;
+}
+
+/** `node`'s window rides `inv`, once: one already riding holds what the
+ * edit found, and stays. */
+void rideWindow(const celestrian::AudioNode& node, celestrian::Edit& inv) {
+  const bool riding =
+      std::any_of(inv.windows.begin(), inv.windows.end(),
+                  [&](const auto& r) { return r.uuid == node.getUuid(); });
+  if (!riding) inv.windows.push_back(windowAsItIs(node));
+}
+
+/** WHAT IS PLACED ON THE SONG LANDS WITH IT: a map drawn over the song
+ * (the window domain says so, S16), or with no map a ↺ on the song in
+ * force, is written in the song's units, so where `song` goes from
+ * `from` samples per Q to `q`, every bound and the stored top go where
+ * the song puts them (Sequence::rescalePosition). The map and the top as
+ * they were ride `inv`. A segment the rounding empties leaves no map. */
+void relandSongMap(celestrian::StackNode& stack,
+                   const celestrian::Sequence& song, int64_t from, int64_t q,
+                   celestrian::Edit& inv) {
+  using celestrian::timing::TimeMap;
+  const TimeMap m = stack.storedMap();
+  const bool on_song =
+      m.n > 0 ? stack.windowDomain() ==
+                    celestrian::StackNode::WindowDomain::Sequence
+              : stack.activeSequence() != nullptr &&
+                    stack.storedTop() != celestrian::timing::kNoTop;
+  if (!on_song) return;
+  rideWindow(stack, inv);
+  const auto land = [&](int64_t p) { return song.rescalePosition(p, q, from); };
+  TimeMap landed;
+  for (int i = 0; i < m.n; ++i) {
+    landed.segs[i] = {land(m.segs[i].start), land(m.segs[i].end)};
+    if (landed.segs[i].end <= landed.segs[i].start) {
+      landed = TimeMap::none();
+      break;
+    }
+    landed.n = i + 1;
+  }
+  if (m.n > 0) stack.setMap(landed);
+  if (const int64_t top = stack.storedTop();
+      top != celestrian::timing::kNoTop) {
+    stack.setStoredTop(land(top));
+  }
+}
+}  // namespace
+
 void AudioEngine::setIslandQuantum(int64_t q, int64_t zero,
                                    celestrian::Edit& inv, uint32_t generation) {
   const int64_t old_q = root_node->getQuantum();
@@ -343,67 +402,29 @@ void AudioEngine::setIslandQuantum(int64_t q, int64_t zero,
     return;
   }
   // SEQUENCES TRACK Q (sequencer.md): a re-established Q keeps every
-  // step's Q value (Sequence::rescaleLengths).
+  // step's Q value (Sequence::rescaleLengths), and what is placed on a
+  // song stays on it (relandSongMap). The node a map edit is on keeps
+  // its map: the edit has just written it, and its period IS the new Q.
+  const bool map_edit = inv.kind == celestrian::Edit::Kind::LoopPoints ||
+                        inv.kind == celestrian::Edit::Kind::Segments;
   forEachStack(*root_node, [&](celestrian::StackNode& stack) {
     const celestrian::Sequence* cur = stack.sequencePtr();
     if (cur == nullptr) return;
     if (old_q <= 0) return;  // nothing musical to scale from
+    if (!map_edit || stack.getUuid() != inv.uuid) {
+      relandSongMap(stack, *cur, old_q, q, inv);
+    }
     auto* fresh = new celestrian::Sequence(*cur);
     fresh->rescaleLengths(q, old_q);
     installSequence(*this, stack, fresh);
   });
 }
 
-namespace {
-/** `node`'s map and stored top as they are now, for `inv` to put back. */
-celestrian::Edit::WindowRider windowAsItIs(const celestrian::AudioNode& node) {
-  celestrian::Edit::WindowRider back;
-  back.uuid = node.getUuid();
-  back.start = node.getLoopStart();
-  back.end = node.getLoopEnd();
-  back.setsMap = true;
-  back.tmap = node.storedMap();
-  back.setsTop = true;
-  back.top = node.storedTop();
-  return back;
-}
-
-/** A MAP OVER THE SONG — the window domain says so (S16) — is written in
- * the song's units, and lands where `song` lands on `q`: every bound and
- * the stored top it keeps (Sequence::rescalePosition). The map and the
- * top as they were ride `inv`. A segment the rounding empties leaves no
- * map. */
-void relandSongMap(celestrian::StackNode& stack, const celestrian::Sequence& song,
-                   int64_t q, celestrian::Edit& inv) {
-  using celestrian::timing::TimeMap;
-  const TimeMap m = stack.storedMap();
-  if (m.n == 0 ||
-      stack.windowDomain() != celestrian::StackNode::WindowDomain::Sequence) {
-    return;
-  }
-  inv.windows.push_back(windowAsItIs(stack));
-  const auto land = [&](int64_t p) { return song.rescalePosition(p, q, song.grid); };
-  TimeMap landed;
-  for (int i = 0; i < m.n; ++i) {
-    landed.segs[i] = {land(m.segs[i].start), land(m.segs[i].end)};
-    if (landed.segs[i].end <= landed.segs[i].start) {
-      landed = TimeMap::none();
-      break;
-    }
-    landed.n = i + 1;
-  }
-  stack.setMap(landed);
-  if (const int64_t top = stack.storedTop(); top != celestrian::timing::kNoTop) {
-    stack.setStoredTop(land(top));
-  }
-}
-}  // namespace
-
 void AudioEngine::relandSongs(int64_t q, celestrian::Edit& inv) {
   forEachStack(*root_node, [&](celestrian::StackNode& stack) {
     const celestrian::Sequence* cur = stack.sequencePtr();
     if (cur == nullptr || cur->grid <= 0) return;
-    relandSongMap(stack, *cur, q, inv);
+    relandSongMap(stack, *cur, cur->grid, q, inv);
     celestrian::Edit::SeqRider back;
     back.uuid = stack.getUuid();
     back.seq = std::make_unique<celestrian::Sequence>(*cur);
@@ -443,10 +464,7 @@ void AudioEngine::scrubIncoherentGeometry(int64_t q, celestrian::Edit& inv) {
     if (!storesGeometry(node) || isPeriodCoherentWithQuantum(m.period(), q)) {
       return;
     }
-    const bool riding =
-        std::any_of(inv.windows.begin(), inv.windows.end(),
-                    [&](const auto& r) { return r.uuid == node.getUuid(); });
-    if (!riding) inv.windows.push_back(windowAsItIs(node));
+    rideWindow(node, inv);
     node.setLoopPoints(0, 0);
     juce::Logger::writeToLog(
         juce::String("AudioEngine: cleared a pre-Q ") +

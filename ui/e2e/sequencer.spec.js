@@ -400,6 +400,20 @@ test.describe('Sequencer (docs/sequencer.md)', () => {
         await pads.nth(1).click();
         await expect(row.locator('.seq-pad.on')).toHaveCount(3);
 
+        // Two presses inside one poll are two toggles: the second reads the
+        // gate the first left, not the one the grid was drawn from.
+        await pads.nth(2).evaluate(pad => {
+            const press = type => pad.dispatchEvent(new PointerEvent(type,
+                { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+            press('pointerdown'); press('pointerup');
+            press('pointerdown'); press('pointerup');
+        });
+        await pads.nth(1).click();
+        await expect(row.locator('.seq-pad.on')).toHaveCount(2);
+        await expect(pads.nth(2)).toHaveClass(/\bon\b/);
+        await pads.nth(1).click();
+        await expect(row.locator('.seq-pad.on')).toHaveCount(3);
+
         // A drag paints: press the first pad (off), sweep to the second.
         const p0 = await at(0), p1 = await at(1), p2 = await at(2);
         await page.mouse.move(p0.x, p0.y);

@@ -193,7 +193,7 @@ bool AudioEngine::setAlign(const juce::String& uuid, int64_t align,
   }
   const int64_t cap = (int64_t)std::llround(ClipNode::kMaxAlignSeconds *
                                             clip->getSampleRate());
-  if (std::llabs(align) > cap) {
+  if (align > cap || align < -cap) {  // llabs(INT64_MIN) is negative
     return refuse("an alignment of " + juce::String(align) +
                   " samples is past the 100 ms cap");
   }

@@ -100,6 +100,18 @@ the previous project left there:
 - the undo history starts afresh, and placeholder plugins the registry
   knows are revived (vst3.md §6).
 
+**Takes recorded at another rate are refused** (owner: refuse, or warn).
+A bundle's `sampleRate` is the rate its takes were RECORDED at, and the
+engine plays one sample per device sample: opened on a device at another
+rate they would sound at the wrong speed, with new takes beside them at
+a rate the bundle does not name. So the open is refused, nothing
+changes, and the status line says which rate to set the device to
+(`getProjectInfo.openRefusal`). A template and a session with no take
+hold nothing at a rate and always open. Before any device has started
+there is no rate to judge by, and the bundle opens. The mirror never
+rewrites the recorded rate: a device switched under an open project
+leaves `sampleRate` as its first take has it.
+
 Pinned by `tests/session_io_tests.cc` and
 `tests/session_negative_tests.cc`.
 
@@ -164,7 +176,8 @@ Pinned by `tests/session_io_tests.cc` and
   cleanup pass on close/save later).
 - Device-name-aware input fallback on cross-machine load (today:
   channel indices load as-is).
-- Cross-rate load (the QTime storage makes it possible without a
+- Cross-rate load: resampling a bundle's takes to the device's rate
+  instead of refusing it (the QTime storage makes it possible without a
   re-cut; not yet implemented).
 - **MP3 / compressed export.** WAV bounce shipped once the sequencer
   answered "how long is the piece" — a bounce renders one EFFECTIVE

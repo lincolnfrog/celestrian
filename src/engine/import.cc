@@ -73,6 +73,8 @@ std::unique_ptr<juce::AudioBuffer<float>> decodeAudioFile(
     error = "the file could not be read";
     return nullptr;
   }
+  for (int c = 0; c < source_channels; ++c)
+    celestrian::dsp::silenceFaults(raw.getWritePointer(c), (int)length);
 
   // Fold to the stereo pair (mono and stereo pass through).
   const int channels = source_channels >= 2 ? 2 : 1;

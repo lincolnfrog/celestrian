@@ -18,7 +18,7 @@ import { el, setText, setTitle, holdControl, MAX_INDENT_DEPTH }
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
 import {
-    drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
+    measureCard, drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
     echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
 } from '../fx_viz.js';
 
@@ -183,6 +183,11 @@ function chainEntry(lane, slotUuid) {
     return (chain && chain.find(s => s.slot === slotUuid)) || null;
 }
 
+/** The card or chip bound to chain slot `slot`. Compared, not selected: a
+ * slot's id comes from the session file and may hold any character. */
+const cardOfSlot = (body, slot) =>
+    [...body.querySelectorAll('.fx-card')].find(c => c.dataset.slot === slot) || null;
+
 /** Patch the fx row in place: the cards' order and slot bindings follow
  * the published CHAIN; then each card's power state, slider values and
  * labels, and its visualization — redrawn every poll from the published
@@ -197,11 +202,14 @@ export function patchFxRow(row, lane, vm) {
     if (!effects || !Array.isArray(effects.chain)) return;
     const body = row.querySelector('.fx-body');
     if (body) reconcileCards(row, body, effects.chain);
+    // Every canvas is measured before anything below writes: measuring
+    // each one after the card before it had changed made the browser lay
+    // the page out once per card, on every poll.
+    row.querySelectorAll('.fx-viz').forEach(measureCard);
     const scope = effects.scope || null;
     effects.chain.forEach(entry => {
         if (entry.type === 'vst3') {
-            const chip = body &&
-                body.querySelector(`.fx-card[data-slot="${entry.slot}"]`);
+            const chip = body && cardOfSlot(body, entry.slot);
             if (chip) patchVst3Chip(chip, entry);
             return;
         }
@@ -245,13 +253,13 @@ function reconcileCards(row, body, chain) {
     });
     chain.forEach(entry => {
         if (entry.type !== 'vst3') return;
-        if (!body.querySelector(`.fx-card[data-slot="${entry.slot}"]`))
+        if (!cardOfSlot(body, entry.slot))
             buildVst3Chip(row, body, entry);
     });
     const known = chain.filter(e =>
         e.type === 'vst3' || EFFECT_SCHEMA.some(f => f.type === e.type));
     const cardFor = entry =>
-        body.querySelector(`.fx-card[data-slot="${entry.slot}"]`) ||
+        cardOfSlot(body, entry.slot) ||
         body.querySelector(`.fx-card[data-fx="${entry.type}"]`);
     const want = known.map(e => e.slot).join();
     const have = [...body.querySelectorAll('.fx-card')]
@@ -295,7 +303,7 @@ function drawCardViz(card, type, entry, scope, sampleRate, loopSeconds) {
         drawEqViz(viz, scope && scope.spectrum,
             { low: entry.low, mid: entry.mid, high: entry.high,
               freq: entry.freq, lowcut: entry.lowcut },
-            undefined, viz._avgSpec);
+            sampleRate || undefined, viz._avgSpec);
     } else if (type === 'compressor') {
         const hist = viz._hist || (viz._hist = []);
         hist.push(scope ? scope.peak || 0 : 0);

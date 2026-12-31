@@ -115,6 +115,27 @@ test('a batch: each file is read in turn, and the line says how the batch went',
     ]);
 });
 
+test('a newer reading takes the panel over: the older one stops at its next answer', async () => {
+    const answers = [];
+    const { panel, lines, calls } = panelOver({
+        getAudioReport: () => new Promise(done => answers.push(done)),
+    });
+    const report = { ok: true, tier: 'good', faults: [], warnings: [] };
+    const older = panel.reportOn(['/a/one.wav', '/a/two.wav']);
+    const newer = panel.reportOn(['/b/three.wav']);
+    answers[1](report);
+    assert.equal((await newer).length, 1);
+    answers[0](report);
+    assert.equal((await older).length, 0, 'its answer is dropped');
+    assert.equal(calls.length, 2, 'and the rest of its files are not read');
+    assert.equal(lines.at(-1), 'Report: 1 good', 'the line stays the newer one’s');
+});
+
+test('a fault in a file too short to read a loudness from shows no −120 LUFS', () => {
+    assert.deepEqual(reportNumbers({ ok: true, tier: 'fault', integrated: -120,
+        truePeak: 0, range: 0, peakToLoudness: 0 }), []);
+});
+
 test('the chooser cancelled, or the bridge lost: nothing is read, and the line says which', async () => {
     let { panel, lines, calls } = panelOver({ chooseAudioForReport: [] });
     assert.deepEqual(await panel.reportWithDialog(), []);

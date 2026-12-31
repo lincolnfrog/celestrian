@@ -395,6 +395,28 @@ void FxFinish::run(float* l, float* r, int n) {
 
 void FxFinish::beginMeasure() {
   set_aside_ = live_;
+  set_aside_gate_ms_ = gate_ms_;
+  // THE PASS HEARS THE SPAN AND NOTHING ELSE: a gate still open to a
+  // loud mix would shut a quiet stem out of its own measurement, so
+  // everything that remembers the live input starts over.
+  live_ = Adaptive();
+  gate_ms_ = 0.0;
+  heard_ = false;
+  for (size_t ch = 0; ch < 2; ++ch) {
+    hpf_[ch].reset();
+    sidechain_hpf_[ch].reset();
+    for (auto& f : k_in_[ch]) f.reset();
+    for (auto& f : tone_[ch]) f.reset();
+  }
+  bands_.reset();
+  tone_dirty_ = true;
+  level_gain_ = 1.0f;
+  rms_ms_ = 0.0;
+  fast_db_ = slow_db_ = 0.0f;
+  for (auto& line : delay_) line.fill(0.0f);
+  delay_write_ = 0;
+  limiter_.reset();
+  trim_ceiling_.store(kCeiling);
   measure_loud_ = 0.0;
   measure_band_.fill(0.0);
   measure_count_ = 0;
@@ -402,6 +424,9 @@ void FxFinish::beginMeasure() {
 }
 
 void FxFinish::freezeFromMeasure() {
+  // Nothing over the gate: neutral, whatever the live mix had asked for.
+  live_.level_db = 0.0f;
+  live_.tone_db.fill(0.0f);
   if (measure_count_ > 0) {
     const float lufs = msToLufs(measure_loud_ / (double)measure_count_);
     live_.level_db =
@@ -416,6 +441,7 @@ void FxFinish::freezeFromMeasure() {
 
 void FxFinish::endFreeze() {
   live_ = set_aside_;
+  gate_ms_ = set_aside_gate_ms_;
   tone_dirty_ = true;
   mode_.store(Mode::Live);
 }

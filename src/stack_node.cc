@@ -367,6 +367,7 @@ void StackNode::forEachSeamRun(Ch* const* channels, int channel_count,
     sub.master_pos = t;
     sub.island_pos = context.island_pos + done;
     sub.input_clock = context.input_clock + done;
+    sub.block_offset = context.block_offset + done;
     sub.num_samples = run;
     // The gate line: this run's stretch of the parent's (g0, g1). The
     // block's own endpoints pass through exactly.

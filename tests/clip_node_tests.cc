@@ -1,5 +1,6 @@
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -300,6 +301,37 @@ class ClipNodeTests : public juce::UnitTest {
       expectEquals(peakCount(wf), 8, "Idle-with-content: peaks published");
       expectWithinAbsoluteError((float)wf.getArray()->getReference(0), 0.4f,
                                 0.001f, "committed content readable");
+    }
+
+    beginTest(
+        "The block a take commits in stays silent to its end, however "
+        "many runs a seam splits it into");
+    {
+      OneClipIsland island;
+      ClipNode* c = island.clip;
+      c->startRecording();
+      island.run(1000, 300);
+      c->stopRecording();  // the boundary: 500
+      NodeContext nc = contextFor(island.parent, 200, 1300);
+      nc.driveFrom(*c);
+      nc.ctx.is_playing = true;
+      std::vector<float> in(200, 0.4f), out(200, 0.0f);
+      float* const ins[] = {in.data()};
+      float* const outs[] = {out.data()};
+      const auto peak = [&] {
+        return *std::max_element(out.begin(), out.end());
+      };
+      c->process(ins, outs, 1, 1, nc.ctx);
+      expect(!c->isRecording(), "committed in the block's first run");
+      std::fill(out.begin(), out.end(), 0.0f);
+      nc.ctx.block_offset = 200;
+      nc.ctx.master_pos = nc.ctx.island_pos = 1500;
+      c->process(ins, outs, 1, 1, nc.ctx);
+      expectEquals(peak(), 0.0f, "the block's second run: still silent");
+      nc.ctx.block_offset = 0;
+      nc.ctx.master_pos = nc.ctx.island_pos = 1700;
+      c->process(ins, outs, 1, 1, nc.ctx);
+      expectGreaterThan(peak(), 0.1f, "the next block plays the take");
     }
 
     beginTest("Take lifecycle: island counter tracks arm/cancel/removal");

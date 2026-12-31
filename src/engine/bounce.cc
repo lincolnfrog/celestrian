@@ -92,6 +92,9 @@ bool AudioEngine::bounce(const juce::String& uuid,
     juce::Logger::writeToLog("AudioEngine: bounce refused - " + why);
     return false;
   };
+  // The render runs the racks on the message thread, which has not the
+  // audio callback's guard: a decaying tail would crawl through denormals.
+  const juce::ScopedNoDenormals no_denormals;
   // Refused mid-take: the render advances every leaf's control phase on
   // its own clock, which would corrupt a take's placement.
   if (root_node->hasActiveTake() || root_node->isArmedOrRecording()) {
@@ -190,10 +193,10 @@ bool AudioEngine::bounce(const juce::String& uuid,
                   : quiet + kBounceBlock;
     }
   }
-  // THE TARGET'S OWN FINISH DELAY comes off the file's head (§4): the
-  // render runs that much longer and the file starts that much in, so a
-  // bounced loop still starts on its top.
-  const int head = target->fxChain()->finishLatencySamples();
+  // THE TARGET'S OWN RACK DELAY (Finish, a latent plugin) comes off the
+  // file's head (§4): the render runs that much longer and the file
+  // starts that much in, so a bounced loop still starts on its top.
+  const int head = target->fxChain()->totalLatencySamples();
 
   juce::AudioBuffer<float> audio(2, (int)(span + head + tail_cap));
   audio.clear();

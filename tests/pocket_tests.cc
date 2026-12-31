@@ -2003,6 +2003,13 @@ class PocketTests : public juce::UnitTest {
       take.quantum = 0;
       expect(pocket::measure(take).refusal == pocket::Refusal::NO_QUANTUM,
              "no Q");
+      take.quantum = 48000;
+      for (const double rate : {std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity(), 0.0}) {
+        take.sample_rate = rate;
+        expect(pocket::measure(take).refusal == pocket::Refusal::NO_QUANTUM,
+               "no sample rate: Q has no length in time");
+      }
       // More cells than Pocket reads: refused before anything is read.
       const std::vector<float> long_silence(
           (size_t)(pocket::kMaxCells + 1) * 1600, 0.0f);

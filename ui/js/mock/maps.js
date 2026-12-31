@@ -124,7 +124,7 @@ function commitMap(target, map) {
         shiftOrigins(target, delta);
         if (origin.lift) liftAncestors(target, delta);
     }
-    if (island) setIslandQuantum(island.q, island.zero);
+    if (island) setIslandQuantum(island.q, island.zero, target);
 }
 
 /** A sample argument as the bridge reads it: a whole number, truncated. */

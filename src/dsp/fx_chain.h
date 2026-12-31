@@ -94,8 +94,9 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
     processStereo(l, r, sample_count);
   }
 
-  /** Message thread. False for an unknown key; the value is clamped to
-   * the parameter's range (a built-in's is its row in fx_chain.cc). */
+  /** Message thread. False for an unknown key, or a value that is not a
+   * finite number; the value is clamped to the parameter's range (a
+   * built-in's is its row in fx_chain.cc). */
   virtual bool setParam(const juce::String& key, double value) = 0;
 
   /** Adds this slot's parameter properties to `out` (metadata/save). */
@@ -337,20 +338,15 @@ class FxChain {
    * 0 when the chain has none. */
   float compressorGainReductionDb() const;
 
-  /** Sum of enabled slots' reported latency (docs/vst3.md §3.4 —
-   * report-only; no compensation is applied). */
+  /** Sum of enabled slots' reported latency (docs/vst3.md §3.4). Only
+   * the ROOT rack's is compensated (docs/master_bus.md §4).
+   * Audio-thread safe. */
   int totalLatencySamples() const;
 
   /** The chain's Finish slot when it is ENABLED, else null (the first,
    * should a chain ever hold two). Audio-thread safe. */
   FinishSlot* liveFinish() const {
     return finish_ != nullptr && finish_->enabled.load() ? finish_ : nullptr;
-  }
-  /** The delay an enabled Finish puts on this chain's output, samples
-   * (docs/master_bus.md §4); 0 without one. Audio-thread safe. */
-  int finishLatencySamples() const {
-    const FinishSlot* f = liveFinish();
-    return f != nullptr ? f->latencySamples() : 0;
   }
 
  private:
@@ -400,7 +396,10 @@ class FxScope {
  private:
   double prepared_sample_rate_ = 0.0;
   std::atomic<bool> scope_on_{false};
-  std::vector<float> ring_;  // sized in prepare; empty = not ready
+  // Sized in prepare; empty = not ready. Written by the audio thread while
+  // the message thread reads it: relaxed atomics, and a read that catches
+  // the writer mid-way only blurs one picture.
+  std::vector<std::atomic<float>> ring_;
   std::atomic<int> write_{0};
   std::atomic<float> in_peak_{0.0f};
 };

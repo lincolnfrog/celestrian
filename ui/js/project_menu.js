@@ -110,10 +110,17 @@ export function createProjectMenu({ io, createAndSelect, soleSelectedId,
      * live? Asked of the graph as it is then, and only on a refusal. */
     const refusedByTake = result => (result ? false : takeLiveNow());
 
+    /** A refused open's line: the engine's reason when it gave one
+     * (takes recorded at another rate than the device's), else `failMsg`. */
+    const openVerdict = failMsg => async () => {
+        const now = await callNative('getProjectInfo').catch(() => null);
+        return (now && now.openRefusal) || failMsg;
+    };
+
     /** Run a verb that replaces the session with a stored project, say
      * how it went, and adopt its identity — as an open, never a birth. */
     async function open(method, args, okMsg, failMsg) {
-        if (await call(method, args, okMsg, failMsg)) opened = true;
+        if (await call(method, args, okMsg, openVerdict(failMsg))) opened = true;
         return refresh();
     }
 

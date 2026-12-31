@@ -156,11 +156,12 @@ rail.
 The limiter looks ahead 1 ms and the source trim another: 2 ms on a
 stack, 1 ms on a clip (`FinishSlot::latencySamples`).
 
-**(ruled)** The ROOT rack's Finish latency delays everything heard, so
+**(ruled)** The ROOT rack's latency — its Finish, and any latent plugin
+beside it (`FxChain::totalLatencySamples`) — delays everything heard, so
 it joins the output side of the recording compensation
 (`ProcessContext::input_latency`, `midi_latency`): a take still lands
-where the performer heard it. A Finish deeper in the tree delays its
-node within the cycle like any latent plugin (vst3.md Q-V2: reported,
+where the performer heard it. Latency deeper in the tree, a Finish's or
+a plugin's, delays its node within the cycle (vst3.md Q-V2: reported,
 not compensated).
 
 ## 5. Bounce: two passes
@@ -175,8 +176,13 @@ When the rendered subtree holds an enabled Finish, `AudioEngine::bounce`
    renders the file as before;
 4. restores each Finish's live state.
 
+Measuring starts from rest: the filters, the followers, the gate and the
+lookahead lines forget the live input, so a file does not depend on what
+played before it, and a span with nothing over the gate renders at
+neutral gains.
+
 The live follower converges on the same values, so the file matches
-what was heard. The bounced node's own Finish latency is trimmed from
+what was heard. The bounced node's own rack latency is trimmed from
 the file's head, so a bounced loop still starts on its top. Bouncing a
 child alone leaves its parent's trim out, as it leaves the parent's
 rack out.

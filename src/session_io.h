@@ -103,7 +103,9 @@ bool writeTextAtomically(const juce::File& file, const juce::String& text,
 
 /**
  * Serialize `root` (its island Q and zero read from the node) to a
- * bundle at `dir`; `device_sample_rate` is stored as the takes' rate.
+ * bundle at `dir`. The bundle's `sampleRate` is the rate its takes were
+ * recorded at (the first committed clip's), whatever the device runs at
+ * now; `device_sample_rate` for a session with none.
  * False when session.json or any take's wav could not be written.
  */
 bool save(const StackNode& root, double device_sample_rate,
@@ -115,6 +117,9 @@ struct BundleInfo {
   bool ok = false;
   juce::String name;
   juce::String created;
+  // The rate its takes were recorded at; 0 when it holds none, or names
+  // no rate. Every position and length in it counts samples at that rate.
+  double takes_rate = 0.0;
 };
 BundleInfo readBundleInfo(const juce::File& dir);
 

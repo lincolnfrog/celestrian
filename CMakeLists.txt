@@ -374,6 +374,7 @@ target_sources(CelestrianTests PRIVATE
     tests/import_tests.cc
     tests/mic_align_tests.cc
     tests/pocket_tests.cc
+    tests/numeric_safety_tests.cc
     tests/pocket_engine_tests.cc
     src/browser_ui.cc
     ${CELESTRIAN_ENGINE_SOURCES}
