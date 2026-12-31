@@ -195,6 +195,16 @@ struct HeldNotes {
   }
 };
 
+/** The most content and live events a clip renders in one block (a denser
+ * block drops the rest), and the most events that then reach an
+ * instrument: those, a note-off for every note the content had sounding
+ * — carried into the block or struck in it — and one sound-off pair per
+ * channel. Every MidiBuffer on the way (ClipNode::render_midi_, a hosted
+ * plugin's scratch) is reserved for it, so no block grows one. */
+inline constexpr int kMaxBlockMidiEvents = 4096;
+inline constexpr int kMaxRenderMidiEvents =
+    2 * kMaxBlockMidiEvents + HeldNotes::kMaxHeld + 2 * kMidiChannels;
+
 /**
  * THE SOUND-OFF PAIR (vst3.md §8.3): All Notes Off (CC 123) then All
  * Sound Off (CC 120) on every channel in `channel_mask`, at `offset`.

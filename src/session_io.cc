@@ -230,6 +230,7 @@ bool readClipWav(const juce::File& file, juce::AudioBuffer<float>& out) {
   out.setSize(chans, len);
   reader->read(&out, 0, len, 0, /*useReaderLeftChan=*/true,
                /*useReaderRightChan=*/chans >= 2);
+  for (int c = 0; c < chans; ++c) dsp::silenceFaults(out.getWritePointer(c), len);
   return true;
 }
 
@@ -325,7 +326,9 @@ void applySequenceVar(StackNode& stack, const juce::var& block, int64_t q,
                          dropped)
                    : Sequence::fromVar(
                          block, Sequence::kSampleKeys,
-                         [](const juce::var& v) { return (int64_t)(double)v; },
+                         [](const juce::var& v) {
+                           return Sequence::samplesFromVar(v);
+                         },
                          dropped);
   if (seq != nullptr && q <= 0) {
     const int64_t grid = (int64_t)(double)block.getProperty("grid", 0);

@@ -791,15 +791,10 @@ class ClipNode : public AudioNode {
   // channel's dry content at the ghost clock, blended into the scratch
   // pair. Sized for the block ceiling at construction, like the pair.
   mutable std::vector<float> fx_ghost_;
-  // The most content and live events renderMidi takes in one block (a
-  // denser block drops the rest), and the most it then hands
-  // render_midi_: those, a note-off for every note the content had
-  // sounding — carried into the block or struck in it — and one
-  // sound-off pair per channel. render_midi_ is reserved for that at
-  // construction, so no block grows it.
-  static constexpr int kMaxBlockEvents = 4096;
-  static constexpr int kMaxRenderMidiEvents =
-      2 * kMaxBlockEvents + HeldNotes::kMaxHeld + 2 * kMidiChannels;
+  // The most content and live events renderMidi takes in one block;
+  // render_midi_ is reserved at construction for all it can then hold
+  // (kMaxRenderMidiEvents, midi_sequence.h).
+  static constexpr int kMaxBlockEvents = kMaxBlockMidiEvents;
   // MIDI render state: the block's events, the notes the content has
   // sounding, whether content ran last block, and the storage position
   // the next run should continue from (−1 = none; a jump is a

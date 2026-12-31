@@ -7,6 +7,8 @@
 
 #include "../audio_engine.h"
 
+#include <cmath>
+
 #include "../clip_node.h"
 #include "../stack_node.h"
 #include "../track_template.h"
@@ -174,7 +176,10 @@ bool AudioEngine::setPeriodSource(const juce::String& uuid,
 
 // --- Mixer and monitoring (not edits) ---------------------------------
 
+// (juce::jlimit passes a NaN through: each knob refuses one.)
+
 void AudioEngine::setNodePan(const juce::String& uuid, double pan) {
+  if (!std::isfinite(pan)) return;
   if (auto* node = findNodeByUuid(uuid)) {
     node->pan.store((float)juce::jlimit(-1.0, 1.0, pan));
     markSessionDirty();
@@ -182,6 +187,7 @@ void AudioEngine::setNodePan(const juce::String& uuid, double pan) {
 }
 
 void AudioEngine::setNodeGain(const juce::String& uuid, double gain) {
+  if (!std::isfinite(gain)) return;
   // Unity is the ceiling (the no-boost law).
   if (auto* node = findNodeByUuid(uuid)) {
     node->gain.store((float)juce::jlimit(0.0, 1.0, gain));

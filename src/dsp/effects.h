@@ -32,6 +32,25 @@ namespace celestrian::dsp {
  * does not fade in from zero.
  */
 
+/** A signal past this (+120 dBFS) is a fault, not audio. */
+inline constexpr float kSampleFault = 1.0e6f;
+
+/** `x`, or silence where it is no audio: NaN, ±Inf, or past
+ * kSampleFault. One comparison catches all three. */
+inline float soundOrSilence(float x) {
+  return std::abs(x) <= kSampleFault ? x : 0.0f;
+}
+
+/** soundOrSilence over `n` samples in place. A NaN that enters a
+ * recursive filter never leaves it, so samples are checked where they
+ * come from outside the engine (a file, a hosted plugin), where a rack
+ * takes them in, and last of all before the device. Null is skipped.
+ * Any thread. */
+inline void silenceFaults(float* x, int n) {
+  if (x == nullptr) return;
+  for (int i = 0; i < n; ++i) x[i] = soundOrSilence(x[i]);
+}
+
 /** A one-pole parameter glide (see NO DIAL CLICKS). Stepped once per
  * sample, or once per chunk of samples when it was prepared at the
  * chunk rate. In double: a float glide toward a large target (a delay
@@ -66,7 +85,10 @@ class Smoothed {
   bool seeded_ = false;
 };
 
-/** RBJ biquad (Audio EQ Cookbook), transposed direct form II. */
+/** RBJ biquad (Audio EQ Cookbook), transposed direct form II. A
+ * frequency past 0.45 of the rate is held there: the recipes are
+ * unstable at and over Nyquist, and a file or a headset may run at
+ * 8 kHz. */
 class Biquad {
  public:
   void setLowShelf(double sr, double f0, double gainDb);

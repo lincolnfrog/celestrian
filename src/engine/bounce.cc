@@ -190,10 +190,10 @@ bool AudioEngine::bounce(const juce::String& uuid,
                   : quiet + kBounceBlock;
     }
   }
-  // THE TARGET'S OWN FINISH DELAY comes off the file's head (§4): the
-  // render runs that much longer and the file starts that much in, so a
-  // bounced loop still starts on its top.
-  const int head = target->fxChain()->finishLatencySamples();
+  // THE TARGET'S OWN RACK DELAY (Finish, a latent plugin) comes off the
+  // file's head (§4): the render runs that much longer and the file
+  // starts that much in, so a bounced loop still starts on its top.
+  const int head = target->fxChain()->totalLatencySamples();
 
   juce::AudioBuffer<float> audio(2, (int)(span + head + tail_cap));
   audio.clear();

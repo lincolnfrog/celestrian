@@ -88,13 +88,16 @@ static_assert(maxOf(kCompressorParams, "character") ==
               (float)(FxCompressor::kCharacters - 1));
 
 /** Stores `value`, clamped to its row's range, in the parameter `key`
- * names; false when the table has no such key. */
+ * names; false when the table has no such key or `value` is no number. */
 template <typename Fx, std::size_t N>
 bool setFromTable(const Param<Fx> (&table)[N], Fx& fx, const juce::String& key,
                   double value) {
+  // jlimit passes a NaN through, and one in a dial poisons the DSP.
+  if (!std::isfinite(value)) return false;
   for (const auto& p : table) {
     if (key != p.key) continue;
-    (fx.*p.value).store(juce::jlimit(p.min, p.max, (float)value));
+    (fx.*p.value).store(
+        (float)juce::jlimit((double)p.min, (double)p.max, value));
     return true;
   }
   return false;
@@ -130,6 +133,7 @@ bool CompressorSlot::setParam(const juce::String& key, double value) {
   //    threshold of −36 dB at 10:1 with no makeup, whose automatic
   //    makeup is 16.2 dB;
   //  - attack and release have no dial any more (dropped).
+  if (!std::isfinite(value)) return false;
   const bool legacy = key == "threshold" || key == "ratio" || key == "makeup";
   if (key == "threshold") {
     setFromTable(kCompressorParams, compressor, "amount",
@@ -268,8 +272,15 @@ bool FxChain::run(float* l, float* r, int sample_count, bool stereo_in,
   bool stereo = stereo_in;
   bool internal_right = false;  // r is the chain's own scratch
   float* right = stereo ? r : nullptr;
+  bool checked = false;
   for (const auto& slot : slots_) {
     if (!slot->enabled.load()) continue;
+    if (!checked) {
+      // What the rack takes in is audio (silenceFaults).
+      silenceFaults(l, sample_count);
+      silenceFaults(right, sample_count);
+      checked = true;
+    }
     slot->setQuantum(quantum);
     if (!stereo && slot->wantsStereo()) {
       // Q-V1 promotion at the first enabled VST3 slot: duplicate the

@@ -60,6 +60,11 @@ inline float onePole(double hz, double sr) {
   return (float)std::exp(-2.0 * kPi * std::min(hz, 0.45 * sr) / sr);
 }
 
+/** ω0 of the cookbook recipes, held below Nyquist (Biquad). */
+inline double omegaOf(double f0, double sr) {
+  return 2.0 * kPi * std::min(f0, 0.45 * sr) / sr;
+}
+
 }  // namespace
 
 // ===== Biquad (RBJ Audio EQ Cookbook) =====
@@ -78,7 +83,7 @@ void Biquad::set(double b0, double b1, double b2, double a0, double a1,
 Biquad::ShelfTerms Biquad::shelfTerms(double sample_rate, double f0,
                                       double gain_db) {
   const double A = std::pow(10.0, gain_db / 40.0);
-  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sample_rate;
+  const double w0 = omegaOf(f0, sample_rate);
   const double cw = std::cos(w0), sw = std::sin(w0);
   const double alpha =
       sw / 2.0 * std::sqrt((A + 1.0 / A) * (1.0 / kShelfSlope - 1.0) + 2.0);
@@ -94,7 +99,7 @@ void Biquad::setLowShelf(double sr, double f0, double gainDb) {
 
 void Biquad::setPeaking(double sr, double f0, double q, double gainDb) {
   const double A = std::pow(10.0, gainDb / 40.0);
-  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sr;
+  const double w0 = omegaOf(f0, sr);
   const double cw = std::cos(w0);
   const double alpha = std::sin(w0) / (2.0 * q);
   set(1 + alpha * A, -2 * cw, 1 - alpha * A, 1 + alpha / A, -2 * cw,
@@ -109,14 +114,14 @@ void Biquad::setHighShelf(double sr, double f0, double gainDb) {
 }
 
 void Biquad::setLowPass(double sr, double f0, double q) {
-  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sr;
+  const double w0 = omegaOf(f0, sr);
   const double cw = std::cos(w0);
   const double alpha = std::sin(w0) / (2.0 * q);
   set((1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
 }
 
 void Biquad::setHighPass(double sr, double f0, double q) {
-  const double w0 = 2.0 * juce::MathConstants<double>::pi * f0 / sr;
+  const double w0 = omegaOf(f0, sr);
   const double cw = std::cos(w0);
   const double alpha = std::sin(w0) / (2.0 * q);
   set((1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);

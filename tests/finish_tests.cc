@@ -30,6 +30,7 @@
 #include "../src/master_report.h"
 #include "../src/session_io.h"
 #include "../src/stack_node.h"
+#include "stub_plugin_instance.h"
 #include "test_utils.h"
 
 namespace celestrian {
@@ -588,7 +589,7 @@ class FinishTests : public juce::UnitTest {
           dynamic_cast<dsp::FinishSlot*>(clip->fxChain()->slots()[4].get());
       clip_finish->enabled.store(true);
       test_utils::renderBlock(*clip, 512, 0);
-      expectEquals(clip->fxChain()->finishLatencySamples(),
+      expectEquals(clip->fxChain()->totalLatencySamples(),
                    clip_finish->finish.lookaheadSamples(),
                    "a clip's Finish delays once");
     }
@@ -600,7 +601,7 @@ class FinishTests : public juce::UnitTest {
       auto* slot = chain->slots()[4].get();
       expectEquals(juce::String(slot->typeId()), juce::String("finish"));
       expect(chain->liveFinish() == nullptr, "off by default");
-      expectEquals(chain->finishLatencySamples(), 0, "off: no delay");
+      expectEquals(chain->totalLatencySamples(), 0, "off: no delay");
       expect(slot->setParam("amount", 7.0) && slot->setParam("target", -40.0));
       expect(!slot->setParam("ratio", 2.0), "unknown key refused");
       slot->enabled.store(true);
@@ -688,6 +689,97 @@ class FinishTests : public juce::UnitTest {
                    "the master bus's 2 ms is part of where a take lands");
       engine.setSlotEnabled(rootId(engine), finish, false);
       expectEquals(compensation(), before, "off: the device's alone");
+    }
+
+    beginTest("Engine: a master plugin's delay joins it too, and comes off a "
+              "bounce's head");
+    {
+      const juce::File dir = test_utils::freshTempDir("master_latency");
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      const auto compensation = [&] {
+        return (int)(double)engine.getGraphState()
+            .getProperty("perf", juce::var())
+            .getProperty("latencyCompensationSamples", -1.0);
+      };
+      // The stub delays nothing it says it delays: what is measured here
+      // is what the engine takes off for it.
+      const std::vector<float> content = mixNoise(22050, 0.1f);
+      const juce::String clip = addNode(engine, "clip");
+      expect(engine.importAudio(
+                 clip, writeStereo(dir, "mix.wav", content).getFullPathName(), 0),
+             "imported");
+      rig.drive(1024, nullptr, RigInput::Silence);
+      const int before = compensation();
+      const auto bounce = [&](const char* name) {
+        const juce::File wav = dir.getChildFile(name);
+        expect(engine.bounce(rootId(engine), wav.getFullPathName()), "bounced");
+        return readWav(wav);
+      };
+      const juce::AudioBuffer<float> plain = bounce("plain.wav");
+
+      auto* root = engine.findNodeByUuidForTest(rootId(engine));
+      auto slots = root->fxChain()->slots();
+      auto plugin = test_utils::makeStubGainSlot(1.0f);
+      auto* slot = plugin.get();
+      slots.push_back(std::move(plugin));
+      std::unique_ptr<dsp::FxChain> old(root->exchangeFxChain(
+          dsp::FxChain::makeFromSlots(std::move(slots)).release()));
+      root->fxChain()->prepare(SR);
+      expectEquals(compensation(), before, "off: the device's alone");
+      slot->enabled.store(true);
+      const int delay = test_utils::StubPluginInstance::kLatency;
+      expectEquals(compensation(), before + delay, "on: the plugin's too");
+
+      const juce::AudioBuffer<float> file = bounce("late.wav");
+      float worst = 0.0f;
+      for (int i = 0; i < 20000; ++i)
+        worst = std::max(worst, std::abs(file.getSample(0, i) -
+                                         plain.getSample(0, i + delay)));
+      expect(worst < 1e-6f, "the file starts the delay in (worst " +
+                                juce::String(worst) + ")");
+    }
+
+    beginTest("Engine: a bounce does not depend on what played before it");
+    {
+      const juce::File dir = test_utils::freshTempDir("finish_fresh");
+      const std::vector<float> loud = mixNoise(44100, 0.6f, 3);
+      const std::vector<float> quiet = mixNoise(44100, 0.02f, 9);
+      const juce::File loud_wav = writeStereo(dir, "loud.wav", loud);
+      const juce::File quiet_wav = writeStereo(dir, "quiet.wav", quiet);
+      // The quiet stem alone through the master, after `played` seconds
+      // of the loud mix.
+      const auto stem = [&](int played, const char* name) {
+        EngineRig rig;
+        AudioEngine& engine = rig.engine;
+        const juce::String a = addNode(engine, "clip");
+        const juce::String b = addNode(engine, "clip");
+        expect(engine.importAudio(a, loud_wav.getFullPathName(), 0) &&
+                   engine.importAudio(b, quiet_wav.getFullPathName(), 0),
+               "imported");
+        rig.drive(1024, nullptr, RigInput::Silence);
+        const juce::String root = rootId(engine);
+        engine.setSlotEnabled(root, slotIdOf(engine, root, "finish"), true);
+        if (played > 0) {
+          if (!engine.isPlaying()) engine.togglePlayback();
+          rig.drive((int64_t)SR * played, nullptr, RigInput::Silence);
+          engine.togglePlayback();
+          rig.drive(1024, nullptr, RigInput::Silence);
+        }
+        engine.toggleMute(a);
+        const juce::File wav = dir.getChildFile(name);
+        expect(engine.bounce(root, wav.getFullPathName()), "bounced");
+        return readWav(wav);
+      };
+      const juce::AudioBuffer<float> fresh = stem(0, "fresh.wav");
+      const juce::AudioBuffer<float> after = stem(12, "after.wav");
+      const int common = std::min(fresh.getNumSamples(), after.getNumSamples());
+      expect(common >= 44100, "the whole loop");
+      expect(rmsOf(fresh.getReadPointer(0), 44100) > 1e-3f, "with the stem in it");
+      float worst = 0.0f;
+      for (int i = 0; i < 44100; ++i)
+        worst = std::max(worst, std::abs(after.getSample(0, i) - fresh.getSample(0, i)));
+      expect(worst < 1e-4f, "the same file (worst " + juce::String(worst, 6) + ")");
     }
 
     beginTest("Engine: a bounce measures first, renders held, starts on its top");

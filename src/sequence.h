@@ -289,7 +289,7 @@ struct Sequence {
     if (cand_count == 0) return (step + 1) % n;
     if (cand_count == 1) return cand_to[0];
     branched = true;
-    int64_t r = (int64_t)(draw(seed, visit) % (uint32_t)weight_sum);
+    int64_t r = (int64_t)((uint64_t)draw(seed, visit) % (uint64_t)weight_sum);
     for (int c = 0; c < cand_count; ++c) {
       if (r < cand_weight[c]) return cand_to[c];
       r -= cand_weight[c];
@@ -520,6 +520,18 @@ struct Sequence {
   // it counts: the bridge sends samples, the files Q. (A template keys
   // its gates by child index instead and reads them itself.)
 
+  /** The longest a step or a fade is read as: kMaxVisits of them still
+   * sum far inside an int64_t. */
+  static constexpr double kMaxLengthSamples = 1.0e12;
+
+  /** A length field in samples: 0 when it is absent, not finite or past
+   * kMaxLengthSamples — so a step of such a length is dropped, or
+   * refused, as one without a length is. */
+  static int64_t samplesFromVar(const juce::var& v) {
+    const double d = (double)v;
+    return std::abs(d) <= kMaxLengthSamples ? (int64_t)d : 0;
+  }
+
   static juce::var successorsVar(const Step& st) {
     juce::Array<juce::var> next;
     for (const auto& s : st.next) {
@@ -540,8 +552,12 @@ struct Sequence {
     if (auto* next = step_var.getProperty("next", juce::var()).getArray()) {
       for (const auto& next_var : *next) {
         Successor successor;
-        successor.to = (int)next_var.getProperty("to", -1);
-        successor.weight = (int)next_var.getProperty("w", 1);
+        // Judged as doubles: one past an int's range has no int to read.
+        const double to = (double)next_var.getProperty("to", -1);
+        const double weight = (double)next_var.getProperty("w", 1);
+        const auto fits = [](double v) { return std::abs(v) <= 2147483647.0; };
+        successor.to = fits(to) ? (int)to : -1;
+        successor.weight = fits(weight) ? (int)weight : 0;
         if (successor.to < 0 || successor.to >= step_count ||
             successor.weight <= 0) {
           ++left_out;
@@ -631,7 +647,8 @@ struct Sequence {
         seq->steps.push_back(std::move(step));
       }
     }
-    seq->seed = (uint32_t)(int64_t)(double)object->getProperty("seed");
+    const double seed = (double)object->getProperty("seed");
+    seq->seed = std::abs(seed) <= kMaxLengthSamples ? (uint32_t)(int64_t)seed : 0;
     if (auto* gates = object->getProperty("gates").getDynamicObject()) {
       for (const auto& gate : gates->getProperties()) {
         seq->gates.push_back({gate.name.toString(), maskFromBits(gate.value)});

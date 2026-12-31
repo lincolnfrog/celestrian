@@ -200,7 +200,9 @@ std::vector<Method> engineMethods(Services s) {
           "seekTransport", 1,
           [e](const auto& args) -> juce::var {
             AudioEngine::SeekResult applied;
-            if (!e->seekTransport((double)args[0], optSamples(args, 1),
+            const auto advance = samplesOf(args[0]);
+            if (!advance.has_value()) return juce::var(false);
+            if (!e->seekTransport((double)*advance, optSamples(args, 1),
                                   &applied)) {
               return juce::var(false);
             }
@@ -340,8 +342,10 @@ std::vector<Method> engineMethods(Services s) {
       // the engine snaps it to the Q grid, Q11).
       boolMethod("importAudio", 3,
                  [e](const auto& args) {
-                   return e->importAudio(args[0].toString(), args[1].toString(),
-                                         (int64_t)(double)args[2]);
+                   const auto origin = samplesOf(args[2]);
+                   return origin.has_value() &&
+                          e->importAudio(args[0].toString(), args[1].toString(),
+                                         *origin);
                  }),
       // THE REPORT (docs/mastering.md §2): what the offline meter reads
       // of an audio file, with the three-tier verdict; false when the
@@ -468,11 +472,13 @@ std::vector<Method> engineMethods(Services s) {
       // Mixer
       voidMethod("setNodePan", 2,
                  [e](const auto& args) {
-                   e->setNodePan(args[0].toString(), (double)args[1]);
+                   if (const auto pan = numberOf(args[1]))
+                     e->setNodePan(args[0].toString(), *pan);
                  }),
       voidMethod("setNodeGain", 2,
                  [e](const auto& args) {
-                   e->setNodeGain(args[0].toString(), (double)args[1]);
+                   if (const auto gain = numberOf(args[1]))
+                     e->setNodeGain(args[0].toString(), *gain);
                  }),
       voidMethod("toggleSolo", 1,
                  [e](const auto& args) { e->toggleSolo(args[0].toString()); }),
@@ -494,8 +500,9 @@ std::vector<Method> engineMethods(Services s) {
                  }),
       voidMethod("setSlotParam", 4,
                  [e](const auto& args) {
-                   e->setSlotParam(args[0].toString(), args[1].toString(),
-                                   args[2].toString(), (double)args[3]);
+                   if (const auto value = numberOf(args[3]))
+                     e->setSlotParam(args[0].toString(), args[1].toString(),
+                                     args[2].toString(), *value);
                  }),
       boolMethod("moveChainSlot", 3,
                  [e](const auto& args) {
@@ -532,9 +539,10 @@ std::vector<Method> engineMethods(Services s) {
       // update that coalesces into the gesture's undo entry).
       boolMethod("setLoopPoints", 3,
                  [e](const auto& args) {
-                   return e->setLoopPoints(args[0].toString(),
-                                           (juce::int64)args[1],
-                                           (juce::int64)args[2],
+                   const auto start = samplesOf(args[1]);
+                   const auto end = samplesOf(args[2]);
+                   if (!start.has_value() || !end.has_value()) return false;
+                   return e->setLoopPoints(args[0].toString(), *start, *end,
                                            flagArg(args, 3));
                  }),
       boolMethod("setSegments", 2,
@@ -545,8 +553,10 @@ std::vector<Method> engineMethods(Services s) {
                      for (int i = 0; i + 1 < flat->size() &&
                                      m.n < timing::TimeMap::kMaxSegments;
                           i += 2) {
-                       m.segs[m.n++] = {(int64_t)(double)(*flat)[i],
-                                        (int64_t)(double)(*flat)[i + 1]};
+                       const auto start = samplesOf((*flat)[i]);
+                       const auto end = samplesOf((*flat)[i + 1]);
+                       if (!start.has_value() || !end.has_value()) return false;
+                       m.segs[m.n++] = {*start, *end};
                      }
                    }
                    return e->setSegments(args[0].toString(), m,
@@ -558,21 +568,16 @@ std::vector<Method> engineMethods(Services s) {
       // refused. Samples round to the nearest.
       boolMethod("setTiming", 2,
                  [e](const auto& args) {
-                   const double shift = (double)args[1];
-                   if (!std::isfinite(shift)) {
+                   const auto shift = samplesOf(args[1]);
+                   if (!shift.has_value()) {
                      juce::Logger::writeToLog(
                          "setTiming refused - the shift is not a number");
                      return false;
                    }
-                   std::optional<int64_t> top;
-                   if (args.size() > 2 &&
-                       (args[2].isDouble() || args[2].isInt() ||
-                        args[2].isInt64())) {
-                     const double t = (double)args[2];
-                     if (std::isfinite(t) && t >= 0) top = std::llround(t);
-                   }
-                   return e->setTiming(args[0].toString(), std::llround(shift),
-                                       top, flagArg(args, 3));
+                   auto top = optSamples(args, 2);
+                   if (top.has_value() && *top < 0) top.reset();
+                   return e->setTiming(args[0].toString(), *shift, top,
+                                       flagArg(args, 3));
                  }),
       // MIC ALIGNMENT (docs/mic_align.md §4): (groupUuid, referenceUuid?,
       // maxLagMs?) → the measurement report, or false refused.
@@ -616,15 +621,13 @@ std::vector<Method> engineMethods(Services s) {
       // non-finite count is refused; samples round to the nearest.
       boolMethod("setAlign", 3,
                  [e](const auto& args) {
-                   const bool numeric = args[1].isDouble() || args[1].isInt() ||
-                                        args[1].isInt64();
-                   const double a = numeric ? (double)args[1] : 0.0;
-                   if (!numeric || !std::isfinite(a)) {
+                   const auto a = samplesOf(args[1]);
+                   if (!a.has_value()) {
                      juce::Logger::writeToLog(
                          "setAlign refused - the alignment is not a number");
                      return false;
                    }
-                   return e->setAlign(args[0].toString(), std::llround(a),
+                   return e->setAlign(args[0].toString(), *a,
                                       (bool)args[2], flagArg(args, 3));
                  }),
       boolMethod(
