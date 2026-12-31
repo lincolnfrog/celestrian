@@ -5,14 +5,13 @@
 // tail, written as a stereo float WAV at the device rate. Message thread
 // only; the device callback is detached for the render.
 
-#include "../audio_engine.h"
-
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../dsp/synth_slot.h"
 #include "../graph_snapshot.h"
