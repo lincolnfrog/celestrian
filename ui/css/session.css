@@ -1906,44 +1906,76 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 /* (The fx chip that opens it: the chips, §11.) */
 /* Rack internals: the synthetic `.lane.lane-fx` row (grid template from
    .lane) holds an EFFECTS label rail (.fx-rail) and a wrapping row of
-   .fx-card panels — one per rack slot (EQ/COMP/ECHO/VERB). Each card:
-   .fx-card-head (title + power toggle + gain-reduction readout), an
-   .fx-viz canvas (fx_viz.js draws the curve), then .fx-param rows —
-   name | range slider | value, on a 4ch/1fr/6ch grid. `.off` cards dim
-   their params; an active card's title lights tape-amber. */
+   .fx-card panels — one per rack slot (EQ/COMP/ECHO/VERB/FINISH), the
+   synth's and the VST3 chips.
+
+   ONE CARD, ONE SET OF CONTROLS. Every card is the same four bands, top
+   to bottom, so the row reads as one rack whatever is in it:
+     .fx-card-head  power · TITLE · a readout or a switch
+     .fx-viz        the 54px display (a canvas, fx_viz.js; the synth's
+                    is .fx-well, its arp's lamps)
+     .fx-knobs      the controls, one row
+   and every control is the synth drawer's: a .synth-dial for an amount,
+   .synth-pill for one of a few named choices (stacked, a three-way
+   switch: .fx-choice), .synth-toggle for on / off, .synth-tool for an
+   action. So every card is the same height, and heads, displays and
+   dials line up along the row. A card is as wide as its dials need
+   (--fx-dials) and takes its share of the row from there.
+   `.off` cards dim their controls; an active card's title lights
+   tape-amber. */
 .fx-rail {
+    position: relative; /* anchors .fx-picker */
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    align-self: flex-start;
     justify-content: flex-end;
-    padding: 10px 10px 0 0;
+    gap: 10px;
+    padding: 8px 10px 0 0;
+}
+.fx-rail-label {
     font-size: 0.62rem;
     letter-spacing: 0.14em;
     color: var(--text-dim);
 }
 .fx-body {
-    position: relative; /* anchors .fx-picker */
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
     background: var(--panel);
     border-radius: 12px;
     padding: 8px;
 }
 .fx-card {
-    flex: 1;
-    min-width: 148px;
+    --fx-dials: 3;
+    flex: var(--fx-dials) 1 calc(var(--fx-dials) * 32px + 22px);
+    min-width: calc(var(--fx-dials) * 32px + 22px);
+    max-width: calc(var(--fx-dials) * 64px + 22px);
+    display: flex;
+    flex-direction: column;
     background: var(--lane);
     border: 1px solid var(--lane-line);
     border-radius: 10px;
     padding: 8px 10px;
 }
-.fx-card.off .fx-param { opacity: 0.35; }
+/* (The EQ's readouts are the longest; Finish's head carries its
+   loudness; the compressor's switch is a dial and a half.) */
+.fx-card[data-fx="eq"] { --fx-dials: 6; }
+.fx-card[data-fx="echo"] { --fx-dials: 5; }
+.fx-card[data-fx="finish"] { --fx-dials: 4.75; }
+.fx-card[data-fx="compressor"],
+.fx-card[data-fx="synth"],
+.fx-card[data-fx="vst3"] { --fx-dials: 4; }
+.fx-card.off .fx-param,
+.fx-card.off .fx-well,
+.fx-card.off .fx-synth-foot { opacity: 0.5; }
 .fx-card-head {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-height: 26px;
     margin-bottom: 6px;
 }
+.fx-card-head .fx-toggle { margin-left: auto; }
 .fx-title {
     font-weight: 700;
     font-size: 0.72rem;
@@ -1952,6 +1984,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .fx-card:not(.off) .fx-title { color: var(--tape); }
 .fx-power {
+    flex: none;
     width: 26px; height: 26px;
     border-radius: 50%;
     padding: 0;
@@ -1959,9 +1992,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 .fx-power.on { color: var(--ground); background: var(--tape); border-color: var(--tape); }
-.fx-viz {
+.fx-viz,
+.fx-well {
     display: block;
     width: 100%;
+    flex: none;
     height: 54px;
     background: var(--ground);
     border-radius: 6px;
@@ -1973,6 +2008,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--rec);
     min-width: 6ch;
     text-align: right;
+    white-space: nowrap;
 }
 /* Finish's head readout: the output's loudness (docs/master_bus.md). */
 .fx-lufs {
@@ -1983,45 +2019,64 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     text-align: right;
     white-space: nowrap;
 }
-.fx-param {
-    display: grid;
-    grid-template-columns: 4ch 1fr 6ch;
-    align-items: center;
-    gap: 6px;
-    margin: 3px 0;
+/* The dials' row and the pills' row. A dial here is the drawer's small
+   one (its arp's), so a card's row and the drawer's are the same size. */
+.fx-knobs {
+    display: flex;
+    justify-content: space-around;
+    align-items: flex-start;
+    gap: 2px;
+    min-height: 56px;
 }
+.fx-knobs .synth-dial { flex: 1 1 0; }
+.fx-knobs .synth-knob { width: 28px; height: 28px; }
+.fx-knobs .synth-knob::before { inset: 3px; }
+.fx-knobs .synth-knob-tick { height: 10px; }
+/* (The synth's learn mode marks its own dials, not a card's.) */
+.fx-card .synth-knob-ghost { display: none; }
 .fx-param.inactive { opacity: 0.4; }  /* e.g. the echo's time while synced */
-.fx-param-name { font-size: 0.62rem; color: var(--text-dim); }
-.fx-param-value { font-size: 0.62rem; color: var(--text); text-align: right; white-space: nowrap; }
-.fx-param input[type="range"] {
-    width: 100%;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--tape);
-    background: transparent;
+.fx-param-value { color: var(--text-dim); }
+/* One of a few named choices: a three-way switch, as tall as a dial. */
+.fx-choice {
+    flex: 1.4 1 0;
+    flex-direction: column;
+    align-self: stretch;
+    justify-content: center;
+    gap: 2px;
+}
+.fx-choice .synth-pill {
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 14px;
 }
 /* VST3 chips and the plugin picker (docs/vst3.md): a .fx-vst3 chip is a
-   compact .fx-card — head only (power, name = open the editor, badge,
-   remove); the plugin's real UI lives in its native floating window.
-   The picker is the "+" chip's popover. */
-.fx-card.fx-vst3 {
-    flex: 0 0 auto;
-    min-width: 0;
-    align-self: flex-start;
-}
-.fx-card.fx-vst3 .fx-card-head { margin-bottom: 0; }
+   card like the others — in its display, what it is and its badge; in
+   its control row, the way into the plugin's real UI, which lives in its
+   native floating window. The picker is the "+"'s popover. */
 .fx-vst3-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
     background: none;
     border: none;
+    box-shadow: none;
     cursor: pointer;
     padding: 2px 2px;
 }
+.fx-vst3-kind { font-size: 10px; letter-spacing: 0.14em; color: var(--text-dim); }
+.fx-vst3-foot { align-items: center; justify-content: flex-end; }
 .fx-card.fx-vst3.missing .fx-vst3-name {
     color: var(--rec);
     text-decoration: line-through;
     cursor: default;
 }
-.fx-vst3-badge { font-size: 0.62rem; color: var(--text-dim); }
+.fx-vst3-badge { font-size: 10px; color: var(--amber-bright); min-height: 12px; }
+.fx-card.fx-vst3.missing .fx-vst3-badge { color: var(--rec); }
 /* Loaded but bypassed (it will not run in stereo): the name still opens
    its editor, so only the badge warns and the name dims. */
 .fx-card.fx-vst3.unsupported .fx-vst3-name { color: var(--text-dim); }
@@ -2035,10 +2090,10 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .fx-remove:hover { color: var(--rec); }
 .fx-add {
     flex: 0 0 auto;
-    align-self: flex-start;
-    min-width: 34px; height: 34px;
-    border: 1px dashed var(--lane-line);
-    border-radius: 10px;
+    min-width: 26px; height: 26px;
+    padding: 0;
+    border: 1px dashed var(--line);
+    border-radius: 8px;
     background: none; color: var(--text-dim);
     cursor: pointer;
 }
@@ -2057,7 +2112,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     overflow-y: auto;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
 }
-.fx-picker-head { font-size: 0.62rem; color: var(--text-dim); padding: 2px 6px; }
+.fx-picker-head { font-size: 0.62rem; letter-spacing: 0.14em; color: var(--text-dim); padding: 4px 8px 2px; }
 .fx-picker-empty { font-size: 0.72rem; color: var(--text-dim); padding: 4px 6px; }
 .fx-picker-item {
     text-align: left;
@@ -2065,14 +2120,17 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     border: none;
     border-radius: 6px;
     color: var(--text);
-    padding: 4px 8px;
+    box-shadow: none;
+    font-size: 0.8rem;   /* the menus' row size (.creation-item, .pm-item) */
+    padding: 6px 8px;
+    white-space: nowrap;
     cursor: pointer;
 }
-.fx-picker-item:hover { background: var(--lane); }
+.fx-picker-item:hover { background: var(--lane); filter: none; }
 
 /* THE SYNTH (docs/synth.md §9.4): its card in the rack, and its drawer in
    the edit bar (§9), which the bar grows for while drawer mode is on. */
-.fx-card.fx-synth { flex: 0 0 auto; width: 248px; align-self: flex-start; }
+/* (Its card is a card: sized with the others, above.) */
 .fx-synth-name {
     flex: 1 1 auto;
     min-width: 0;
@@ -2086,7 +2144,18 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     box-shadow: none;
     padding: 2px;
 }
-.fx-synth-foot { display: flex; align-items: center; gap: 8px; }
+/* Its display: what the arp plays, over the bar's steps. */
+.fx-well {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 8px;
+}
+.fx-synth-arp-says { font-size: 10px; color: var(--amber-bright); }
+.fx-synth-arp-says.off { color: var(--text-dim); }
+.fx-well .synth-steps { flex: none; }
+.fx-synth-foot { align-items: center; justify-content: space-between; }
 .synth-tool,
 .synth-toggle,
 .synth-pill {
@@ -2228,6 +2297,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     justify-content: space-between;
 }
 .synth-arp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* A narrow window: the pills scroll in their own strip (as the sounds
+   do in the head) rather than running under the next control. */
+.synth-arp-row .synth-pills { flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
 .synth-arp .synth-steps { flex: none; }
 .synth-arp.off > :not(:first-child) { opacity: 0.5; }
 .synth-seed { margin-left: auto; }
@@ -2891,6 +2963,15 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 .audio-panel .ap-note { padding: 6px 8px; color: var(--text-dim); }
+/* A plugin's row: kind · name · maker — the name takes the slack at the
+   left (space-between alone centred it between the other two). */
+.audio-panel .plugin-row > b {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.audio-panel .plugin-row > span:last-child { font-size: 0.75rem; }
 /* The plugin registry can be hundreds of rows; the popover must not
    outgrow the window, so the list scrolls between the head and the
    scan row. (Luke Palmer, PR 1.) */
