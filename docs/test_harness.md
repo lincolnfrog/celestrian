@@ -533,8 +533,16 @@ field bug so far in one glance.
 ### Field checklist: the 1.0 session (tasks.md B9)
 
 One scripted session, run with a real interface on macOS and on
-Windows before a build is called 1.0. Every step names the ruling it
-exercises; a dump (📦) after each take is the evidence.
+Windows before a build is called 1.0 (where to get one: release.md §2).
+Every step names the ruling it exercises; a dump (📦) after each take is
+the evidence. The 📦 button shows only when the app is started with
+`--debug-ui`, and writes beside the log (`Celestrian/Logs` in the user's
+application data):
+
+```bash
+open -a Celestrian --args --debug-ui                 # macOS
+"C:\Program Files\Celestrian\Celestrian.exe" --debug-ui   # Windows
+```
 
 1. Launch to an empty session; press `R`. A track exists, is armed, and
    capture begins at the next boundary (Q17 spark, Q11).
@@ -561,5 +569,17 @@ exercises; a dump (📦) after each take is the evidence.
    group's origin (session_io, Q18 persistence).
 10. Optional interface features: turn software monitoring on for a track
     (Q20) and confirm the latency readout matches the calibration.
+11. In a new session, record a loop of four bars and set its bar count to
+    4. Q is one bar; a short take now stops at the next bar, not after
+    the whole loop (Q23).
+12. Add the synth to a new track, play its arpeggiator over the loop from
+    a MIDI keyboard, and record it. The arp stays on the grid, and the
+    take plays back as it sounded.
+13. Switch the sequencer's Record on and press pads for a minute, with
+    one take recorded on the way. Record off, then ▶ from the top: the
+    performance comes back as played (sequencer.md §17). Bounce it, save,
+    reopen, and play it again.
+14. Set the device to another sample rate and open the session: it is
+    refused, and the message names the rate to set.
 
 Any step that fails goes into tasks.md with the dump attached.

@@ -33,6 +33,14 @@ file(COPY "${SRC}/css" "${SRC}/assets"
     DIRECTORY_PERMISSIONS ${_DIR_PERMS}
 )
 
+# The licences a binary has to carry travel with the UI on every platform.
+get_filename_component(_ROOT "${SRC}" DIRECTORY)
+file(COPY "${_ROOT}/LICENSE" "${_ROOT}/THIRD_PARTY_NOTICES.txt"
+    DESTINATION "${DEST}/licenses"
+    FILE_PERMISSIONS ${_FILE_PERMS}
+    DIRECTORY_PERMISSIONS ${_DIR_PERMS}
+)
+
 # Keep bridge_http.js: the Linux Browser UI uses it in production over loopback HTTP.
 file(COPY "${SRC}/js"
     DESTINATION "${DEST}"

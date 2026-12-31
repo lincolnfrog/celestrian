@@ -1,6 +1,6 @@
 #!/bin/bash
 # Package Celestrian for macOS: sign, notarize, staple, and zip the app
-# bundle (docs/tasks.md B8). Runs AFTER scripts/full_build.sh Release.
+# bundle (docs/tasks.md B8). Runs AFTER scripts/full_build.sh dist.
 #
 #   scripts/package_macos.sh                 sign + notarize + zip
 #   scripts/package_macos.sh --sign-only     sign + zip (no notarization)
@@ -23,7 +23,7 @@ APP="build/Celestrian_artefacts/Release/Celestrian.app"
 [ -d "$APP" ] || APP="build/Celestrian_artefacts/Celestrian.app"
 if [ ! -d "$APP" ]; then
     echo "ERROR: no Release bundle at build/Celestrian_artefacts/Release/Celestrian.app"
-    echo "       run scripts/full_build.sh Release first"
+    echo "       run scripts/full_build.sh dist first"
     exit 1
 fi
 if [ -z "${CELESTRIAN_SIGN_IDENTITY:-}" ]; then
@@ -36,6 +36,14 @@ ENTITLEMENTS="scripts/celestrian.entitlements"
 OUT_DIR="dist"
 ZIP="$OUT_DIR/Celestrian-${VERSION}-macos.zip"
 mkdir -p "$OUT_DIR"
+
+ARCHS="$(lipo -archs "$APP/Contents/MacOS/Celestrian")"
+echo "Version $VERSION, for: $ARCHS"
+case "$ARCHS" in
+    *arm64*x86_64*|*x86_64*arm64*) ;;
+    *) echo "WARNING: this build runs on $ARCHS Macs only;" \
+            "scripts/full_build.sh dist builds for both kinds" ;;
+esac
 
 echo "=== Signing $APP as $CELESTRIAN_SIGN_IDENTITY ==="
 # Hardened runtime + the entitlements notarization requires for an app

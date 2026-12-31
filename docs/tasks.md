@@ -173,6 +173,11 @@ Nothing in Tier D is required for 1.0.
   Preferences panel ✅ 2026-09-02: the transport's gear opens the one
   panel — audio device pickers, latency calibration, the projects root
   (`chooseProjectsRoot` / `setProjectsRoot`; ui/js/preferences.js).
+  Release path ✅ 2026-12-31 (release.md): one version line, the app
+  icon, macOS builds for both architectures from macOS 12, a Windows exe
+  that needs no C++ redistributable, third-party notices in the app,
+  signing by Azure or a USB token, and a workflow that builds, installs
+  and launches both packages.
   Still open: the owner's certificates and a first notarized build;
   crash-safe project mirroring verified in the field.
 - [ ] **B9 — Field checklist for 1.0.** One scripted session (the 1.0
@@ -636,9 +641,8 @@ records nothing).
 
 **UI and shipping.**
 
-- [ ] **The app loads its fonts from Google Fonts** (`ui/index.html`).
-  A shipped app must not need the network to draw text. Done: the two
-  families ship with the app behind a local `@font-face`.
+- [x] **The app loads its fonts from Google Fonts** ✅ 2026-12 (PR 19):
+  the two families ship with the app (`ui/assets/fonts`).
 - [ ] **The ＋ Track row falls below the fold at 1280×720** once a group
   of three and the edit bar are up, so a drag-out needs a scroll first.
   Done: the drop target is reachable without scrolling, or the lanes

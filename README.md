@@ -1,6 +1,6 @@
 # Celestrian
 
-An open-source Digital Audio Workstation (DAW) built with JUCE and modern web technologies.
+A loop recorder that grows into a song. No tempo, no click: the first loop you play sets the bar, and everything after it locks to that. Open source, for macOS and Windows, built with JUCE and a web UI.
 
 ## Getting Started
 
@@ -52,13 +52,13 @@ cmake --build build --target CelestrianTests
 
 ### Packaging a release
 
-After a Release build (`scripts/full_build.sh Release` or `scripts\build.cmd`):
+The whole path, certificates included, is in [docs/release.md](docs/release.md). In short, after `scripts/full_build.sh dist` (macOS, both architectures) or `scripts\build.cmd` (Windows):
 
 ```bash
 scripts/package_macos.sh
 ```
 
-signs with `CELESTRIAN_SIGN_IDENTITY`, notarizes through the keychain profile in `CELESTRIAN_NOTARY_PROFILE`, staples, and writes `dist/Celestrian-<version>-macos.zip` (`--sign-only` skips notarization). On Windows, `scripts\package_windows.cmd` signs with `CELESTRIAN_SIGN_PFX` / `CELESTRIAN_SIGN_PASSWORD` and builds `dist\Celestrian-<version>-windows-setup.exe` with Inno Setup (`--no-sign` for an unsigned installer). Certificates and passwords live only in your environment, never in the repo.
+signs with `CELESTRIAN_SIGN_IDENTITY`, notarizes through the keychain profile in `CELESTRIAN_NOTARY_PROFILE`, staples, and writes `dist/Celestrian-<version>-macos.zip` (`--sign-only` skips notarization). On Windows, `scripts\package_windows.cmd` signs with Azure Artifact Signing, a USB token or a certificate file and builds `dist\Celestrian-<version>-windows-setup.exe` with Inno Setup (`--no-sign` for an unsigned installer). Certificates and passwords live only in your environment, never in the repo.
 
 ## Development
 

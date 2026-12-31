@@ -8,7 +8,9 @@ class CelestrianApplication : public juce::JUCEApplication {
   CelestrianApplication() {}
 
   const juce::String getApplicationName() override { return "Celestrian"; }
-  const juce::String getApplicationVersion() override { return "0.1.0"; }
+  const juce::String getApplicationVersion() override {
+    return CELESTRIAN_VERSION;  // CMakeLists.txt, project()
+  }
   // MUST stay true: the plugin scan re-launches this executable as its
   // worker. Under single-instance enforcement JUCE would hand the
   // worker's command line to the running app and the child would exit
@@ -39,6 +41,8 @@ class CelestrianApplication : public juce::JUCEApplication {
     logFile.deleteFile();  // Wipe previous run's logs
     fileLogger.reset(new juce::FileLogger(logFile, "Celestrian Debug Log"));
     juce::Logger::setCurrentLogger(fileLogger.get());
+    juce::Logger::writeToLog(getApplicationName() + " " +
+                             getApplicationVersion());
 
     mainWindow.reset(new MainWindow(getApplicationName()));
   }
