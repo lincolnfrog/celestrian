@@ -173,8 +173,23 @@ five gains and the two reductions; a track its source trim is acting
 on shows a red tick down its rail's right edge (`.rail-trim`). Fractal as
 everything else: a clip's chain shapes its own playback, a stack's
 chain shapes the summed group, so stack reverb wets the whole kit. A
-held slider is never overwritten by the 50 ms tick (display law 2,
+held dial is never overwritten by the 50 ms tick (display law 2,
 applied to inputs).
+
+**One card, one set of controls** (2026-12-31). Every card in the row —
+a built-in, the synth's, a VST3 slot's — is the same three bands: a
+head (power · title · a readout or a switch), a 54 px display, and one
+row of controls; so the cards are one height and their displays and
+dials line up. The controls are the synth drawer's own (synth.md §9.4):
+an amount is a dial (drag up, ⇧ finer, ↑ / ↓, double-click for where it
+starts), one of a few named choices is a stack of pills (the
+compressor's feel), an on / off is a lit switch in the head (the echo's
+PONG), an action is a small button (Edit). A stepped amount stays a
+dial and reads its step (the echo's sync: `free`, `Q/2` … `Q/16`, named
+as the arp names its steps). The row's ＋ sits in its rail beside
+EFFECTS, so the cards keep the row. A card's width follows its dial
+count; the five built-ins fit one row at 1280 px, and past that the row
+wraps.
 
 **The four built-ins** (`src/dsp/effects.h`, rebuilt 2026-12-03) aim
 for simple and great-sounding over feature lists:

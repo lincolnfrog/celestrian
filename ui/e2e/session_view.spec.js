@@ -442,9 +442,11 @@ test.describe('Rails (one stack: Clip A 2Q, Clip B 3Q, Clip C 1Q)', () => {
 
         const popovers = [
             ['creation menu', page.locator('#create-track-btn'), '.creation-menu'],
+            // (Before the rail's own menus: those drop over the rail of
+            // the effects row under them, where the picker's ＋ is.)
+            ['plugin picker', page.locator('.lane-fx .fx-add'), '.fx-picker'],
             ['take list', clip.locator('.take-btn'), '.take-menu'],
             ['input menu', clip.locator('.input-btn'), '.input-menu'],
-            ['plugin picker', page.locator('.lane-fx .fx-add'), '.fx-picker'],
             ['successors', page.locator('.lane-seq .seq-hcell .seq-next'), '.seq-next-pop'],
             ['fades', page.locator('.lane-seq .seq-hcell .seq-hlen'), '.seq-fade-pop'],
         ];
@@ -774,42 +776,93 @@ test.describe('Effects rack', () => {
         expect(await width('clip-1')).toBe(await width('clip-2'));
 
         // Amount to 0: nothing is trimmed any more.
-        await card.locator('input[data-key="amount"]').fill('0');
+        // (Down past its foot.)
+        await dragBy(page,
+            await centreOf(card.locator('.fx-param[data-key="amount"] .synth-knob')),
+            0, { dy: 200 });
+        await expect.poll(async () => (await chainOf(page, 'stack-1')).finish.amount).toBe(0);
         await expect(tick).not.toHaveClass(/\bon\b/);
         await expect(card.locator('.fx-param-value').first()).toHaveText('0%');
     });
 
-    test('a slider held by the mouse keeps its value AND its label until the release, wherever that lands', async ({ page }) => {
+    test('a dial held by the mouse keeps its value AND its label until the release, wherever that lands', async ({ page }) => {
         await laneOf(page, 'clip-1').locator('.fx-btn').click();
         const card = page.locator('.fx-card[data-fx="echo"]');
-        const slider = card.locator('input[data-key="mix"]');
-        const label = slider.locator('..').locator('.fx-param-value');
-        const feedback = card.locator('input[data-key="feedback"]');
+        const param = key => card.locator(`.fx-param[data-key="${key}"]`);
+        const knob = param('mix').locator('.synth-knob');
+        const label = param('mix').locator('.fx-param-value');
         const echo = async () => (await chainOf(page, 'clip-1')).echo;
-        const box = await slider.boundingBox();
+        const at = await centreOf(knob);
         expect((await echo()).mix).toBeLessThan(1);
-        // Press the slider, drag it to its right end and hold it there:
+        // Press the dial, drag it up past its top and hold it there:
         // the value streams to the backend and the label reads it.
-        const y = box.y + box.height / 2;
-        await page.mouse.move(box.x + box.width / 2, y);
-        await page.mouse.down();
-        await page.mouse.move(box.x + box.width + 20, y, { steps: 4 });
+        await dragBy(page, at, 0, { dy: -200, hold: true });
         await expect.poll(async () => (await echo()).mix).toBe(1);
-        expect([await slider.inputValue(), await label.textContent()]).toEqual(['1', '100%']);
+        await expect(knob).toHaveAttribute('aria-valuenow', '1');
+        await expect(label).toHaveText('100%');
         // The engine's values change under the hand (an undo, another
-        // surface). The slider beside it follows at once — a poll has
+        // surface). The dial beside it follows at once — a poll has
         // patched — and the held one, with its label, does not move.
         const slot = (await echo()).slot;
         await call(page, 'setSlotParam', 'clip-1', slot, 'mix', 0.1);
         await call(page, 'setSlotParam', 'clip-1', slot, 'feedback', 0.33);
-        await expect(feedback).toHaveValue('0.33');
-        await expect(slider).toHaveValue('1');
+        await expect(param('feedback').locator('.fx-param-value')).toHaveText('33%');
+        await expect(knob).toHaveAttribute('aria-valuenow', '1');
         await expect(label).toHaveText('100%');
-        // Let go well below the slider: the hold is over all the same.
-        await page.mouse.move(box.x + box.width + 20, y + 120, { steps: 4 });
-        await page.mouse.up();
-        await expect(slider).toHaveValue('0.1');
+        // Let go: the hold is over, and the dial reads the engine again.
+        await release(page);
+        await expect(knob).toHaveAttribute('aria-valuenow', '0.1');
         await expect(label).toHaveText('10%');
+    });
+
+    test('one set of controls: a card\'s dial steps with the arrows and rests on a double-click; a choice is a pill, a switch lights', async ({ page }) => {
+        await laneOf(page, 'clip-1').locator('.fx-btn').click();
+        const row = page.locator('.lane-fx');
+        const chain = () => chainOf(page, 'clip-1');
+        const param = (fx, key) =>
+            row.locator(`.fx-card[data-fx="${fx}"] .fx-param[data-key="${key}"]`);
+
+        // A dial: the arrows step it by its own step, a double-click
+        // puts it back where it starts.
+        const low = param('eq', 'low').locator('.synth-knob');
+        await low.focus();
+        await page.keyboard.press('ArrowUp');
+        await expect.poll(async () => (await chain()).eq.low).toBe(0.5);
+        await expect(param('eq', 'low').locator('.fx-param-value')).toHaveText('+0.5 dB');
+        await low.dblclick();
+        await expect.poll(async () => (await chain()).eq.low).toBe(0);
+
+        // A stepped dial lands on its steps, and reads the choice: the
+        // echo's sync, in parts of the loop.
+        await dragBy(page, await centreOf(param('echo', 'sync').locator('.synth-knob')),
+            0, { dy: -140 });
+        await expect.poll(async () => (await chain()).echo.sync).toBe(8);
+        await expect(param('echo', 'sync').locator('.fx-param-value')).toHaveText('Q/16');
+
+        // A named choice: one pill of the three is lit.
+        const feel = param('compressor', 'character').locator('.synth-pill');
+        await expect(feel).toHaveText(['gentle', 'punch', 'squash']);
+        await expect(feel.nth(1)).toHaveClass(/\bon\b/);
+        await feel.nth(2).click();
+        await expect.poll(async () => (await chain()).compressor.character).toBe(2);
+        await expect(feel.nth(2)).toHaveClass(/\bon\b/);
+        await expect(feel.nth(1)).not.toHaveClass(/\bon\b/);
+
+        // An on / off: a switch in the card's head.
+        const pong = param('echo', 'pingpong');
+        await expect(pong).not.toHaveClass(/\bon\b/);
+        await pong.click();
+        await expect.poll(async () => (await chain()).echo.pingpong).toBe(1);
+        await expect(pong).toHaveClass(/\bon\b/);
+
+        // Every card is the same three bands, so the displays and the
+        // control rows line up along the row — and at this width the
+        // five fit on one row.
+        const tops = sel => row.locator(sel).evaluateAll(
+            els => els.map(e => Math.round(e.getBoundingClientRect().top)));
+        expect(new Set(await tops('.fx-card')).size).toBe(1);
+        expect(new Set(await tops('.fx-viz')).size).toBe(1);
+        expect(new Set(await tops('.fx-knobs')).size).toBe(1);
     });
 });
 
