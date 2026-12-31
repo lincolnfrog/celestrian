@@ -9,7 +9,7 @@ import { posMod } from '../math_utils.js';
 import { assessBlowup, assessDrift, lcmAll } from '../frame_health.js';
 import { publishedMapPeriod } from '../time_map.js';
 import { publishedSequence, sequenceProgram, sequenceTotalSamples,
-         activeSequenceSamples, auditionStepOf, visitBounds }
+         activeSequenceSamples, auditionStepOf, livePhaseOf, visitBounds }
     from '../sequence_program.js';
 import { EPS } from './tiling.js';
 import { scopeMembers, subtreeRec, intrinsicPeriodQ } from './published.js';
@@ -112,7 +112,8 @@ export function songQuantum(s, quantum) {
  * @param {Object} o  `holder` the stack node, or the state (the root);
  *     `innerCycleQ` the append default: one inner cycle of the scope's
  *     members; `editable` false while a take records beneath (the
- *     engine refuses the edit anyway); `anchorQ` the song's anchor in
+ *     engine refuses the edit anyway) — and while the song is being
+ *     written (`live`, §17), when its last column alone is played; `anchorQ` the song's anchor in
  *     the lane frame — the owner's origin (a group's Q18 origin, the
  *     root's song top): the playing column is the playhead folded FROM
  *     it (`phaseQ`); `songGrid` the state's (what a payload is written
@@ -124,6 +125,7 @@ export function buildSeqRow({ holder, ownerId, children, depth, quantum,
     const s = publishedSequence(holder);
     const readQ = songQuantum(s, quantum);
     const { gates, ...facts } = seqRowFacts(s, children, readQ);
+    const live = livePhaseOf(holder);
     return {
         kind: 'seq',
         id: 'seq:' + ownerId,
@@ -138,7 +140,10 @@ export function buildSeqRow({ holder, ownerId, children, depth, quantum,
         auditionStep: auditionStepOf(s),
         innerCycleQ: Math.max(1, Math.round(innerCycleQ)),
         qEstablished,
-        editable,
+        editable: editable && live !== 'waiting' && live !== 'writing',
+        taking: !editable,
+        live,
+        landing: (s && s.landing) || [],
         children: (children || []).map((c, ci) => ({
             id: c.id,
             name: c.name || '',
@@ -172,6 +177,7 @@ export function seqChipFacts(s, quantum) {
         bypassed: !!s.bypassed,
         totalQ: sequenceTotalSamples(s) / songQuantum(s, quantum),
         stepCount: s.steps.length,
+        writing: s.live === 'writing',
         auditionStep: auditionStepOf(s),
     };
 }
@@ -182,7 +188,7 @@ export function rootSeqChip(state, nodes, quantum) {
     const s = publishedSequence(state);
     if (!s) return null;
     return { ...seqChipFacts(s, quantum),
-             drift: s.bypassed ? null
+             drift: s.bypassed || s.live ? null
                  : scopeDrift(s, scopeMembers(nodes, quantum), quantum) };
 }
 
@@ -237,8 +243,12 @@ export function seqHealthAt(row, songQ) {
  * song period. The layer's `phaseQ` is the song's anchor in the lane
  * frame (`anchorQ`, buildSeqRow): the step lookup folds from the owner's
  * origin, never from the lane's zero.
+ *
+ * A song ON AIR (§17) projects its last step alone: the stack plays the
+ * jam, so a child gated off is dim across the whole frame, `frameQ`.
  */
-export function attachSeqDims(lanes, from, to, children, seq, quantum, anchorQ = 0) {
+export function attachSeqDims(lanes, from, to, children, seq, quantum, anchorQ, frameQ) {
+    if (seq.live) return attachLiveDims(lanes, from, to, children, seq, frameQ);
     const { spans, total } = programSpans(seq);
     if (!(total > 0)) return;
     const totalQ = total / quantum;
@@ -281,6 +291,23 @@ export function attachSeqDims(lanes, from, to, children, seq, quantum, anchorQ =
                               cueSegsQ: cueSegsQ.length ? cueSegsQ : null,
                               ...(fadeSegs ? { fadeSegsQ: fadeSegs } : {}),
                               ...(phaseQ ? { phaseQ } : {}) },
+                            ...(lane.seqDims || [])];
+        }
+    }
+}
+
+function attachLiveDims(lanes, from, to, children, seq, frameQ) {
+    const last = seq.steps.length - 1;
+    const childIds = new Set((children || []).map(c => c.id));
+    let off = false;
+    for (let i = from; i < to; i++) {
+        const lane = lanes[i];
+        if (childIds.has(lane.id)) {
+            const row = seq.gates && seq.gates[lane.id];
+            off = !!row && !row[last];
+        }
+        if (off && (lane.kind === 'clip' || lane.kind === 'group')) {
+            lane.seqDims = [{ periodQ: frameQ, offSegsQ: [[0, frameQ]], cueSegsQ: null },
                             ...(lane.seqDims || [])];
         }
     }
@@ -403,7 +430,7 @@ export function attachFrameHealth(lanes, state, nodes, quantum, qEstablished) {
         const own = rowOf.get(ownerId);
         if (own) own.scopeInnerQ = innerCycleOf(members);
         const s = publishedSequence(holder);
-        const drift = s && !s.bypassed ? scopeDrift(s, members, quantum) : null;
+        const drift = s && !s.bypassed && !s.live ? scopeDrift(s, members, quantum) : null;
         if (drift) {
             if (own) own.health = { ...(own.health || {}), drift };
             const lane = byId.get(ownerId);

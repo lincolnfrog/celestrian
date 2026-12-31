@@ -2,8 +2,8 @@
 
 > Status: **spec — shipped through build step 6.** Every design
 > question is ruled (S1–S22); the core, record-into-a-step, nested
-> sequences, cue steps, successor graphs + the seed, and per-step fades
-> are all in code. Companions: kernel.md, composition.md,
+> sequences, cue steps, successor graphs + the seed, per-step fades and
+> Record (§17) are all in code. Companions: kernel.md, composition.md,
 > design_language.md (I1–I9, Q1–Q18), time_maps.md.
 >
 > **Section numbers are stable.** Other docs cite `sequencer.md §2`,
@@ -11,7 +11,7 @@
 > correct citation form. Renumber nothing without fixing the callers.
 >
 > §16 records the designs that were tried and rejected. It is the only
-> backward-looking section; §0–§15 state present law.
+> backward-looking section; §0–§15 and §17 state present law.
 
 **Contents**
 
@@ -22,7 +22,7 @@
 | [6. The radio](#6-the-radio-successors-chance-and-the-seed) | [7. Where it lives](#7-where-it-lives) | [8. Round-2 questions](#8-open-questions-round-2) |
 | [9. Rulings S8–S17](#9-ruling-record-s8s17) | [10. The core](#10-the-core) | [11. Record into a step](#11-record-into-a-step-s16s19) |
 | [12. Nested sequences](#12-nested-sequences-in-the-display) | [13. Cue steps](#13-cue-steps-s20s22) | [14. Successors + the seed](#14-successor-graphs-and-the-seed) |
-| [15. Per-step fades](#15-per-step-fades-s13) | [16. Appendix](#16-appendix--alternatives-considered-and-rejected) | |
+| [15. Per-step fades](#15-per-step-fades-s13) | [16. Appendix](#16-appendix--alternatives-considered-and-rejected) | [17. Sequencer Record](#17-sequencer-record) |
 
 ---
 
@@ -280,7 +280,7 @@ on the ROOT only; nested radios are refused (§14).
 |---|---|
 | Storage | `sequence` behind one atomic pointer per StackNode; `Edit::Sequence` undoable with raw-state inverse; save format additive (`sequence` block, QTime lengths — on an island with no Q, which keeps its songs through the delete that empties it, the lengths as held, in samples: `len` / `fadeIn` / `fadeOut`, with the `grid` they are written in) |
 | Engine | `src/sequence.h` (the pure envelope, `gainAt`, `rampsOf`, `finalize`, `linearize`, and the ONE reader of a song from the wire, `fromVar`), `src/stack_node.cc` (`scopeFacts` reads the song once per phase; `childContext` re-base, gate lookup, seam-run splitting), `src/engine/map_edits.cc` (the verbs and their refusals), `src/engine/take_service.cc` (the S21 auto-target, the auto-gate), `src/engine/edit_facts.cc` (the `Sequence` applier) |
-| Bridge | `setSequence(uuid, seq)`, `toggleSequence(uuid)`, `auditionStep(uuid, step)` — three places (`protocol.js`, `bridge_dispatch.cc`, the mock) |
+| Bridge | `setSequence(uuid, seq)`, `toggleSequence(uuid)`, `auditionStep(uuid, step)`, and Record's `setSequenceRecord(uuid, on, zero?)`, `pressPad(uuid, child, on)`, `playSequence(uuid)` (§17) — three places (`protocol.js`, `bridge_dispatch.cc`, the mock) |
 | Mock | `ui/js/mock/sequence.js`, `ui/js/mock/seq_query.js`, `ui/js/mock/recording.js` |
 | VM | `ui/js/vm/sequence_rows.js` (the row and its facts `seqRowFacts`, the lanes' `seqDims` layers, frame health), `ui/js/vm/published.js` (`displayPeriodQ`), `ui/js/sequence_program.js`, `ui/js/frame_health.js` |
 | UI | `ui/js/session_view/seq_grid.js` (the grid, pips, popovers), `seq_columns.js` (which columns a row shows, the playing column), `seq_dims.js` and `lane_body.js` (dims, cue marks, fade gradients) |
@@ -291,8 +291,8 @@ on the ROOT only; nested radios are refused (§14).
 - **ONE edit surface:** the grid, expanded from a stack's `seq · NQ`
   rail chip (the fx-row pattern). The root has no rail, so its sequence
   opens from a **transport-bar chip** beside the odometer; its grid is
-  the FIRST row, over the top-level tracks. The chip hides until Q is
-  established. Rows = children, columns ∝ lenQ.
+  the FIRST row, over the top-level tracks. The chip hides until
+  there is a track. Rows = children, columns ∝ lenQ.
 - **Step verbs on column headers** (cut-band grammar): grip resize
   (whole cycles by default, ⌥ whole Q; the drag is scaled to the steps
   the row SHOWS, so on a radio — one column per reachable step — a
@@ -745,7 +745,7 @@ template in one wire shape, read by one function,
 (`src/sequence.h`): the dialects differ only in their key set
 (`kSampleKeys` — lengths in samples, the bridge; `kQKeys` — lengths in
 Q, the files) and in how a length becomes samples. It COUNTS what it
-leaves out (`Sequence::Dropped`: steps past the 64-step limit, steps
+leaves out (`Sequence::Dropped`: steps past the 256-step limit, steps
 with no length, successors that name no step of the block or carry no
 weight). The two kinds of caller differ only in what they do with that
 count: **`setSequence` is strict** — anything dropped refuses the whole
@@ -884,3 +884,116 @@ reproducible and exportable.
 on load: a stochastic sequence has no period, so it cannot contribute to
 a parent LCM. Reopening it would need the horizon total to serve as a
 period — a different rule (tasks.md C3).
+
+---
+
+## 17. Sequencer Record
+
+Performing on the pads writes the song (station.md §3; ruled Q-S1–Q-S4,
+Q-S19). Every stack's grid has a **Record** switch; the root's writes
+the island's song. Engine: `src/engine/song_record.cc`,
+`src/live_song.h`; mock: `ui/js/mock/song_record.js`.
+
+**The promise, and the test of it:** a performed song played from its
+top is the performance again, sample for sample
+(`tests/song_record_tests.cc`). The takes are the one addition: the
+replay holds each take's first pass, which the room heard live.
+
+### What writes
+
+- **A pad of the live column** (the last step) lands on the next bar
+  line, a multiple of Q from the song's top. There the live step closes
+  and a new one opens with the pad's gate changed. The presses before
+  one line make one step, and a pad pressed back before its line makes
+  none (Q-S2). Each press is one undo step.
+- **A take** opens a step where it began: its track is off in every
+  step before and on from there (Q-S3). Take and step undo together. The
+  tracks a take brings are the stack's direct children holding that take
+  and nothing else; a gate covers a whole child, so a take inside a
+  group that was already playing opens no step.
+- **Nothing else.** Mute, solo and faders are not in the song; an
+  import or an insert opens no step.
+
+The live step grows a bar at a time. Its growth is the clock's, not an
+edit: nothing is logged, and **undoing a press keeps the song's end**
+where the performance took it (`Edit::performed`).
+
+### The three states
+
+| `sequence.live` | |
+|---|---|
+| *(`songWaiting` on the stack)* | Record is on and the stack is empty: its first take starts the song |
+| `writing` | the last step is live |
+| `holding` | Record is off and the last step goes on sounding (station.md §3.2) |
+
+`sequence.landing` lists the children whose switch is still to come.
+None of it is saved.
+
+**Holding ends** at a pause, a seek, ▶ from the top, a bounce, and
+whatever changes the stack's frame (bypass, step loop, loop region,
+one-shot). A pause ends a performance too: the song closes, and the next
+play is the song's.
+
+### On air: the jam with live gates
+
+A song being written has no end, so it has no period. **While it is
+written or held the stack plays the jam**: `activeSequence()` answers
+null, so the period law, the frame, the take math and the lanes read an
+unsequenced stack, and the stack's **live gates** alone decide what
+sounds. `LiveGates` holds, per child, whether it sounds before and after
+one clock, and ramps between them with the song's own anti-pop fade
+(§5). It is published ahead of the line behind one atomic pointer and is
+a pure function of the clock (I6), so the message thread's timing never
+reaches the sound. A press nearer the line than a fade and two blocks
+lands on the line in the song, and that much late in the room.
+
+**The clock is the place in the song.** A stack's clock less its frame
+origin is the position being written; that identity is what makes the
+replay the performance.
+
+### Where writing starts
+
+- **An empty stack** waits; the first take is the song's top. A stopped
+  transport is not started.
+- **Loops and no song:** the song's top is the top of the phrase under
+  way, with everything on.
+- **A song there is:** writing goes on from its end. To keep the
+  identity above, the island is seeked by a whole number of its cycles,
+  which nobody hears, and the last step is lengthened (up to one cycle)
+  so the loops come round where they stand. A cycle past 64 bars takes a
+  jump in phase instead. A cued last step is left as it is and a new
+  step opens.
+
+Record starts a stopped transport when there is something to play.
+
+**A one-shot recorded under Record** sounds once (Q-S19): the song has
+no end for it to come round at, so its cycle is open
+(`StackNode::soundsOnce`, `kOpenEndedCycle`). One from before the song
+repeats with the jam while the song is written, and sounds once per pass
+of the finished song: the one place a replay can differ from the
+performance.
+
+### What is refused
+
+- **Record** on a song with successor arrows or a radio (station.md S2),
+  on or under a loop region, inside a one-shot or a cued song, on a song
+  over an empty stack, while another song is written, and on or off
+  under a live take.
+- **While a song is written:** its other edits, a seek, bypass, a step
+  loop, a loop region on the stack or above it, a bounce.
+
+**Pads work under a live take**, though a sequence edit does not (S26).
+That gate keeps the frame a take is played against, and on air the frame
+is the jam's whatever the song says.
+
+A song holds `Sequence::kMaxSteps` = 256 steps (`StepMask`).
+
+### The grid
+
+The switch sits beside the SEQUENCER label. While it is on, the last
+column is the instrument: red, at least a quarter of the grid wide
+however long the song has grown (`seq_columns.js`), its pads pulsing
+from the press to the line; a track's name presses its pad. The steps
+behind it are the record of it, and are not edited. Lanes gated off are
+dim across the frame, and the chip reads `● seq·NQ`. **▶ from the top**
+plays the song.

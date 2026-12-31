@@ -346,7 +346,8 @@ function pushGroupChildren(node, depth, group, ctx, scope) {
     // An ACTIVE song projects its gates onto the lanes beneath it,
     // anchored at the group's origin (attachSeqDims).
     if (song && !song.bypassed) {
-        attachSeqDims(lanes, from, lanes.length, node.nodes, song, quantum, originQ);
+        attachSeqDims(lanes, from, lanes.length, node.nodes, song, quantum, originQ,
+                      within.cycleQ);
     }
     lanes.push(addRow(node, depth + 1));
 }

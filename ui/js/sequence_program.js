@@ -181,6 +181,14 @@ export function activeSequenceSamples(holder) {
     return s && !s.bypassed && !s.live ? sequenceTotalSamples(s) : 0;
 }
 
+/** Where a holder stands with SEQUENCER RECORD (§17): 'waiting' for its
+ * first take, 'writing' its song, 'holding' the last step now that Record
+ * is off — or '' when the song plays (or there is none). */
+export function livePhaseOf(holder) {
+    if (holder && holder.songWaiting) return 'waiting';
+    return (holder && holder.sequence && holder.sequence.live) || '';
+}
+
 /** The step a published sequence auditions (§11.2), or −1. */
 export function auditionStepOf(s) {
     const i = s && Number.isInteger(s.auditionStep) ? s.auditionStep : -1;

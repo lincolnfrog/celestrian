@@ -130,7 +130,8 @@ export function deriveViewModel(state, opts = {}) {
         ? (rootSongTop(state) - frameZero) / quantum : 0;
     const song = publishedSequence(state);
     if (song && !song.bypassed) {
-        attachSeqDims(lanes, 0, lanes.length, nodes, song, quantum, rootAnchorQ);
+        attachSeqDims(lanes, 0, lanes.length, nodes, song, quantum, rootAnchorQ,
+                      frame.cycleQ);
     }
     // The root has no rail: its grid is the FIRST row, over the
     // top-level tracks, and the master rack's fx row sits above that

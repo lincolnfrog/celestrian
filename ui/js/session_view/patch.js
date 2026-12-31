@@ -65,7 +65,7 @@ function patchRootChips(vm) {
     if (seqBtn) {
         patchSeqChip(seqBtn, vm.rootSeq);
         seqBtn.classList.toggle('open', rootRowOpen(vm, 'seq'));
-        const show = vm.lanes.length && vm.qEstablished ? '' : 'none';
+        const show = vm.lanes.length ? '' : 'none';
         if (seqBtn.style.display !== show) seqBtn.style.display = show;
     }
     const fxBtn = document.getElementById('master-fx-btn');
