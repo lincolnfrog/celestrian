@@ -113,7 +113,9 @@ void AudioEngine::applyWindowRiders(const Edit& e, Edit& inv) {
     auto* node = findNodeByUuid(rider.uuid);
     if (node == nullptr) continue;
     // The inverse rider holds the node's RAW geometry, whatever its
-    // shape, and its stored top.
+    // shape, and its stored top — unless one already rides it: a window
+    // the grid's move re-landed (setIslandQuantum) holds what the edit
+    // found.
     Edit::WindowRider back;
     back.uuid = rider.uuid;
     back.start = node->getLoopStart();
@@ -123,7 +125,10 @@ void AudioEngine::applyWindowRiders(const Edit& e, Edit& inv) {
     const int64_t top_before = node->effectiveTop();
     back.setsTop = true;
     back.top = node->storedTop();
-    inv.windows.push_back(std::move(back));
+    const bool riding =
+        std::any_of(inv.windows.begin(), inv.windows.end(),
+                    [&](const auto& r) { return r.uuid == rider.uuid; });
+    if (!riding) inv.windows.push_back(std::move(back));
     if (rider.setsMap && rider.tmap.n >= 2) {
       node->setMap(rider.tmap);
     } else {
@@ -207,8 +212,11 @@ Edit AudioEngine::applyLoopPoints(Edit e) {
   }
   reconcileTopRider(node, e, inv, top_before);
   bypassRider(node, e, inv);
-  applyWindowRiders(e, inv);
+  // The riders after the grid (here, in applySegments and applyDefiner):
+  // a Q the edit moves re-lands the windows over songs, and an inverse's
+  // riders then put each back exactly.
   applyOriginAndIsland(*node, e, inv);
+  applyWindowRiders(e, inv);
   node->clearPocketVerdict();
   return inv;
 }
@@ -227,8 +235,8 @@ Edit AudioEngine::applySegments(Edit e) {
   node->setMap(e.tmap);
   reconcileTopRider(node, e, inv, top_before);
   bypassRider(node, e, inv);
-  applyWindowRiders(e, inv);
   applyOriginAndIsland(*node, e, inv);
+  applyWindowRiders(e, inv);
   node->clearPocketVerdict();
   return inv;
 }
@@ -475,5 +483,6 @@ Edit AudioEngine::applyDefiner(Edit e) {
   // No origin moves with the grid (a re-open's are ungated), so the facts
   // publish on the current generation.
   applySetsIsland(e, inv, 0);
+  applyWindowRiders(e, inv);
   return inv;
 }

@@ -593,6 +593,7 @@ std::unique_ptr<AudioNode> deserializeNode(const juce::var& v, int64_t q,
         clip->appendLoadedMidiTake(parseMidiEvents((*midi_takes)[k], q));
       }
     }
+    clip->followRateWhileEmpty(rack_rate);
     if (o->hasProperty("activeTake")) {
       clip->selectTake((int)o->getProperty("activeTake"));
     }
@@ -706,8 +707,30 @@ BundleInfo readBundleInfo(const juce::File& dir) {
   out.ok = true;
   out.name = o->getProperty("name").toString();
   out.created = o->getProperty("created").toString();
+  if ((double)o->getProperty("qSamples") > 0.0) {
+    const double rate = (double)o->getProperty("sampleRate");
+    if (std::isfinite(rate) && rate > 0.0) out.takes_rate = rate;
+  }
   return out;
 }
+
+namespace {
+/** The rate the first committed clip under `node` was recorded at; 0
+ * when none holds a take. */
+double recordedRateUnder(const AudioNode& node) {
+  if (const auto* clip = dynamic_cast<const ClipNode*>(&node)) {
+    return clip->getIntrinsicDuration() > 0 ? clip->getSampleRate() : 0.0;
+  }
+  if (const auto* stack = dynamic_cast<const StackNode*>(&node)) {
+    for (const auto& child : stack->ownedChildren()) {
+      if (const double rate = recordedRateUnder(*child); rate > 0.0) {
+        return rate;
+      }
+    }
+  }
+  return 0.0;
+}
+}  // namespace
 
 bool save(const StackNode& root, double device_sample_rate,
           const juce::File& dir, const SaveOptions& opts) {
@@ -724,7 +747,8 @@ bool save(const StackNode& root, double device_sample_rate,
   if (opts.display_name.isNotEmpty())
     top->setProperty("name", opts.display_name);
   if (opts.created.isNotEmpty()) top->setProperty("created", opts.created);
-  top->setProperty("sampleRate", device_sample_rate);
+  const double recorded = opts.strip_performances ? 0.0 : recordedRateUnder(root);
+  top->setProperty("sampleRate", recorded > 0.0 ? recorded : device_sample_rate);
   // The island facts, then the root as one node record (session_io.h).
   top->setProperty("qSamples", (double)q);
   top->setProperty("zero", (double)zero);

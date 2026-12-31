@@ -17,6 +17,7 @@
 #include <cmath>
 
 #include "../audio_engine.h"
+#include "../clip_node.h"
 #include "engine_internal.h"
 #include "input_names.h"
 
@@ -532,6 +533,9 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
       forEachNode(*root_node, [rate](celestrian::AudioNode& node) {
         node.fxChain()->followRate(rate);
         node.fxScope().followRate(rate);
+        if (auto* clip = dynamic_cast<celestrian::ClipNode*>(&node)) {
+          clip->followRateWhileEmpty(rate);
+        }
       });
     }
 

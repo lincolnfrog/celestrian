@@ -152,6 +152,14 @@ class ClipNode : public AudioNode {
    * carry it. Any thread; consumed once. */
   void requestMidiSoundOff() { midi_sound_off_pending_.store(true); }
   double getSampleRate() const { return sample_rate; }
+  /** Message thread: an EMPTY clip has no recorded rate of its own and
+   * follows the device's; one with a take keeps the rate it was recorded
+   * at, whatever device runs now. */
+  void followRateWhileEmpty(double device_rate) {
+    if (device_rate > 0.0 && getIntrinsicDuration() <= 0) {
+      sample_rate = device_rate;
+    }
+  }
   /** The island cycle the slot's first take was performed against — the
    * modulus its display mark folds on (Q14); 0 for an island's first
    * take. Persisted. */
@@ -550,8 +558,9 @@ class ClipNode : public AudioNode {
   // it. NOT the transport (ProcessContext::is_playing); render needs
   // both. Down while a take is armed or live and on an empty clip.
   std::atomic<bool> is_playing{false};
-  // Hz, fixed at construction: published as `sampleRate`, and the length
-  // of the empty placeholder.
+  // Hz, the rate the content was recorded at (followRateWhileEmpty):
+  // published as `sampleRate`, written to the take's WAV, and the length
+  // of the empty placeholder. Message thread.
   double sample_rate;
 
   /** An empty clip's audio content: one zeroed second. Never zero-sized:

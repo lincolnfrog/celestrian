@@ -385,6 +385,8 @@ std::vector<Method> engineMethods(Services s) {
                                    p->projectsRoot().getFullPathName());
                     o->setProperty("trackTemplatesRoot",
                                    p->trackTemplatesRoot().getFullPathName());
+                    // Why the last open was refused, "" when it was not.
+                    o->setProperty("openRefusal", p->openRefusal());
                     return juce::var(o);
                   }),
       boolMethod("setProjectsRoot", 1,

@@ -146,6 +146,66 @@ class ProjectManagerTests : public juce::UnitTest {
              "the rig's named tracks arrive on request");
     }
 
+    beginTest("takes recorded at another rate than the device's are refused, "
+              "with a reason; the recorded rate is never rewritten");
+    {
+      const juce::File dir = freshTempDir("pm_rate");
+      test_utils::FakeDevice dev48("D48", 48000.0);
+      test_utils::FakeDevice dev44("D44", 44100.0);
+      auto owner = std::make_unique<AudioEngine>();
+      AudioEngine& engine = *owner;
+      engine.setCalibrationFile(dir.getChildFile("calibration.json"));
+      ProjectManager pm(engine);
+      pm.setRootForTest(dir);
+      const auto rateOnDisk = [](const juce::File& folder) {
+        const auto json = juce::JSON::parse(
+            folder.getChildFile("session.json").loadFileAsString());
+        return (double)json.getProperty("sampleRate", 0.0);
+      };
+
+      // An empty track made at one rate and recorded at another is
+      // recorded at the second.
+      engine.audioDeviceAboutToStart(&dev44);
+      const juce::String clip = test_utils::addNode(engine, "clip");
+      engine.audioDeviceAboutToStart(&dev48);
+      engine.startRecordingInNode(clip);
+      driveEngine(engine, 8192);
+      engine.stopRecordingInNode(clip);
+      driveEngine(engine, 1024);
+      expect(isClipCommitted(engine, clip), "recorded");
+      pm.flush();
+      const juce::File at48 = pm.folder();
+      expectEquals(rateOnDisk(at48), 48000.0, "the take's rate is on disk");
+
+      // The device moves under the open project: the mirror writes on,
+      // and the rate stays the take's.
+      engine.audioDeviceAboutToStart(&dev44);
+      engine.renameNode(clip, "renamed");
+      expect(pm.saveNow(), "mirrored");
+      expectEquals(rateOnDisk(at48), 48000.0, "still the take's rate");
+      expect(pm.saveAsTemplate("Rig"), "a template of it");
+
+      pm.closeProject();
+      const juce::var before = test_utils::graphFacts(engine);
+      expect(!pm.openProject(at48), "refused at 44.1 kHz");
+      expect(pm.openRefusal().contains("48 kHz") &&
+                 pm.openRefusal().contains("44.1 kHz"),
+             "it says both rates: " + pm.openRefusal());
+      expectEquals(
+          test_utils::firstDifference(before, test_utils::graphFacts(engine)),
+          juce::String(), "the session on stage is untouched");
+      expectEquals(rateOnDisk(at48), 48000.0, "and so is the folder");
+      expect(!pm.openProject(dir.getChildFile("nowhere")), "no such project");
+      expect(pm.openRefusal().isEmpty(), "gives no reason of this kind");
+
+      const auto templates = pm.listTemplates();
+      expect(templates.size() == 1 && pm.newFromTemplate(templates[0].id),
+             "a template holds nothing at a rate: it opens");
+      engine.audioDeviceAboutToStart(&dev48);
+      expect(pm.openProject(at48), "at 48 kHz the project opens");
+      expect(pm.openRefusal().isEmpty(), "with nothing to say");
+    }
+
     beginTest("recents list, newest first, by display name");
     {
       // Two projects born in one folder, the older one renamed.
