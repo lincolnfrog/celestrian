@@ -311,6 +311,8 @@ bool AudioEngine::addSynthToChain(const juce::String& uuid) {
   auto* clip = dynamic_cast<celestrian::ClipNode*>(findNodeByUuid(uuid));
   if (clip == nullptr || clip->fxChain()->hasInstrumentSlot()) return false;
   if (clip->duration_samples.load() > 0 && !clip->isMidiClip()) return false;
+  // A take on its way in is a recorded sound, though it has no length yet.
+  if (clip->isArmedOrRecording()) return false;
   return addPluginSlotToChain(
       uuid, celestrian::dsp::FxChain::makeBuiltIn("synth"), 0);
 }

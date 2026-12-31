@@ -1785,6 +1785,10 @@ journey('fx/synth', async s => {
     await s.call('addSynthToChain', '@A');         // one instrument a track
     await s.create('@G', 'stack');
     await s.call('addSynthToChain', '@G');         // nor over a mix
+    await s.create('@C');
+    await s.call('startRecordingInNode', '@C');
+    await s.call('addSynthToChain', '@C');         // nor under a take
+    await s.call('stopRecordingInNode', '@C');
     await s.take('@B', Q);
     await s.call('addSynthToChain', '@B');         // or a recorded sound
     await s.callLive('setSlotParam', '@A', synth, 'm2', 0.9);

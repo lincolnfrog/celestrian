@@ -11,6 +11,7 @@ constexpr float kPi = 3.14159265f;
  * softer closes it down. */
 constexpr float kReferenceVelocity = 90.0f / 127.0f;
 constexpr float kVoiceGain = 0.24f;
+constexpr float kHpDamping = 1.41421f;  // the low trim, Butterworth
 constexpr float kCutSeconds = 0.004f;
 
 /** A phase one step on (both under a turn). */
@@ -191,6 +192,7 @@ void SynthVoice::control(const VoiceControl& c, bool snap) {
   const float g = std::tan(kPi * fc / sr);
   const float k = lerp(1.42f, 0.05f, p[kFilterRes]);
   hp_g_ = std::tan(kPi * p[kHpf] / sr);
+  hp_a1_ = 1.0f / (1.0f + hp_g_ * (hp_g_ + kHpDamping));
 
   const float pw = std::clamp(p[kOscAPw] + c.pw_offset, 0.08f, 0.92f);
   level_ = lerp(1.0f, v * std::sqrt(v), p[kVelToAmp]);
@@ -256,8 +258,6 @@ void SynthVoice::render(float* l, float* r, int n, int at,
   if (at > 0) advance((float)at);
   const float shape_a = c.p[kOscAShape], shape_b = c.p[kOscBShape];
   const float shape_sub = c.p[kSubShape];
-  const float hp_k = 1.41421f;
-  const float hp_a1 = 1.0f / (1.0f + hp_g_ * (hp_g_ + hp_k));
 
   for (int i = 0; i < n; ++i) {
     if (!amp_.active()) {
@@ -325,11 +325,11 @@ void SynthVoice::render(float* l, float* r, int n, int at,
 
     // The low trim.
     const float h3 = y - h2_;
-    const float hb = hp_a1 * h1_ + hp_g_ * hp_a1 * h3;
+    const float hb = hp_a1_ * h1_ + hp_g_ * hp_a1_ * h3;
     const float hl = h2_ + hp_g_ * hb;
     h1_ = 2.0f * hb - h1_;
     h2_ = 2.0f * hl - h2_;
-    y = y - hp_k * hb - hl;
+    y = y - kHpDamping * hb - hl;
 
     mod_.next(c.mod);
     y *= amp_.next(c.amp);

@@ -180,6 +180,28 @@ class SynthDspTests : public juce::UnitTest {
         expectWithinAbsoluteError(fresh[i], settled[i], 1.0e-3f);
     }
 
+    beginTest("a sound chosen in silence starts at its own level");
+    {
+      SynthRecipe loud = pureTone(), soft = pureTone();
+      loud.trim_db = 24.0f;
+      soft.trim_db = -24.0f;
+      for (int late : {0, 5}) {  // on the control tick, and inside one
+        Rig rig(loud), fresh(soft);
+        rig.on(48);
+        rig.off(48, 4800);
+        rig.run(48000 * 4);
+        rig.engine->setRecipe(soft);
+        rig.run(48000);  // long past every glide
+        fresh.run(48000);
+        const size_t at = rig.l.size(), from = fresh.l.size();
+        rig.on(48, 127, late);
+        fresh.on(48, 127, late);
+        rig.run(48);
+        fresh.run(48);
+        expectLessThan(rig.peak(at), 3.0f * fresh.peak(from) + 1.0e-6f);
+      }
+    }
+
     beginTest("no FM ratio is on a knob");
     for (int m = 0; m < kMaterialCount; ++m) {
       const SynthRecipe r = material(m);

@@ -465,6 +465,9 @@ void SynthEngine::process(float* l, float* r, int n,
     if (quiet_ < (int)(kBusTailSeconds * sr_)) {
       fx_.process(l + pos, r + pos, run, fx_control_, fresh);
     } else {
+      // The bus has rung out and rests. It wakes as new, with the next
+      // sound's settings, not gliding there from the last one's.
+      if (quiet_ - run < (int)(kBusTailSeconds * sr_)) fx_.reset();
       quiet_ = (int)(kBusTailSeconds * sr_);  // held: never overflows
     }
     arp_.advance(run);
@@ -475,7 +478,9 @@ void SynthEngine::process(float* l, float* r, int n,
 
   // Unreachable with clamped recipes; a NaN must still never reach the
   // speakers or live on in a filter.
-  if (!std::isfinite(l[n - 1]) || !std::isfinite(r[n - 1])) {
+  float broken = 0.0f;  // 0 · NaN and 0 · ∞ are NaN, and stay
+  for (int i = 0; i < n; ++i) broken += 0.0f * l[i] + 0.0f * r[i];
+  if (!std::isfinite(broken)) {
     juce::FloatVectorOperations::clear(l, n);
     juce::FloatVectorOperations::clear(r, n);
     for (auto& v : voices_) v.reset();

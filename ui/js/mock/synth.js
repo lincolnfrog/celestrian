@@ -9,7 +9,7 @@
  * brings them too.
  */
 
-import { findNode, state } from './state.js';
+import { findNode, isLive, state } from './state.js';
 import { ensureEffects, chainOf, instrumentsFirst, nextSlotId } from './effects.js';
 import { ARP_DIVISIONS, ARP_PATTERNS, MACRO_COUNT, MATERIALS, SYNTH_PARAMS,
          macroKey, synthParam } from '../synth_schema.js';
@@ -89,6 +89,7 @@ export function addSynthToChain(id) {
     const node = findNode(id);
     if (!node || node.type !== 'clip') return;
     if (node.duration > 0 && node.contentKind !== 'midi') return;
+    if (isLive(node)) return;
     const chain = ensureEffects(node).chain;
     if (chain.some(s => s.isInstrument)) return;
     const entry = { slot: nextSlotId('synth'), type: 'synth', enabled: true };

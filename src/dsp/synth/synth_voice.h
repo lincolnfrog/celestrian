@@ -145,7 +145,7 @@ class SynthVoice {
   float a1_ = 0, a2_ = 0, a3_ = 0, b1_ = 0, b2_ = 0, b3_ = 0;
   float drive_out_ = 1.0f;
   bool coeffs_stale_ = true;
-  float hp_g_ = 0.01f;
+  float hp_g_ = 0.01f, hp_a1_ = 1.0f;
   float gain_l_ = 0, gain_r_ = 0, gain_l_step_ = 0, gain_r_step_ = 0;
   float s1_ = 0, s2_ = 0, s3_ = 0, s4_ = 0;  // filter state
   float h1_ = 0, h2_ = 0;                    // low trim state

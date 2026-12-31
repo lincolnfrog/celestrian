@@ -151,6 +151,59 @@ class SynthSlotTests : public juce::UnitTest {
                      "a latched arp does not run on into the bounce's tail");
     }
 
+    beginTest("a bounce has none of what the hands left sounding, or latched");
+    {
+      SynthRig rig;
+      auto& engine = rig.engine;
+      const int64_t D = 40960;
+      engine.startRecordingInNode(rig.keys);
+      rig.drive(D / 2, nullptr, RigInput::Silence);
+      rig.on(48);
+      rig.drive(D / 4, nullptr, RigInput::Silence);
+      rig.off(48);
+      rig.drive(D / 4, nullptr, RigInput::Silence);
+      engine.stopRecordingInNode(rig.keys);
+      rig.settle();
+      const auto wav =
+          test_utils::freshTempDir("synth_bounce").getChildFile("a.wav");
+      for (bool arp : {false, true}) {
+        for (bool finish : {false, true}) {
+          rig.param("arp_on", arp);
+          rig.param("arp_latch", arp);
+          // The master's Finish, whose bounce hears the span twice.
+          const juce::var root = engine.getGraphState();
+          juce::String target = rig.keys;
+          for (const auto& entry : *root["effects"]["chain"].getArray())
+            if (finish && entry["type"].toString() == "finish") {
+              target = root["id"].toString();
+              expect(engine.setSlotEnabled(target, entry["slot"], true));
+            }
+          expect(!finish || target != rig.keys, "the master has a Finish");
+          rig.on(72);
+          rig.drive(kSecond, nullptr, RigInput::Silence);
+          expect(engine.bounce(target, wav.getFullPathName()));
+          rig.off(72);
+          const auto audio = test_utils::readWav(wav);
+          expectLessThan(audio.getMagnitude(0, (int)D / 4), kSilent,
+                         "its silent top");
+          expectGreaterThan(audio.getMagnitude((int)D / 2, (int)D / 4),
+                            kSounding);
+          expectLessThan((double)audio.getNumSamples(),
+                         (double)(D + 2 * kSecond),
+                         "the latched chord ends with the take");
+        }
+      }
+    }
+
+    beginTest("a synth cannot be put over a take on its way in");
+    {
+      EngineRig rig;
+      const auto id = test_utils::addNode(rig.engine, "clip");
+      rig.engine.startRecordingInNode(id);
+      rig.drive(4096);
+      expect(!rig.engine.addSynthToChain(id));
+    }
+
     beginTest("save and load bring back the recipe, its dials and the arp");
     {
       SynthRig rig;

@@ -135,7 +135,7 @@ function buildDial(spec) {
         if (!dir) return;
         ev.preventDefault();
         ev.stopPropagation();
-        turnTo(dial.now + dir * Math.max(spec.step || 0, KEY_STEP * (spec.step >= 0.5 ? 0 : 1)));
+        turnTo(dial.now + dir * (spec.step || KEY_STEP));
     });
     return dial;
 }
@@ -299,8 +299,10 @@ async function readRecipe() {
 }
 
 async function loadRecipe() {
+    const slot = panel.entry.slot;
     const answer = await verb('setSynthRecipe', panel.area.value);
-    if (!answer) return;
+    // (The drawer may have moved to another track meanwhile.)
+    if (!answer || !panel.entry || panel.entry.slot !== slot) return;
     if (!answer.ok) {
         noteRecipe('Not loaded: ' + answer.error, true);
         return;
