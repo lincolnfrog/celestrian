@@ -12,17 +12,17 @@
 // loop could straddle an audio block and split the group across two
 // boundaries.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 #include <atomic>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../dsp/vst3_slot.h"
 #include "../heard_index.h"
 #include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
+#include "edit_internal.h"
 #include "engine_internal.h"
 
 namespace celestrian::engine_internal {
@@ -341,6 +341,7 @@ Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
   inv.setsIsland = true;
   inv.iq = take.q_before;
   inv.izero = take.zero_before;
+  inv.ibars = take.q_before > 0 ? root.loopBars() : 1;
   if (!take.new_take) {
     if (take.q_before <= 0 && root.getQuantum() > 0) {
       // The songs land first, a map over a song with its song: the grid
@@ -500,6 +501,14 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
       pending.gate_step = parent->auditionStep();
       break;
     }
+  }
+  // Sequencer Record is on over every member: the take opens a step.
+  if (const celestrian::StackNode* writer = performer();
+      writer != nullptr &&
+      std::all_of(targets.begin(), targets.end(), [writer](const auto* clip) {
+        return celestrian::edit_internal::isWithin(clip, writer);
+      })) {
+    pending.record_stack = writer->getUuid();
   }
   pending_takes_.push_back(std::move(pending));
   return true;
@@ -776,6 +785,9 @@ void AudioEngine::reconcileTakes() {
     if (done.gate_stack.isNotEmpty() && done.gate_step >= 0) {
       applyAutoGate(done.gate_stack, done.gate_step, take.clips);
     }
+    if (done.record_stack.isNotEmpty()) {
+      writeTakeStep(done.record_stack, take.clips);
+    }
     // POCKET (docs/pocket.md §2.3): a lit node this first take is the
     // whole of starts its pick; it lands at a later tick.
     startAutoPocket(take.clips, snap_back_maps);
@@ -800,7 +812,8 @@ void AudioEngine::applyAutoGate(
   bool changed = false;
   for (auto* clip : committed) {
     if (clip->getParent() != stack) continue;
-    const uint64_t mask = 1ull << step;
+    celestrian::StepMask mask;
+    mask.set(step, true);
     bool found = false;
     for (auto& row : fresh->gates) {
       if (row.uuid == clip->getUuid()) {

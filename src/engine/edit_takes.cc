@@ -142,7 +142,10 @@ Edit AudioEngine::applyTake(Edit e) {
     }
     reinstallSequenceRiders(e);
   };
-  if (e.setsIsland) root_node->setQuantum(e.iq, e.izero);
+  if (e.setsIsland) {
+    root_node->setQuantum(e.iq, e.izero);
+    root_node->setLoopBars(e.ibars);
+  }
   applyWindowRiders(e, inv);
   // The settle re-landed the songs before the auto-gate edited one: the
   // Take replays them in that order, the Untake in reverse.

@@ -20,11 +20,21 @@
 #include "../timing.h"
 #include "engine_internal.h"
 
+using celestrian::SongRecord;
+using celestrian::StackNode;
+
 bool AudioEngine::togglePlayback() {
   // No pause under a live take: it performs against the running clock.
   // (The user-facing play start is UI policy composed from this toggle
   // and seekTransport — ui/js/play_start.js.)
   if (is_playing_global.load() && refusedUnderLiveTake("pause")) return false;
+  // A PAUSE ENDS THE PERFORMANCE: the song closes, and the next play is
+  // the song's.
+  if (StackNode* stack = performer();
+      stack != nullptr && is_playing_global.load()) {
+    if (stack->songRecord() == SongRecord::WRITING) closeLiveSong(*stack);
+    if (stack->songRecord() == SongRecord::HOLDING) endLiveSong(*stack);
+  }
   is_playing_global = !is_playing_global.load();
   return true;
 }
@@ -42,6 +52,17 @@ bool AudioEngine::seekTransport(double delta_samples,
     return false;
   }
 
+  // Not while a song is written: the clock is the place in it
+  // (song_record.cc). One that is only held yields.
+  if (StackNode* stack = performer()) {
+    if (stack->songRecord() == SongRecord::WRITING) {
+      juce::Logger::writeToLog(
+          "AudioEngine::seekTransport refused - the song is being written");
+      return false;
+    }
+    if (stack->songRecord() == SongRecord::HOLDING) endLiveSong(*stack);
+  }
+
   // THE SEEK IS A PHASE ADVANCE (the contract: audio_engine.h): the
   // view's advance, corrected for the clock having moved since the
   // reading it was computed against, is applied by moving the island's
@@ -53,8 +74,13 @@ bool AudioEngine::seekTransport(double delta_samples,
     applied->advance = advance;
     applied->clock = t;
   }
+  seekIsland(advance);
+  return true;
+}
+
+void AudioEngine::seekIsland(int64_t advance) {
   const int64_t delta = -advance;
-  if (delta == 0) return true;
+  if (delta == 0) return;
   // THE CONTENT-FRAME LAW (time_maps.md; tests/content_frame_tests.cc):
   // clips read their buffers ORIGIN-relative, so moving the zero alone
   // would move the cursor and not the audio. Every origin — clips and
@@ -66,7 +92,6 @@ bool AudioEngine::seekTransport(double delta_samples,
   root_node->seekZeroTo(root_node->getZero() + delta, gen);
   shiftHistoryAbsolutes(delta);
   markSessionDirty();
-  return true;
 }
 
 void AudioEngine::shiftHistoryAbsolutes(int64_t delta) {
@@ -83,6 +108,7 @@ void AudioEngine::shiftHistoryAbsolutes(int64_t delta) {
       if (e->setsIsland) e->izero += delta;
       if (e->setsOrigin) e->iorg += delta;
       for (auto& r : e->anchors) r.origin += delta;
+      for (auto& r : e->rescales) r.origin += delta;
       for (auto& r : e->seq_riders) r.origin += delta;  // the root's anchor
       for (auto& tp : e->takes) tp.state.origin += delta;
       for (auto& ot : e->other_takes) ot.second.origin += delta;
@@ -106,6 +132,7 @@ void AudioEngine::shiftHistoryAbsolutes(int64_t delta) {
 void AudioEngine::tick() {
   celestrian::RtLog::instance().drain();  // lines the audio thread queued
   reconcileTakes();
+  growLiveSong();
   drainPocketJobs();  // auto-picks the worker has finished land here
   growLiveTakes();
   // The drift log's catch-all: a relative move no named step reported
@@ -160,6 +187,8 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // island has none.
   auto* d = celestrian::engine_internal::definer(*root_node);
   state.setProperty("definerId", d != nullptr ? d->getUuid() : juce::String());
+  // THE BAR COUNT (Q23): how many Qs the loop that sets Q holds.
+  state.setProperty("loopBars", loopBars());
   // THE SONG GRID: what a setSequence payload is written in (songGrid).
   state.setProperty("songGrid", (double)songGrid());
   // Master monitor: the output's peak envelope per channel (linear

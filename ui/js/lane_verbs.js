@@ -172,6 +172,31 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
             notDone('Song bypass not toggled'));
     }
 
+    /* SEQUENCER RECORD (docs/sequencer.md §17): the switch, a pad of the
+     * live column, and hearing the song from its top. */
+
+    function onSetSequenceRecord(id, on) {
+        return call('setSequenceRecord',
+            on && id === lastRootId && lastFrame ? [id, on, lastFrame.rest] : [id, on],
+            on ? 'Record on — pads and takes write the song, from the next bar line'
+               : 'Record off — the last step goes on until you play the song from its top',
+            notDone(on ? 'Record not switched on' : 'Record stays on', on
+                ? 'it writes a plain song: no arrows, no loop region over it, and no take running'
+                : 'a take is running'));
+    }
+
+    function onPressPad(id, childId, on) {
+        return call('pressPad', [id, childId, on],
+            `${(nodeOf(childId) || {}).name || 'Track'} ${on ? 'in' : 'out'} on the next bar line`,
+            notDone('Pad not pressed', 'the song is not being written, or it is full'));
+    }
+
+    function onPlaySequence(id) {
+        return call('playSequence', [id], 'The song, from its top',
+            notDone('Song not started', anyTakeLive() ? 'a take is running'
+                : 'it is bypassed, or a loop region is on over it'));
+    }
+
     // The stack whose step is looping (Escape's target), as the engine
     // last confirmed it.
     let auditionOwner = null;
@@ -392,6 +417,7 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         step, onDelete, onRename, onSetPeriodSource,
         onSelectTake, onDeleteTake, onSetComp,
         onSetSequence, onToggleSequenceBypass, onAuditionStep, onEscapeAudition,
+        onSetSequenceRecord, onPressPad, onPlaySequence,
         onSetInput, onSetInputRight, onMonitor,
         onSetSlotEnabled, onAddPlugin, onAddSynth, onSynth, onRemoveChainSlot, onOpenPluginEditor,
         onToggleWindow,

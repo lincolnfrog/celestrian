@@ -488,6 +488,12 @@ backend state ──▶ deriveViewModel(state)   pure, unit-testable:
   (`setDefiner`) — it lights, and the lane opens the trim view. ⌘Z
   undoes the hand-off in one step.
 
+- **The Q line** (Q23), under the transport's position, reads Q in
+  seconds and, past one, the loop's bars. Clicking it opens the bars
+  menu (`bars_panel.js`): "The loop is [N] bars", any whole number, and
+  ÷2, which halves Q. What is not a whole number is put back; a refusal
+  says why on the status line; each press is one undo step.
+
 The map-editing gestures — the heard lane's splice handles (swap) and
 ↺ (shift), the same-scale reveal (⇧ = length), the region panel and its
 start marker, nudges, and the `[` `]` `{` `}` teleports — are

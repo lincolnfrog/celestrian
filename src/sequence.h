@@ -13,6 +13,61 @@
 namespace celestrian {
 
 /**
+ * ONE BIT PER STEP: a gate row, or the steps a program reaches. Plain
+ * words, so the audio thread copies and tests one without the heap. A
+ * literal names the first 64 steps; `all()` is every step a song can
+ * hold.
+ */
+struct StepMask {
+  static constexpr int kSteps = 256;
+  static constexpr int kWords = kSteps / 64;
+  uint64_t words[kWords] = {};
+
+  constexpr StepMask() = default;
+  constexpr StepMask(uint64_t first) : words{first} {}  // implicit: a literal
+
+  static constexpr StepMask all() {
+    StepMask m;
+    for (auto& w : m.words) w = ~0ull;
+    return m;
+  }
+  /** Steps [0, count). */
+  static constexpr StepMask below(int count) {
+    StepMask m;
+    for (int i = 0; i < count && i < kSteps; ++i) m.set(i, true);
+    return m;
+  }
+  constexpr bool test(int i) const {
+    return i >= 0 && i < kSteps && ((words[i / 64] >> (i % 64)) & 1ull) != 0;
+  }
+  constexpr void set(int i, bool on) {
+    if (i < 0 || i >= kSteps) return;
+    const uint64_t bit = 1ull << (i % 64);
+    if (on)
+      words[i / 64] |= bit;
+    else
+      words[i / 64] &= ~bit;
+  }
+  constexpr bool none() const {
+    for (const auto w : words) {
+      if (w != 0) return false;
+    }
+    return true;
+  }
+  friend constexpr StepMask operator&(const StepMask& a, const StepMask& b) {
+    StepMask m;
+    for (int i = 0; i < kWords; ++i) m.words[i] = a.words[i] & b.words[i];
+    return m;
+  }
+  friend constexpr bool operator==(const StepMask& a, const StepMask& b) {
+    for (int i = 0; i < kWords; ++i) {
+      if (a.words[i] != b.words[i]) return false;
+    }
+    return true;
+  }
+};
+
+/**
  * The SEQUENCER's core type (docs/sequencer.md — the fractal per-stack
  * Sequence): an ordered list of STEPS, each a whole span of the stack's
  * timeline, plus per-child GATE rows saying which children sound during
@@ -52,7 +107,7 @@ namespace celestrian {
  * finalize() before publishing.
  */
 struct Sequence {
-  static constexpr int kMaxSteps = 64;  // gate rows are uint64 bitmasks
+  static constexpr int kMaxSteps = StepMask::kSteps;
   /** The radio HORIZON: how many visits a period-less program unrolls
    * before it repeats (sequencer.md §14). A periodic program closes
    * within kMaxSteps visits, so it never reaches the horizon. */
@@ -83,7 +138,7 @@ struct Sequence {
   };
   struct GateRow {
     juce::String uuid;      // a DIRECT child of the owning stack
-    uint64_t mask = ~0ull;  // bit i set = sounds during step i
+    StepMask mask = StepMask::all();  // bit i set = sounds during step i
   };
 
   std::vector<Step> steps;
@@ -104,7 +159,7 @@ struct Sequence {
   int visit_step[kMaxVisits] = {0};      // visit k plays this step
   int64_t bounds[kMaxVisits + 1] = {0};  // bounds[k] = start of visit k
   int first_visit[kMaxSteps] = {0};      // per step: first visit, −1 = none
-  uint64_t reachable = 0;                // bit i = step i is in the program
+  StepMask reachable;                    // bit i = step i is in the program
   bool any_cue = false;                  // some VISIT is cued (audio-thread
                                          // fast-path guard; a cued step the
                                          // program never visits is not a cue)
@@ -116,7 +171,7 @@ struct Sequence {
     const int n = numSteps();
     total = 0;
     visit_count = 0;
-    reachable = 0;
+    reachable = {};
     any_cue = false;
     radio = false;
     for (int i = 0; i < kMaxSteps; ++i) first_visit[i] = -1;
@@ -141,7 +196,7 @@ struct Sequence {
       visit_step[k] = step;
       bounds[k] = total;
       total += steps[(size_t)step].len > 0 ? steps[(size_t)step].len : 0;
-      reachable |= (1ull << step);
+      reachable.set(step, true);
       if (steps[(size_t)step].cue) any_cue = true;
       if (first_visit[step] < 0) first_visit[step] = k;
       bool branched = false;
@@ -232,8 +287,7 @@ struct Sequence {
                         });
     };
     const int step_count = (int)a->steps.size();
-    const uint64_t in_song =
-        step_count >= kMaxSteps ? ~0ull : ((1ull << step_count) - 1);
+    const StepMask in_song = StepMask::below(step_count);
     const auto same_row = [in_song](const GateRow& x, const GateRow& y) {
       return x.uuid == y.uuid && (x.mask & in_song) == (y.mask & in_song);
     };
@@ -241,6 +295,72 @@ struct Sequence {
                       same_step) &&
            std::equal(a->gates.begin(), a->gates.end(), b->gates.begin(),
                       same_row);
+  }
+
+  // --- WRITING A SONG (Sequencer Record, sequencer.md §17): the last step
+  // of a plain loop is live, and its length follows the clock. Each of
+  // these leaves the song finalized. ---
+
+  /** Where the last step starts: the live step while the song is written. */
+  int64_t lastStart() const {
+    return steps.empty() ? 0 : total - steps.back().len;
+  }
+
+  /** The length of the last step. */
+  void setLastLength(int64_t len) {
+    steps.back().len = len;
+    finalize();
+  }
+
+  /** Make `p` a step boundary and answer the index of the step that starts
+   * there; the new step has the gates of the one it cuts. Past the last
+   * step's start that one closes at `p` and a new last step opens,
+   * `open_len` long. −1, nothing changed, when the song holds no more
+   * steps or `p` lies before its top. */
+  int openStepAt(int64_t p, int64_t open_len) {
+    if (steps.empty() || p < 0) return -1;
+    const int last = numSteps() - 1;
+    int cut = last;
+    if (p < lastStart()) cut = visitAt(p);
+    const int64_t start = bounds[cut];
+    if (start == p) return cut;
+    if (numSteps() >= kMaxSteps) return -1;
+    Step next;
+    Step& before = steps[(size_t)cut];
+    if (cut == last) {
+      next.len = open_len;
+    } else {
+      // A step cut in two ends as it did, on its second part.
+      next.len = before.len - (p - start);
+      next.fade_out = before.fade_out;
+      before.fade_out = 0;
+    }
+    before.len = p - start;
+    steps.insert(steps.begin() + cut + 1, std::move(next));
+    for (auto& row : gates) {
+      for (int i = kMaxSteps - 1; i > cut + 1; --i) {
+        row.mask.set(i, row.mask.test(i - 1));
+      }
+      row.mask.set(cut + 1, row.mask.test(cut));
+    }
+    finalize();
+    return cut + 1;
+  }
+
+  /** The gate row of `uuid`, added all-on when it has none. */
+  GateRow& rowOf(const juce::String& uuid) {
+    for (auto& row : gates) {
+      if (row.uuid == uuid) return row;
+    }
+    gates.push_back({uuid, StepMask::all()});
+    return gates.back();
+  }
+
+  /** Do steps `a` and `b` have the same gates on every row? */
+  bool sameGates(int a, int b) const {
+    return std::all_of(gates.begin(), gates.end(), [a, b](const GateRow& row) {
+      return row.mask.test(a) == row.mask.test(b);
+    });
   }
 
   // --- THE SUCCESSOR FUNCTION (§6, §14) ---
@@ -337,7 +457,7 @@ struct Sequence {
   /** Whether step i appears in the program (an unreachable step never
    * sounds and cannot be auditioned). */
   bool reachableStep(int i) const {
-    return i >= 0 && i < numSteps() && ((reachable >> i) & 1ull) != 0;
+    return i >= 0 && i < numSteps() && reachable.test(i);
   }
 
   /** S20: the boundary between ADJACENT visits a -> b (b = (a+1) mod
@@ -360,20 +480,18 @@ struct Sequence {
 
   /** The gate bitmask for a child uuid (absent = all ON). Linear scan
    * over a handful of rows; juce::String comparison allocates nothing. */
-  uint64_t maskFor(const juce::String& uuid) const {
+  StepMask maskFor(const juce::String& uuid) const {
     for (const auto& row : gates) {
       if (row.uuid == uuid) return row.mask;
     }
-    return ~0ull;
+    return StepMask::all();
   }
 
   /** Whether step i is gated ON under `mask`. */
-  bool on(uint64_t mask, int step) const {
-    return step >= 0 && step < kMaxSteps && ((mask >> step) & 1ull) != 0;
-  }
+  bool on(const StepMask& mask, int step) const { return mask.test(step); }
 
   /** Whether visit k is gated ON under `mask`. */
-  bool onVisit(uint64_t mask, int k) const {
+  bool onVisit(const StepMask& mask, int k) const {
     return k >= 0 && k < visit_count && on(mask, visit_step[k]);
   }
 
@@ -406,7 +524,7 @@ struct Sequence {
     int64_t start = 0;
     int64_t len = 0;
   };
-  Run runAround(uint64_t m, int k) const {
+  Run runAround(const StepMask& m, int k) const {
     const int n = visit_count;
     Run r;
     // Both walks are bounded by n − 1 steps as a defensive invariant:
@@ -450,7 +568,7 @@ struct Sequence {
   }
 
   /** Gain ∈ [0, 1] for mask `m` at position `rel` (folded internally). */
-  float gainAt(uint64_t m, int64_t rel, int64_t fade) const {
+  float gainAt(const StepMask& m, int64_t rel, int64_t fade) const {
     const int n = visit_count;
     if (n <= 0 || total <= 0) return 1.0f;
     rel = fold(rel);
@@ -458,7 +576,7 @@ struct Sequence {
     // (S20): its edges are hard cuts the envelope must still dip
     // through.
     if ((m & reachable) == reachable && !any_cue) return 1.0f;
-    if ((m & reachable) == 0) return 0.0f;  // all off: constant silence
+    if ((m & reachable).none()) return 0.0f;  // all off: constant silence
     const int k = visitAt(rel);
     if (!onVisit(m, k)) return 0.0f;
     const Run r = runAround(m, k);
@@ -483,7 +601,7 @@ struct Sequence {
    * constant-slope gain: the (g0, g1) endpoints the parent hands each
    * child are then exact. O(log visits) plus the run walk.
    */
-  int64_t cornerDistance(int64_t rel, int64_t fade, uint64_t m) const {
+  int64_t cornerDistance(int64_t rel, int64_t fade, const StepMask& m) const {
     const int n = visit_count;
     if (n <= 0 || total <= 0) return 1;
     rel = fold(rel);
@@ -491,7 +609,7 @@ struct Sequence {
     int64_t best = bounds[k + 1] - rel;  // the next visit boundary
     if (best <= 0) best = 1;
     const bool constant =
-        ((m & reachable) == reachable && !any_cue) || (m & reachable) == 0;
+        ((m & reachable) == reachable && !any_cue) || (m & reachable).none();
     if (constant || !onVisit(m, k)) return best;
     const Run r = runAround(m, k);
     int64_t f_in = 0, f_out = 0;
@@ -570,11 +688,11 @@ struct Sequence {
   }
 
   /** A gate row's bits — [0/1 per step] — as its mask. */
-  static uint64_t maskFromBits(const juce::var& bits) {
-    uint64_t mask = 0;
+  static StepMask maskFromBits(const juce::var& bits) {
+    StepMask mask;
     if (auto* list = bits.getArray()) {
       for (int i = 0; i < list->size() && i < kMaxSteps; ++i) {
-        if ((bool)(*list)[i]) mask |= (1ull << i);
+        if ((bool)(*list)[i]) mask.set(i, true);
       }
     }
     return mask;

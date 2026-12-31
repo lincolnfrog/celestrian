@@ -29,6 +29,9 @@ import { JourneyEnd } from './session.mjs';
 import { Q } from './journeys.mjs';
 
 export const WALK_SEEDS = [1, 2, 3, 5, 7, 11, 13, 17];
+/** The seeds whose walks perform songs too (RECORD_WEIGHTS): seeds of
+ * their own, so the others draw the walks they always have. */
+const RECORD_SEEDS = [23, 29, 31];
 export const WALKS_PER_SEED = 12;
 const OPS_MIN = 16;
 const OPS_SPAN = 30;
@@ -45,19 +48,20 @@ const OP_WEIGHTS = [
     ['window', 10], ['cells', 5], ['toggleWindow', 4], ['timing', 4],
     ['selectTake', 2], ['deleteTake', 2], ['comp', 2],
     ['combine', 3], ['reorder', 3], ['delete', 4], ['rename', 1], ['mute', 2],
-    ['periodSource', 2], ['definer', 2],
+    ['periodSource', 2], ['definer', 2], ['loopBars', 2],
     ['song', 4], ['toggleSong', 2], ['audition', 2],
     ['seek', 3], ['undo', 6], ['redo', 4], ['knob', 2], ['import', 2], ['pause', 1],
 ];
-const TOTAL_WEIGHT = OP_WEIGHTS.reduce((n, [, w]) => n + w, 0);
+const RECORD_WEIGHTS = [...OP_WEIGHTS, ['recordSong', 14], ['pad', 22], ['playSong', 3]];
 
-function genOps(rng) {
+function genOps(rng, weights) {
+    const total = weights.reduce((n, [, w]) => n + w, 0);
     const count = OPS_MIN + Math.floor(rng() * OPS_SPAN);
     const ops = [];
     for (let i = 0; i < count; i++) {
-        let pick = rng() * TOTAL_WEIGHT;
-        let t = OP_WEIGHTS[0][0];
-        for (const [name, w] of OP_WEIGHTS) {
+        let pick = rng() * total;
+        let t = weights[0][0];
+        for (const [name, w] of weights) {
             if (pick < w) { t = name; break; }
             pick -= w;
         }
@@ -272,6 +276,12 @@ async function applyOp(s, op, log) {
             await s.callLive('setDefiner', label);
             break;
         }
+        case 'loopBars': {
+            const bars = [1, 2, 3, 4, 7, 8, 16, 0][at(r[0], 8)];
+            note(`setLoopBars(${bars})`);
+            await s.callLive('setLoopBars', bars);
+            break;
+        }
         case 'song': {
             const holder = r[0] < 0.6 ? '@ROOT' : pickLabel(s, 1, r[1], isStack);
             const gated = pickLabel(s, 1, r[2], isClip);
@@ -295,6 +305,25 @@ async function applyOp(s, op, log) {
             const step = at(r[2], 3) - 1;
             note(`auditionStep(${holder}, ${step})`);
             await s.callLive('auditionStep', holder, step);
+            break;
+        }
+        case 'recordSong': {
+            const holder = r[0] < 0.7 ? '@ROOT' : pickLabel(s, 1, r[1], isStack);
+            note(`setSequenceRecord(${holder}, ${r[2] < 0.7})`);
+            await s.callLive('setSequenceRecord', holder, r[2] < 0.7);
+            break;
+        }
+        case 'pad': {
+            const holder = r[0] < 0.8 ? '@ROOT' : pickLabel(s, 1, r[1], isStack);
+            const child = pickLabel(s, 1, r[2], () => true);
+            note(`pressPad(${holder}, ${child}, ${r[3] < 0.4})`);
+            await s.callLive('pressPad', holder, child, r[3] < 0.4);
+            break;
+        }
+        case 'playSong': {
+            const holder = r[0] < 0.7 ? '@ROOT' : pickLabel(s, 1, r[1], isStack);
+            note(`playSequence(${holder})`);
+            await s.callLive('playSequence', holder);
             break;
         }
         case 'seek': {
@@ -347,7 +376,7 @@ function ruleClaims(rule, r, states) {
  * the view can reach, a song before the first take.) */
 const NEEDS_Q = new Set([
     'window', 'cells', 'toggleWindow', 'timing', 'song', 'toggleSong', 'audition',
-    'definer', 'periodSource', 'comp', 'selectTake', 'deleteTake', 'newTake', 'seek',
+    'definer', 'loopBars', 'periodSource', 'comp', 'selectTake', 'deleteTake', 'newTake', 'seek',
 ]);
 
 /**
@@ -356,7 +385,7 @@ const NEEDS_Q = new Set([
  * endings }.
  */
 export async function runWalks(ctx) {
-    const seeds = ctx.seeds || WALK_SEEDS;
+    const seeds = ctx.seeds || [...WALK_SEEDS, ...RECORD_SEEDS];
     const perSeed = ctx.walks || WALKS_PER_SEED;
     const hits = new Map();
     const endings = {};
@@ -424,7 +453,7 @@ export async function runWalks(ctx) {
     for (const seed of seeds) {
         const rng = makeLcg(seed);
         for (let w = 0; w < perSeed; w++) {
-            const ops = genOps(rng);
+            const ops = genOps(rng, RECORD_SEEDS.includes(seed) ? RECORD_WEIGHTS : OP_WEIGHTS);
             const name = `walk seed ${seed} #${w + 1}`;
             const res = await runOps(ops, name);
             walks++;

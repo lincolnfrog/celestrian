@@ -157,6 +157,7 @@ bool AudioEngine::setPeriodSource(const juce::String& uuid,
   if (node == nullptr || node->period_from_context_.load() == from_context) {
     return false;
   }
+  if (!yieldLiveSong(node, "setPeriodSource")) return false;
   // A one-shot adopts its scope's cycle, so a node holding ALL of the
   // island's committed content would leave nothing to define one.
   if (from_context && celestrian::engine_internal::holdsAllCommittedContent(

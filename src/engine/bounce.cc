@@ -102,6 +102,16 @@ bool AudioEngine::bounce(const juce::String& uuid,
   }
   celestrian::AudioNode* target = findNodeByUuid(uuid);
   if (target == nullptr) return refuse("no node " + uuid);
+  // The file is of the SONG: gates held on its last step yield to it, and
+  // one still being written has no end to render to.
+  if (celestrian::StackNode* live = performer()) {
+    if (live->songRecord() == celestrian::SongRecord::WRITING) {
+      return refuse("a song is being written (switch Record off first)");
+    }
+    if (live->songRecord() == celestrian::SongRecord::HOLDING) {
+      endLiveSong(*live);
+    }
+  }
 
   // THE SPAN (docs/bounce.md): the root spans one EFFECTIVE island cycle
   // (Q19 — the cycle the transport wraps on); any other node its own

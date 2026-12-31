@@ -11,12 +11,26 @@ import { posMod } from '../math_utils.js';
 import { sequenceProgram, sequenceTotalSamples, visitBounds }
     from '../sequence_program.js';
 
+/** THE SONG ON AIR (engine src/live_song.h; song_record.js drives it):
+ * the one stack Sequencer Record is on, or whose last step is held.
+ * `phase` is 'off' | 'waiting' | 'writing' | 'holding'; `was` and `will`
+ * map a child to whether it sounds before and after clock `from`, where
+ * the last step's gates land. Transient: no snapshot and no session holds it. */
+export const liveSong = { id: '', phase: 'off', was: {}, will: {}, from: 0 };
+
+/** Is `holder` playing live gates (engine liveGates() != nullptr)? The
+ * stack is then the jam: its song is still being written. */
+export function isOnAir(holder) {
+    return !!holder && holder.id === liveSong.id &&
+        (liveSong.phase === 'writing' || liveSong.phase === 'holding');
+}
+
 const hasSteps = seq => !!seq && Array.isArray(seq.steps) && seq.steps.length > 0;
 
-/** The length of the holder's ACTIVE song in samples; 0 with none, or a
- * bypassed one (engine StackNode::activeSequenceLen). */
+/** The length of the holder's ACTIVE song in samples; 0 with none, a
+ * bypassed one, or one on air (engine StackNode::activeSequenceLen). */
 export function activeSeqLen(holder) {
-    if (!holder || holder.sequenceBypassed || !hasSteps(holder.sequence)) return 0;
+    if (!holder || holder.sequenceBypassed || isOnAir(holder) || !hasSteps(holder.sequence)) return 0;
     return sequenceTotalSamples(holder.sequence);
 }
 

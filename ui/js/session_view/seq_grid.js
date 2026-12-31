@@ -13,6 +13,9 @@
  * THE LANE the grid draws is the view model's seq row (buildSeqRow,
  * vm/sequence_rows.js) with its health post-pass (attachFrameHealth):
  *   ownerId, editable, bypassed, auditionStep (−1 = none)
+ *   live          Sequencer Record (§17): 'waiting' | 'writing' |
+ *                 'holding' | ''; taking = a take runs beneath
+ *   landing       ids of the children whose pad has not landed yet
  *   steps[i]      { name, lenQ, cue, next: [{to, w}], fadeInQ, fadeOutQ }
  *   visits[k]     { step, startQ, lenQ } — the program, in play order
  *   totalQ, radio, seed, reachable[i], phaseQ (the song's anchor)
@@ -41,6 +44,10 @@
  *   _seqSig      the signature the DOM was built from; null = rebuild
  *   _paint       the gate value a pad drag paints; null/undefined = none
  * An open fades popover carries `_carried` (openFadesOf).
+ *
+ * WHILE THE SONG IS WRITTEN the grid is an instrument: the last column is
+ * live and its pads are played (pressPad — under a take too), and nothing
+ * else in it is edited (`editable` is false).
  *
  * EDITS: each finished gesture is one `commit` — one setSequence, one
  * undo step. The DOM REBUILDS when the lane's signature changes; a patch
@@ -151,7 +158,9 @@ export function patchSeqGrid(row, lane, vm) {
     row._quantum = lane.writeQuantum || vm.quantum;
     row._sampleRate = vm.sampleRate;
     row.classList.toggle('bypassed', !!lane.bypassed);
-    row.classList.toggle('locked', !lane.editable);
+    const writing = lane.live === 'writing';
+    row.classList.toggle('locked', !lane.editable && !writing && lane.live !== 'waiting');
+    row.classList.toggle('writing', writing);
     row.classList.toggle('radio', !!lane.radio);
     row.classList.toggle('auditioning', lane.auditionStep >= 0);
 
@@ -160,7 +169,7 @@ export function patchSeqGrid(row, lane, vm) {
         s: lane.steps, v: lane.visits, b: lane.bypassed, e: lane.editable,
         c: lane.children.map(c => [c.id, c.name, c.gates]),
         i: lane.innerCycleQ, a: lane.auditionStep, h: lane.health || null,
-        r: lane.radio, d: lane.seed,
+        r: lane.radio, d: lane.seed, w: lane.live, l: lane.landing, t: lane.taking,
     });
     if (row._seqSig !== sig) {
         row._seqSig = sig;
@@ -194,10 +203,14 @@ function rebuild(row, lane) {
  * affordance with no sequence; else the header row, a pad row per child
  * (its name beside it in the rail) and the footer. */
 function buildGrid(row, lane, rail, body) {
-    rail.appendChild(el('div', 'seq-rail-label mono',
-        { textContent: 'SEQUENCER' }));
+    const label = el('div', 'seq-rail-label mono');
+    label.append(recordSwitch(row, lane), el('span', '', { textContent: 'SEQUENCER' }));
+    rail.appendChild(label);
     if (!lane.steps.length) {
-        body.appendChild(buildStart(row, lane));
+        body.appendChild(lane.live === 'waiting'
+            ? el('div', 'seq-waiting mono', { textContent:
+                '● Record is on — your first take starts the song, and each one after it opens a step' })
+            : buildStart(row, lane));
         return;
     }
     // Cells are placed by exact left/width percent (the pct() idiom of
@@ -219,6 +232,28 @@ function buildGrid(row, lane, rail, body) {
         body.appendChild(pads);
     });
     body.appendChild(buildFooter(row, lane));
+}
+
+/** ● — SEQUENCER RECORD (§17): while it is on, performing writes the
+ * song — a pad of the live column lands on the next bar line, and a take
+ * opens a step. */
+function recordSwitch(row, lane) {
+    const on = lane.live === 'waiting' || lane.live === 'writing';
+    const button = el('button', 'seq-record mono', {
+        textContent: '● Record',
+        title: on
+            ? 'Writing the song: press a pad in the live column and it ' +
+              'lands on the next bar line; a take opens a step. Click to ' +
+              'stop writing (what you hear goes on)'
+            : 'Write the song by playing it: pads land on the next bar ' +
+              'line and each take opens a step. A song there is goes on ' +
+              'from its end' });
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.disabled = !!lane.taking;
+    button.addEventListener('click',
+        () => ctx.cb.onSetSequenceRecord(row._lane.ownerId, !on));
+    return button;
 }
 
 /** No sequence yet: the button that creates one step of one inner cycle
@@ -250,6 +285,7 @@ function buildStart(row, lane) {
 function buildHeaderCell(row, lane, i, k) {
     const s = lane.steps[i];
     const cell = el('div', 'seq-hcell mono');
+    if (isLiveStep(lane, i)) return liveHeaderCell(cell, s, i, k);
     cell.dataset.col = String(k);
     cell.dataset.step = String(i);
     cell.classList.toggle('cued', !!s.cue);
@@ -264,6 +300,21 @@ function buildHeaderCell(row, lane, i, k) {
         e.preventDefault();
         deleteStep(row, i);
     });
+    return cell;
+}
+
+/** Is step i the one being written? */
+const isLiveStep = (lane, i) =>
+    lane.live === 'writing' && i === lane.steps.length - 1;
+
+/** The live column's header: what is being written, and how long it is. */
+function liveHeaderCell(cell, s, i, k) {
+    cell.dataset.col = String(k);
+    cell.dataset.step = String(i);
+    cell.classList.add('live');
+    cell.append(el('span', 'seq-hname', { textContent: '● ' + (s.name || String(i + 1)) }),
+        el('span', 'seq-hlen', { textContent: fmtQ(s.lenQ) + 'Q' }));
+    cell.title = 'The step you are playing: it grows until a pad lands';
     return cell;
 }
 
@@ -461,6 +512,7 @@ function buildPadRow(row, child, ci, cols, place) {
     name.addEventListener('click', () => {
         const c = row._lane.children[ci];
         if (!c) return;
+        if (row._lane.live === 'writing') return pressLivePad(row, c.id);
         const allOn = c.gates.every(Boolean);
         commit(row, p => { p.gates[c.id] = c.gates.map(() => !allOn); });
     });
@@ -472,12 +524,22 @@ function buildPadRow(row, child, ci, cols, place) {
         const col = el('div', 'seq-col');
         col.dataset.col = String(k);
         col.dataset.step = String(i);
+        const live = isLiveStep(row._lane, i);
+        const landing = live && row._lane.landing.includes(child.id);
         const pad = el('button', 'seq-pad', {
-            title: (on ? 'On' : 'Off') + ' — click to toggle, drag to paint' });
+            title: (on ? 'On' : 'Off') + (landing ? ' at the next bar line'
+                : live ? ' — press to switch at the next bar line'
+                : ' — click to toggle, drag to paint') });
         pad.classList.toggle('on', on);
+        pad.classList.toggle('landing', landing);
+        col.classList.toggle('live', live);
         pad.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
             e.preventDefault();
+            if (row._lane.live === 'writing') {
+                if (live) pressLivePad(row, child.id);
+                return;
+            }
             // The gate as it is NOW: the row this pad was built from is a
             // poll old, and the press before this one may have flipped it.
             const now = row._lane.children.find(x => x.id === child.id);
@@ -496,6 +558,18 @@ function buildPadRow(row, child, ci, cols, place) {
         pads.appendChild(place(col, k));
     });
     return { name, pads };
+}
+
+/** A pad of the live column: switch the child at the next bar line. As in
+ * commit, the press is applied to the lane at once, so a second one inside
+ * the same poll takes it back. */
+function pressLivePad(row, childId) {
+    const lane = row._lane;
+    const child = lane.children.find(c => c.id === childId);
+    if (!child) return;
+    const step = lane.steps.length - 1;
+    child.gates[step] = !child.gates[step];
+    ctx.cb.onPressPad(lane.ownerId, childId, child.gates[step]);
 }
 
 /* The grid row a pad drag is painting, and the ONE document listener
@@ -533,9 +607,15 @@ function buildFooter(row, lane) {
     foot.appendChild(el('span', 'seq-total', {
         textContent: (lane.radio ? 'radio · ' : 'seq · ') +
                      fmtQ(lane.totalQ > 0 ? lane.totalQ : 1) + 'Q' }));
-    if (!lane.editable) {
+    if (lane.live === 'writing') {
+        foot.appendChild(el('span', 'seq-lock', { textContent:
+            '● writing — play the live column’s pads, or record a take' }));
+    } else if (!lane.editable) {
         foot.appendChild(el('span', 'seq-lock',
             { textContent: '● recording — sequence locked' }));
+    } else if (lane.live === 'holding') {
+        foot.appendChild(el('span', 'seq-held',
+            { textContent: 'holding the last step' }));
     }
     foot.append(...radioChrome(row, lane), ...orphanChips(row, lane),
         ...healthBadges(row, lane));
@@ -560,7 +640,15 @@ function buildFooter(row, lane) {
                'geometry is kept' });
     bypass.addEventListener('click',
         () => ctx.cb.onToggleSequenceBypass(row._lane.ownerId));
-    right.append(add, bypass);
+    const fromTop = el('button', 'seq-from-top', {
+        textContent: '▶ from the top',
+        title: 'Play the song from its top' });
+    fromTop.disabled = !!lane.bypassed || !!lane.taking;
+    fromTop.addEventListener('click',
+        () => ctx.cb.onPlaySequence(row._lane.ownerId));
+    right.append(fromTop);
+    // While the song is written there is nothing to append or bypass.
+    if (lane.live !== 'writing') right.append(add, bypass);
     foot.appendChild(right);
     return foot;
 }

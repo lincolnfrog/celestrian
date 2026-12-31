@@ -724,6 +724,10 @@ std::vector<Method> engineMethods(Services s) {
       boolMethod(
           "setDefiner", 1,
           [e](const auto& args) { return e->setDefiner(args[0].toString()); }),
+      // The bar count (Q23): (bars) — the loop that sets Q is that many Qs.
+      boolMethod(
+          "setLoopBars", 1,
+          [e](const auto& args) { return e->setLoopBars((double)args[0]); }),
       boolMethod("toggleLoopWindow", 1,
                  [e](const auto& args) {
                    return e->toggleLoopWindow(args[0].toString());
@@ -746,6 +750,22 @@ std::vector<Method> engineMethods(Services s) {
                  [e](const auto& args) {
                    // args[1] = step index, −1 = stop looping.
                    return e->auditionStep(args[0].toString(), (int)args[1]);
+                 }),
+      // Sequencer Record (docs/sequencer.md §17): (uuid, on, zero?), the
+      // zero as setSequence's.
+      boolMethod("setSequenceRecord", 2,
+                 [e](const auto& args) {
+                   return e->setSequenceRecord(
+                       args[0].toString(), (bool)args[1], optSamples(args, 2));
+                 }),
+      boolMethod("pressPad", 3,
+                 [e](const auto& args) {
+                   return e->pressPad(args[0].toString(), args[1].toString(),
+                                      (bool)args[2]);
+                 }),
+      boolMethod("playSequence", 1,
+                 [e](const auto& args) {
+                   return e->playSequence(args[0].toString());
                  }),
       // Latency
       boolMethod("startLatencyCalibration", 0,

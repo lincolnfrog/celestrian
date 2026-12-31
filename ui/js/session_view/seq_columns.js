@@ -13,9 +13,20 @@
 
 import { posMod } from '../math_utils.js';
 
+/** While a song is written its live column is at least this part of the
+ * grid, so its pads can be played however long the song has grown. */
+const LIVE_SHARE = 0.25;
+
 /** The columns: [{step, start, len}] over a `total` (both in Q for a
- * periodic program, in columns for a radio). */
+ * periodic program, in columns for a radio; in Q too while the song is
+ * written, but for the live column's floor, LIVE_SHARE). */
 export function columnsOf(lane) {
+    if (lane.live === 'writing' && lane.visits.length > 1) {
+        const cols = lane.visits.map(v => ({ step: v.step, start: v.startQ, len: v.lenQ }));
+        const last = cols[cols.length - 1];
+        last.len = Math.max(last.len, last.start * LIVE_SHARE / (1 - LIVE_SHARE));
+        return { cols, total: last.start + last.len };
+    }
     if (!lane.radio) {
         return { cols: (lane.visits || []).map(v => ({
                      step: v.step, start: v.startQ, len: v.lenQ })),
@@ -42,11 +53,13 @@ export function shownQOf(lane) {
  * The column PLAYING at `playheadQ` (lane-frame Q), or −1 with no
  * program. The song is anchored at `lane.phaseQ`, so the playhead folded
  * from there names the visit the engine is gating; a radio's visit maps
- * to its step's column.
+ * to its step's column. On air (§17) it is the last step's: the
+ * playhead is the jam's.
  */
 export function playingColumn(lane, playheadQ) {
     const visits = lane.visits || [];
     if (!visits.length || !(lane.totalQ > 0)) return -1;
+    if (lane.live) return visits.length - 1;
     const rel = posMod(playheadQ - (lane.phaseQ || 0), lane.totalQ);
     const visit = visits.findIndex(v => rel < v.startQ + v.lenQ);
     if (visit < 0 || !lane.radio) return visit;

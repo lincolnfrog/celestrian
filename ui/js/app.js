@@ -400,6 +400,7 @@ function initApp() {
         onSetTiming: verdict.onSetTiming,
         onCancelGesture: verdict.onCancelGesture,
         onSetDefiner: verdict.onSetDefiner,
+        onSetLoopBars: verdict.onSetLoopBars,
         onToggleWindow: lane.onToggleWindow,
         onSetPeriodSource: lane.onSetPeriodSource,
 
@@ -428,6 +429,9 @@ function initApp() {
         onToggleSequenceBypass: lane.onToggleSequenceBypass,
         onAuditionStep: lane.onAuditionStep,
         onEscapeAudition: lane.onEscapeAudition,
+        onSetSequenceRecord: lane.onSetSequenceRecord,
+        onPressPad: lane.onPressPad,
+        onPlaySequence: lane.onPlaySequence,
 
         // Takes (docs/takes.md §3).
         getTakePeaks: content.takePeaks.fetch,

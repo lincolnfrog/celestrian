@@ -793,6 +793,9 @@ bool save(const StackNode& root, double device_sample_rate,
   // a template (pre-Q, nothing to designate).
   if (!opts.strip_performances && root.definerDesignation().isNotEmpty())
     top->setProperty("definer", root.definerDesignation());
+  // The bar count (Q23): written only when it is not 1.
+  if (q > 0 && root.loopBars() > 1)
+    top->setProperty("loopBars", root.loopBars());
   bool wavs_written = true;
   top->setProperty("root",
                    serializeNode(root, q, zero, audioDir, opts, wavs_written));
@@ -856,6 +859,9 @@ LoadedSession load(const juce::File& dir, double device_sample_rate,
   // negative phase). It is seated at the clock BEFORE any origin below
   // is resolved from it, so the island moves as one.
   if (out.zero > clock) out.zero = clock;
+  if (const double bars = (double)o->getProperty("loopBars");
+      out.q_samples > 0 && bars >= 1.0 && bars <= StackNode::kMaxLoopBars)
+    out.loop_bars = (int)bars;
   if (o->hasProperty("definer")) out.definer = o->getProperty("definer").toString();
   const double rate = (double)o->getProperty("sampleRate");
   out.sample_rate =

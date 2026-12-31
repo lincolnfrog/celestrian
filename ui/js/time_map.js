@@ -203,6 +203,58 @@ export function stackFold(map, periodFromContext, ownPeriod, contextCycle) {
  * `top_reconcile_cases` and `effective_top_cases` goldens. `map` is the
  * STORED map ({segs}; bypass ignored). */
 
+/**
+ * THE BAR COUNT (Q23): the defining loop trimmed to a whole number of
+ * samples per bar — `map`, or with none the whole take of `duration`. The
+ * end gives way, never the top; no room comes back empty. Engine twin:
+ * timing::fitToBars; golden: loop_bars_cases.
+ */
+export function fitToBars(map, duration, bars) {
+    const length = mapActive(map) ? mapPeriod(map) : duration;
+    const rest = bars > 1 ? length % bars : 0;
+    if (rest === 0) return map;
+    if (length < bars) return { segs: [] };
+    if (!mapActive(map)) return singleSegment(0, duration - rest);
+    const segs = map.segs.map(([s, e]) => [s, e]);
+    for (let left = rest; left > 0;) {
+        const last = segs[segs.length - 1];
+        const cut = Math.min(left, last[1] - last[0]);
+        last[1] -= cut;
+        left -= cut;
+        if (last[1] === last[0]) segs.pop();
+    }
+    return { segs };
+}
+
+/** `v` samples on a timeline whose loops go from `from` samples to `to`
+ * (engine timing::rescaleSpan): exact on every multiple of `from`, the
+ * rest to nearest. */
+export function rescaleSpan(v, to, from) {
+    const part = posMod(v, from);
+    return Math.round((v - part) / from) * to +
+        Math.floor((2 * part * to + from) / (2 * from));
+}
+
+/** A map on such a timeline (engine timing::rescaleMap): its period lands
+ * on rescaleSpan(period) exactly, what the bounds' rounding leaves over
+ * taken up at the segments' ends, inside `domain` (0 = no bound). */
+export function rescaleMap(map, to, from, domain) {
+    const segs = map.segs.map(([s, e]) =>
+        [rescaleSpan(s, to, from), rescaleSpan(e, to, from)]);
+    let over = mapPeriod({ segs }) - rescaleSpan(mapPeriod(map), to, from);
+    for (let i = segs.length - 1; i >= 0 && over !== 0; i--) {
+        const s = segs[i];
+        let change = -over;
+        if (over > 0) change = -Math.min(over, Math.max(0, s[1] - s[0] - 1));
+        else if (i + 1 < segs.length) change = Math.min(change, segs[i + 1][0] - s[1]);
+        else if (domain > 0) change = Math.min(change, Math.max(0, domain - s[1]));
+        s[1] += change;
+        over += change;
+    }
+    if (over < 0) segs[0][0] += Math.max(over, -segs[0][0]);
+    return { segs };
+}
+
 /** THE KEPT SET: whether raw position `t` is one the stored map plays —
  * a segment holds it, or, with no map, the node's domain (`duration`: a
  * clip's take, what a stack plays) does. */

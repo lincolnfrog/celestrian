@@ -13,9 +13,11 @@ import {
     state, ROOT_ID, storedMap, activeMapOf, windowSuspendedOf, islandDefiner,
     takeLength, takesOf, isCommittedClip, someNode,
 } from './state.js';
-import { auditionMapOf } from './seq_query.js';
+import { auditionMapOf, liveSong, isOnAir } from './seq_query.js';
 import { mapDomainOfNode } from './cycles.js';
 import { songGrid } from './sequence.js';
+import { landingChildren, growLiveSong } from './song_record.js';
+import { loopBars } from './loop_bars.js';
 import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
@@ -48,6 +50,8 @@ function publishedSequence(holder) {
         radio: program.radio,
         gates: Object.fromEntries(Object.entries(seq.gates || {}).map(([k, v]) => [k, [...v]])),
         auditionStep: auditionMapOf(holder) ? holder.auditionStep : -1,
+        // Sequencer Record (§17): the last step is live.
+        ...(isOnAir(holder) ? { live: liveSong.phase, landing: landingChildren() } : {}),
     };
 }
 
@@ -183,6 +187,8 @@ function publishNode(node, parent = null) {
             windowSuspended: windowSuspendedOf(node),
             alignBypass: !!node.alignBypass,
             ...(node.sequence ? { sequence: publishedSequence(node) } : {}),
+            ...(liveSong.phase === 'waiting' && liveSong.id === node.id
+                ? { songWaiting: true } : {}),
             nodes: (node.nodes || []).map(child => publishNode(child, node)),
         });
     }
@@ -234,6 +240,7 @@ export function getState() {
 /** The published state — the root's node record with the island's facts
  * beside it — read without letting time pass. */
 export function readState() {
+    growLiveSong();
     const definer = islandDefiner();
     const calibration = getCalibrationSamples();
     return {
@@ -247,6 +254,7 @@ export function readState() {
         islandPos: state.masterPos - state.islandZero,
         islandZero: state.islandZero,
         definerId: definer ? definer.id : '',
+        loopBars: loopBars(),
         songGrid: songGrid(),
         canUndo: canUndo(),
         canRedo: canRedo(),

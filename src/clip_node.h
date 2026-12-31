@@ -366,6 +366,10 @@ class ClipNode : public AudioNode {
   /** The inverse: the pre-collapse view, with the trim back as the
    * window [shift, shift + the current duration). */
   void uncollapseContent(int64_t shift, int64_t old_duration);
+  /** Set how much of the recording the take plays, from the same top, and
+   * the collapse marker that goes with it: a bar count's rescale, and its
+   * inverse (AudioEngine::setLoopBars). */
+  void setPlayedLength(int64_t duration, int64_t collapsed_from);
   /** The content is a collapsed window of a longer recording. */
   bool isCollapsed() const { return collapsed_from_.load() > 0; }
   /** The pre-collapse duration (0 when not collapsed). */

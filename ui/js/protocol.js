@@ -188,6 +188,15 @@ export const BRIDGE_METHODS = [
     { name: 'setSequence', params: ['uuid', 'sequence', 'zero?'], returns: 'bool — the song changed' },
     { name: 'toggleSequence', params: ['uuid'], returns: "bool — the song's bypass flipped" },
     { name: 'auditionStep', params: ['uuid', 'step'], returns: 'bool — the step loops (−1: the loop is released)' },
+    // SEQUENCER RECORD (docs/sequencer.md §17): while it is on, a pad
+    // pressed lands on the next bar line and writes a step there, and a
+    // take opens one. The published sequence then carries `live`
+    // ('writing', or 'holding' once Record is off and the last step goes
+    // on sounding) and `landing`, the children about to switch; a stack
+    // still waiting for its first take publishes `songWaiting`.
+    { name: 'setSequenceRecord', params: ['uuid', 'on', 'zero?'], returns: 'bool — Record switched' },
+    { name: 'pressPad', params: ['uuid', 'childUuid', 'on'], returns: 'bool — the pad lands on the next bar line' },
+    { name: 'playSequence', params: ['uuid'], returns: 'bool — the song plays from its top' },
 
     // Inputs. getInputList answers only the ACTIVE input channels, in
     // callback order: the index handed to setNodeInput IS the audio
@@ -213,6 +222,10 @@ export const BRIDGE_METHODS = [
     // Hand Q to a track (Q22): the node becomes the island's
     // Q-definer. Undoable; published as `definerId`.
     { name: 'setDefiner', params: ['uuid'], returns: 'bool — the node defines Q' },
+
+    // The bar count (Q23): the loop that sets Q holds `bars` Qs, any
+    // whole number. Undoable; published as `loopBars`.
+    { name: 'setLoopBars', params: ['bars'], returns: 'bool — the loop has that many bars now' },
 
     // Audio device (docs/performance.md §4). A rate or buffer of 0
     // means the device's preference; the choice is persisted.

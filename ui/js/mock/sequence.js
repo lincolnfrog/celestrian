@@ -13,7 +13,8 @@
 import { state, nodeOrRoot, eachNode, storedMap, setStoredMap } from './state.js';
 import { posMod } from '../math_utils.js';
 import { programOf, sequenceProgram } from '../sequence_program.js';
-import { activeSeqLen, seqBounds } from './seq_query.js';
+import { activeSeqLen, seqBounds, liveSong } from './seq_query.js';
+import { yieldLiveSong, MAX_STEPS } from './song_record.js';
 import { getSampleRate } from './rate.js';
 
 /** Engine AudioEngine::songGrid: what a song set now is written in — the
@@ -27,7 +28,7 @@ const scale = (v, to, from) => Math.round(v * to / from);
 
 /** Engine Sequence::rescaleLengths: every length and fade from `from`
  * samples per Q to `to`, each rounded on its own. */
-function rescaled(seq, to, from) {
+export function rescaled(seq, to, from) {
     return {
         ...seq,
         steps: seq.steps.map(st => ({
@@ -43,7 +44,7 @@ function rescaled(seq, to, from) {
  * timeline lands once its lengths go from `from` to `to` — in the same
  * visit, its offset into it rescaled; past the end, its distance from
  * the landed end rescaled. */
-function rescaledPosition(seq, p, to, from) {
+export function rescaledPosition(seq, p, to, from) {
     const b = seqBounds(seq);
     let landed = 0;
     for (let k = 0; k + 1 < b.length; k++) {
@@ -69,8 +70,6 @@ function relandSongMap(holder, seq, from, q) {
     }
     if (holder.storedTop != null) holder.storedTop = land(holder.storedTop);
 }
-
-const MAX_STEPS = 64;
 
 const stackOf = id => {
     const node = nodeOrRoot(id);
@@ -118,6 +117,7 @@ function clearSong(holder) {
 export function setSequence(id, payload, zero) {
     const holder = stackOf(id);
     if (!holder) return;
+    if (liveSong.id === id && (liveSong.phase === 'writing' || liveSong.phase === 'waiting')) return;
     if (!payload || !Array.isArray(payload.steps) || !payload.steps.length) {
         if (holder.sequence) clearSong(holder);  // the bypass flag survives
         return;
@@ -153,7 +153,7 @@ export function setSequence(id, payload, zero) {
  * anything but a stack and for a step the active program does not reach. */
 export function auditionStep(id, step) {
     const holder = stackOf(id);
-    if (!holder) return false;
+    if (!holder || !yieldLiveSong(holder)) return false;
     const n = Number(step);
     if (n >= 0) {
         const seq = activeSeqLen(holder) > 0 ? holder.sequence : null;
@@ -167,19 +167,21 @@ export function auditionStep(id, step) {
  * toggle. */
 export function toggleSequence(id) {
     const holder = stackOf(id);
-    if (holder && holder.sequence) holder.sequenceBypassed = !holder.sequenceBypassed;
+    if (holder && holder.sequence && yieldLiveSong(holder)) holder.sequenceBypassed = !holder.sequenceBypassed;
 }
 
-/** Engine setIslandQuantum: write (Q, zero); a re-established Q rescales
+/** Engine setIslandQuantum: write (Q, zero) and the bar count that goes
+ * with it (Q23); a re-established Q rescales
  * every song's lengths and fades, and what is placed on a song lands
  * with it — but on `edited`, the node of the map edit that moved Q: its
  * map is already the edit's. An island reverting to no Q keeps
  * every song, as one authored before any take — its lengths stand,
  * written in the Q the island leaves (`grid`), and the root lets go of
  * its anchor, so the song's top lands on the zero the next take sets. */
-export function setIslandQuantum(q, zero, edited = null) {
+export function setIslandQuantum(q, zero, bars = 1, edited = null) {
     const oldQ = state.islandQ;
     state.islandQ = q;
+    state.loopBars = bars;
     state.islandZero = zero;
     if (q === oldQ) return;
     if (!(q > 0)) {

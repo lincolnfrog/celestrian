@@ -71,6 +71,7 @@ struct LoadedSession {
   // The Q hand-off's designation (Q22): the uuid the bundle's `definer`
   // names, empty for none. Applied after the graph; one naming a
   // missing node falls through (engine_internal::definer).
+  int loop_bars = 1;  // the bar count (Q23)
   juce::String definer;
   std::vector<std::unique_ptr<AudioNode>> children;
 };

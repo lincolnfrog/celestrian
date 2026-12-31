@@ -750,7 +750,7 @@ function bracketChrome(lane, vm, cycleQ) {
          lane.windowEditing || false, lane.parentMapSegs || null,
          // The drag closure converts frame Q → samples with vm.quantum
          // and clamps to intrinsicQ: a change in either must rebuild.
-         vm.quantum, lane.intrinsicQ || 0, !!lane.isQDefiner,
+         vm.quantum, vm.loopBars, lane.intrinsicQ || 0, !!lane.isQDefiner,
          compKey(lane), retakePending, runs]);
     return { win, armedEmpty, retakePending, armQ, anchorQ, runs, key };
 }

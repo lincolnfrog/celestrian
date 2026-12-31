@@ -515,6 +515,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
   // and the live MIDI buffer is reserved for the most one drain can
   // deliver, so the callback never grows it.
   last_entry_ticks_ = 0;
+  largest_block_samples_.store(0);
   live_midi_buffer_.ensureSize(celestrian::engine_internal::kLiveMidiDrainBytes);
   slice_midi_buffer_.ensureSize(celestrian::engine_internal::kLiveMidiDrainBytes);
   if (device) {

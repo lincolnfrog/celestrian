@@ -46,6 +46,7 @@ void completeGestureEntry(Edit& entry, Edit& later) {
     entry.setsIsland = true;
     entry.iq = later.iq;
     entry.izero = later.izero;
+    entry.ibars = later.ibars;
     entry.seq_riders = std::move(later.seq_riders);  // the songs at that grid
   }
   for (auto& rider : later.windows) {
@@ -128,6 +129,8 @@ AudioEngine::KindTraits AudioEngine::traitsOf(Edit::Kind kind) {
       return {"Definer", &E::applyDefiner, T::FACTS, U::WAITS, G::NONE};
     case K::Hoist:
       return {"Hoist", &E::applyHoist, T::FACTS, U::WAITS, G::NONE};
+    case K::LoopBars:
+      return {"LoopBars", &E::applyLoopBars, T::FACTS, U::WAITS, G::NONE};
     case K::Align:
       return {"Align", &E::applyAlign, T::FACTS, U::WAITS, G::ALIGN};
     case K::AlignBypass:
@@ -145,6 +148,17 @@ Edit AudioEngine::applyEdit(Edit e) {
   // not apply ends the step there — what did apply is what the inverse
   // undoes.
   if (std::unique_ptr<Edit> next = std::move(e.then)) {
+    // The song on air is read again once, after the whole step.
+    struct Composing {
+      AudioEngine& engine;
+      explicit Composing(AudioEngine& owner) : engine(owner) {
+        ++engine.composing_;
+      }
+      ~Composing() {
+        --engine.composing_;
+        engine.followLiveSong();
+      }
+    } composing(*this);
     Edit inv = applyEdit(std::move(e));
     if (inv.kind == Edit::Kind::Nop) {
       retireEdit(std::move(*next));
@@ -161,7 +175,7 @@ Edit AudioEngine::applyEdit(Edit e) {
   if (traits.apply == nullptr) return {};
   // Every path here has passed the live-take gate, and the appliers rely
   // on it: none looks for a take of its own.
-  jassert(traits.under_take == KindTraits::UnderTake::LIVE ||
+  jassert(traits.under_take == KindTraits::UnderTake::LIVE || e.performed ||
           !root_node->hasActiveTake());
   // The anchoring an undo or redo carries is the one the settle below
   // produced the first time (Q18): it is applied, never derived again.
@@ -177,6 +191,7 @@ Edit AudioEngine::applyEdit(Edit e) {
   }
   // The one place a change of topology reaches the audio thread.
   if (traits.touches == Touches::STRUCTURE) publishGraph();
+  followLiveSong();  // the song on air, after whatever this changed
   return inv;
 }
 

@@ -7,6 +7,7 @@
 import { state, nodeOrRoot, takeLive } from './state.js';
 import { audibleCycle, ownPeriodOfNode } from './cycles.js';
 import { DIALOG_PATH } from './import.js';
+import { endHeldSong } from './song_record.js';
 
 export { DIALOG_PATH };
 
@@ -25,6 +26,7 @@ export function bounceSpanOf(uuid) {
  * to begin; recorded, not rendered. Refused under a live take, for
  * nothing to render, and past the take ceiling. */
 export function bounce(uuid, path, start) {
+    if (!takeLive() && nodeOrRoot(uuid) && !endHeldSong()) return false;
     const span = bounceSpanOf(uuid);
     if (takeLive() || !(span > 0) || span > kMaxTakeSamples) return false;
     state.lastBounce = { uuid, path, start: Number.isFinite(start) ? Math.round(start) : null };

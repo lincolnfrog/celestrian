@@ -15,6 +15,7 @@ import { teleportToHandle } from './teleport.js';
 import { wireRegionDock } from './region_dock.js';
 import { nudgeRegion } from './region_nudge.js';
 import { fitSelectedPanel, zoomSelectedPanel } from './region_nav.js';
+import { toggleBarsPanel } from './bars_panel.js';
 import { openCreationMenu } from './creation_menu.js';
 import { wireRulerSeek } from './ruler_seek.js';
 import { dragHasFiles } from '../import_drop.js';
@@ -32,6 +33,7 @@ const MOVE_TO_TOP_LABEL = '⤒ Move to top level';
 export function initSessionView(callbacks) {
     initCtx(callbacks);
     ctx.els.playBtn.addEventListener('click', () => ctx.cb.onTogglePlay());
+    ctx.els.qInfo.addEventListener('click', toggleBarsPanel);
     // Creation lives in the canvas: the persistent row under the lanes
     // makes tracks, through the creation menu.
     document.getElementById('create-track-btn')
