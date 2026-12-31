@@ -653,6 +653,11 @@ std::vector<Method> engineMethods(Services s) {
       boolMethod(
           "setDefiner", 1,
           [e](const auto& args) { return e->setDefiner(args[0].toString()); }),
+      // The bar count (Q23): (bars) — the loop that sets Q is that many Qs.
+      boolMethod("setLoopBars", 1,
+                 [e](const auto& args) {
+                   return e->setLoopBars((double)args[0]);
+                 }),
       boolMethod("toggleLoopWindow", 1,
                  [e](const auto& args) {
                    return e->toggleLoopWindow(args[0].toString());

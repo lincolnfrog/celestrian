@@ -248,7 +248,7 @@ Nothing in Tier D is required for 1.0.
   P0–P5 in its §9: the rig comes first, to tune the scoring by ear on
   real takes. P1 needs **seam fades at a stack's map seams** — kernel.md
   §2 smooths a clip's own seams only, so a region on a kit cuts hard
-  today. P4 (a first take with no Q) needs Tier F's Q as a subdivision.
+  today. P4 (a first take with no Q) builds on the bar count (Q23).
   Its pulse measurement is the one the crate needs (station.md §5.2).
 - [ ] **Meter-aware sub-Q snap — MAYBE, not decided.** Loop-region
   slides snap to whole Q with ⌥ free (owner ruling 2026-09-23), because
@@ -418,16 +418,13 @@ The hand-off itself shipped 2026-09-24 (`setDefiner`, the Q lamp, the
 drift clause). What the owner asked for next, and the edges the build
 left open:
 
-- [ ] **Q as a SUBDIVISION of the definer's loop** (the owner's
-  companion ask). A long definer loop (8 drum bars, ~20 s) makes Q
-  20 s, so a stop that misses a boundary waits up to 20 s. Done means:
-  the definer's loop is k Qs (k a small whole number the owner picks —
-  a bar count), Q := loop / k, the grid and every arm/stop land on
-  bars, and the definer's trims keep k. Needs a ruling on the control
-  (a count on the definer's chip? on the Q lamp?) and on how k rides
-  the trim. pocket.md Q-P6 recommends one — the count on the Q chip
-  with ÷2 / ×2 beside it, set by Pocket when it picks from a first
-  take — and its Phase P4 is the first feature that needs this.
+- [x] **Q as a SUBDIVISION of the definer's loop** ✅ 2026-12-31:
+  the bar count (design_language Q23; `setLoopBars`,
+  `src/engine/loop_bars.cc`) — any whole number typed on the transport's
+  Q line, with ÷2.
+- [ ] **Bar lines while trimming a definer of several bars.** The trim
+  view frames the whole take, so its grid shows only when the take is a
+  whole number of bars. Draw the lines from the selection's start.
 - [ ] **Group composites with drifting members** draw a static mix; a
   drifting group lane (all members drift) should draw its pass the way
   a drifting clip lane does.

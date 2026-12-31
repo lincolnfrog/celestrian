@@ -169,8 +169,24 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
   return commitMap(*target, map, live);
 }
 
-bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
-                            std::optional<int64_t> top) {
+bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
+                            bool live, std::optional<int64_t> top) {
+  const int64_t duration = target.getIntrinsicDuration();
+  // THE DEFINER's map RE-ESTABLISHES Q (Q13; a designated definer, Q22):
+  // every gate is engine_internal::definer's.
+  const bool definer =
+      duration > 0 &&
+      celestrian::engine_internal::definer(*root_node) == &target;
+  // ITS TRIMS KEEP ITS BAR COUNT (Q23): the loop is that many whole Qs.
+  const int bars = definer && root_node->loopBars() > 1 ? loopBars() : 1;
+  if (bars > 1 &&
+      (requested.active() ? requested.period() : duration) < bars) {
+    juce::Logger::writeToLog(
+        "AudioEngine: map edit refused - the loop is too short for its " +
+        juce::String(bars) + " bars");
+    return false;
+  }
+  const TimeMap map = celestrian::timing::fitToBars(requested, duration, bars);
   // A map on the root of an empty island selects nothing. Clearing one a
   // delete left stored there is not refused.
   if (map.n > 0 && isRootOfEmptyIsland(target)) {
@@ -184,12 +200,6 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
   // whole Q — would log an empty undo step, drop the redo branch and, on
   // a definer, solve its origin anew.
   if (sameMap(target.storedMap(), map)) return false;
-  const int64_t duration = target.getIntrinsicDuration();
-  // THE DEFINER's map RE-ESTABLISHES Q (Q13; a designated definer, Q22):
-  // every gate is engine_internal::definer's.
-  const bool definer =
-      duration > 0 &&
-      celestrian::engine_internal::definer(*root_node) == &target;
   // COHERENCE (time_maps.md §4) is categorical: any other node's period
   // must be a whole multiple or an exact divisor of Q, or the effective
   // cycle LCM-explodes. The view snaps; the engine enforces.
@@ -252,6 +262,8 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& map, bool live,
       e.iq = map.period();
       e.izero = zeroFor(re_anchored);
     }
+    e.iq /= bars;
+    e.ibars = bars;
     if (stack != nullptr) attachMembersWholeRiders(*stack, e);
   } else if (duration > 0) {
     attachMapEditRiders(e, target, map);  // the continuity re-anchor

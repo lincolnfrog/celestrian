@@ -16,6 +16,7 @@ import {
 import { auditionMapOf } from './seq_query.js';
 import { mapDomainOfNode } from './cycles.js';
 import { songGrid } from './sequence.js';
+import { loopBars } from './loop_bars.js';
 import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
@@ -245,6 +246,7 @@ export function readState() {
         islandPos: state.masterPos - state.islandZero,
         islandZero: state.islandZero,
         definerId: definer ? definer.id : '',
+        loopBars: loopBars(),
         songGrid: songGrid(),
         canUndo: canUndo(),
         canRedo: canRedo(),

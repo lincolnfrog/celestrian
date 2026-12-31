@@ -414,6 +414,41 @@ class TimingGoldenTests : public juce::UnitTest {
       });
     }
 
+    beginTest("the bar count (Q23): the fit, a position, a map");
+    {
+      using namespace celestrian::timing;
+      const juce::var cases = root.getProperty("loop_bars_cases", {});
+      const auto expectMap = [&](const TimeMap& got, const juce::var& c,
+                                 const juce::String& name) {
+        const juce::var want = c.getProperty("expected", {});
+        expectEquals(got.n, want.size(), name);
+        for (int i = 0; i < std::min(got.n, want.size()); ++i) {
+          expectEquals((juce::int64)got.segs[i].start,
+                       (juce::int64)(double)want[i][0], name + " start");
+          expectEquals((juce::int64)got.segs[i].end,
+                       (juce::int64)(double)want[i][1], name + " end");
+        }
+      };
+      forEachCase(cases, "fit", [&](const juce::var& c) {
+        const auto name = c.getProperty("name", "?").toString();
+        expectMap(fitToBars(mapFrom(c, name), asInt64(c, "duration"),
+                            asInt64(c, "bars")),
+                  c, name);
+      });
+      forEachCase(cases, "span", [&](const juce::var& c) {
+        expectEquals((juce::int64)rescaleSpan(asInt64(c, "v"), asInt64(c, "to"),
+                                              asInt64(c, "from")),
+                     (juce::int64)asInt64(c, "expected"),
+                     "span " + c.getProperty("v", 0).toString());
+      });
+      forEachCase(cases, "map", [&](const juce::var& c) {
+        const auto name = c.getProperty("name", "?").toString();
+        expectMap(rescaleMap(mapFrom(c, name), asInt64(c, "to"),
+                             asInt64(c, "from"), asInt64(c, "domain")),
+                  c, name);
+      });
+    }
+
     beginTest("peak buckets (proportional bounds, N7)");
     forEachCase(root, "peak_bucket_cases", [&](const juce::var& c) {
       const int64_t total = asInt64(c, "total");

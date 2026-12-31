@@ -400,6 +400,7 @@ function initApp() {
         onSetTiming: verdict.onSetTiming,
         onCancelGesture: verdict.onCancelGesture,
         onSetDefiner: verdict.onSetDefiner,
+        onSetLoopBars: verdict.onSetLoopBars,
         onToggleWindow: lane.onToggleWindow,
         onSetPeriodSource: lane.onSetPeriodSource,
 

@@ -197,6 +197,7 @@ const BOOL_CASES = [
     ['setMonitor', { args: s => [s.e, true] }, { args: s => [s.g, true] }],
     ['setPeriodSource', { args: s => [s.b, 'context'] }, { args: s => [s.b, 'own'] }],
     ['setDefiner', { args: s => [s.b] }, { args: s => [s.e] }],
+    ['setLoopBars', { args: () => [2] }, { args: () => [1.5] }],
     ['setSlotEnabled', { args: s => [s.a, eqOf(s.a), true] }, { args: s => [s.a, 'no-such-slot', true] }],
     ['moveChainSlot', { args: s => [s.a, eqOf(s.a), 3] }, { args: s => [s.a, eqOf(s.a), 0] }],
     ['addPluginToChain', { args: s => [s.a, 'VST3-aurora-verb'] }, { args: s => [s.a, 'no-such-plugin'] }],

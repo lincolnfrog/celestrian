@@ -183,6 +183,13 @@ class StackNode : public AudioNode {
     definer_designation_ = uuid;
   }
 
+  // --- THE BAR COUNT (Q23, design_language.md §5) ---
+  /** How many Qs the loop that set Q holds: its bars. 1 = that loop is
+   * one Q. Rides the grid everywhere (Edit::ibars). Message thread only. */
+  static constexpr int kMaxLoopBars = 999;
+  int loopBars() const { return loop_bars_; }
+  void setLoopBars(int bars) { loop_bars_ = std::max(1, bars); }
+
   // --- Take lifecycle (the events AudioNode declares). Structural
   // edits keep the count balanced (addChild / removeChild /
   // clearChildren).
@@ -446,6 +453,7 @@ class StackNode : public AudioNode {
     std::atomic<uint32_t> generation{0};
   } island_shadow_;
   juce::String definer_designation_;  // message thread only
+  int loop_bars_ = 1;
 
   std::atomic<const Sequence*> sequence_{nullptr};
   std::atomic<bool> sequence_bypassed_{false};

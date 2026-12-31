@@ -121,6 +121,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/bridge_dispatch.cc
     src/audio_engine.cc
     src/engine/island_geometry.cc
+    src/engine/loop_bars.cc
     src/engine/definer.cc
     src/engine/input_names.cc
     src/engine/edit_log.cc
@@ -329,6 +330,7 @@ target_sources(CelestrianTests PRIVATE
     tests/browser_ui_tests.cc
     tests/qtime_lock_tests.cc
     tests/definer_handoff_tests.cc
+    tests/loop_bars_tests.cc
     tests/graph_snapshot_tests.cc
     tests/render_purity_tests.cc
     tests/seam_fade_tests.cc

@@ -238,8 +238,19 @@ export function createEditVerdict({ io, isGestureLive, clearPendingEdits,
                 : 'Q not handed over — the engine refused'));
     }
 
+    /** THE BAR COUNT (Q23): the loop that sets Q is `bars` Qs. One call,
+     * and the engine's answer is the verdict. */
+    function onSetLoopBars(bars) {
+        return call('setLoopBars', [bars],
+            `The loop is ${bars} bar${bars === 1 ? '' : 's'} — Q is one bar (⌘Z undoes)`,
+            async () => ((await takeLiveNow())
+                ? 'Bars not changed — a take is live'
+                : `Bars not changed — a recorded loop would not fit bars of 1/${bars}`));
+    }
+
     return {
         noteGraph, dropStale,
         onSetWindow, onSetSegments, onSetTiming, onCancelGesture, onSetDefiner,
+        onSetLoopBars,
     };
 }

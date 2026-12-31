@@ -1478,6 +1478,68 @@ journey('definer/hand-off', async s => {
     await s.call('setDefiner', '@ROOT');
 });
 
+// Q23, the bar count: before the lock and after it; a count that does
+// not divide the loop; a trim that keeps it; the refusals.
+journey('definer/loop-bars', async s => {
+    await s.call('setLoopBars', 2);
+    await s.take('@A', 4 * Q);
+    await s.call('setLoopBars', 4);
+    await s.call('setLoopBars', 4);
+    await s.advance(700);
+    await s.call('setLoopPoints', '@A', 0, 3 * Q + 3);
+    await s.call('setLoopPoints', '@A', 0, 0);
+    await s.call('setLoopBars', 7);
+    await s.advance(700);
+    await s.call('setLoopPoints', '@A', 0, 0);
+    await s.call('setLoopBars', 1.5);
+    await s.call('setLoopBars', 0);
+    await s.call('setLoopBars', 1000);
+    await s.call('setLoopBars', 1);
+    await s.advance(700);
+});
+
+// Bars set once other tracks play: they land on bars, a group and its
+// window, a re-timed track and a cell map come along, and a count one of
+// them does not fit is refused.
+journey('definer/loop-bars-with-company', async s => {
+    await s.take('@A', 4 * Q);
+    await s.call('setLoopBars', 4);
+    await s.advance(3000);
+    await s.take('@B', 2 * Q);
+    await s.create('@G', 'stack');
+    await s.take('@C', 8 * Q, '@G');
+    await s.call('setLoopPoints', '@G', 4 * Q, 8 * Q);
+    await s.call('setSegments', '@C', [0, 2 * Q, 5 * Q, 7 * Q]);
+    await s.call('setTiming', '@B', 1500);
+    await s.call('setLoopBars', 3);
+    await s.call('setLoopBars', 6);
+    await s.advance(700);
+    await s.call('setLoopBars', 14);
+    await s.advance(Q + 700);
+    await s.take('@D', 4 * Q);
+    await s.call('setDefiner', '@C');
+    await s.advance(700);
+    await s.call('setLoopBars', 6);
+    await s.advance(700);
+});
+
+// A song keeps its time through a bar count, and a window over the song
+// lands with its steps.
+journey('definer/loop-bars-under-a-song', async s => {
+    await s.take('@A', 4 * Q);
+    await s.take('@B', 8 * Q);
+    await s.call('setSequence', '@ROOT', { steps: steps(8 * Q, 4 * Q), gates: {} });
+    await s.call('setLoopBars', 4);
+    await s.advance(700);
+    await s.call('setLoopBars', 12);
+    await s.advance(700);
+    await s.call('setLoopBars', 28);
+    await s.advance(700);
+    await s.call('deleteNode', '@A');
+    await s.call('deleteNode', '@B');
+    await s.take('@C', 4 * Q);
+});
+
 // A hand-off ends at the next take that records new content.
 journey('definer/hand-off-then-a-take', async s => {
     await s.take('@A', Q);

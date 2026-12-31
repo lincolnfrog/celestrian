@@ -104,7 +104,8 @@ export function patchRail(row, lane, vm) {
               'whose length no longer fits drift (↯). Locks when you ' +
               'record another track; ⌘Z undoes.'
             : 'This track defines the loop length (Q — the tempo). Drag ' +
-              'its handles in the lane to trim. Locks when you record ' +
+              'its handles in the lane to trim; the Q readout by the ' +
+              'transport says how many bars it is. Locks when you record ' +
               'another track.');
     }
     // ↯ DRIFTING (Q22): the loop's length fits no whole number of Qs —

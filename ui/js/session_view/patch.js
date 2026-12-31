@@ -14,6 +14,7 @@ import { patchRail, patchSeqChip, patchFxChip } from './rail.js';
 import { patchLaneBody } from './lane_body.js';
 import { patchRegionPanel } from './region_panel.js';
 import { patchRegionDock } from './region_dock.js';
+import { patchBarsPanel } from './bars_panel.js';
 import { patchPlayhead } from './playhead.js';
 import { ensureDefaultSelection } from './selection.js';
 import { noteSeekVm } from './ruler_seek.js';
@@ -27,11 +28,11 @@ const rootRowOpen = (vm, kind) =>
 function patchReadout(vm, anyRecording) {
     const seconds = samples => samples / vm.sampleRate;
     if (vm.provisionalDefiner) {
-        // Q13: while trimming the sole clip, Q-units are circular (the
-        // loop IS 1Q by definition). Read out the tempo being set — the
+        // Q13: while trimming the sole clip, Q-units are circular (Q is
+        // the loop over its bars). Read out the tempo being set — the
         // loop length in seconds — not the full-buffer frame in Q.
         setText(ctx.els.readout,
-            'loop ' + seconds(vm.quantum).toFixed(2) + ' s · sets tempo');
+            'loop ' + seconds(vm.quantum * vm.loopBars).toFixed(2) + ' s · sets tempo');
     } else if (vm.qEstablished) {
         // When windows shorten the audible cycle the playhead wraps
         // before the frame end — the readout says why.
@@ -46,9 +47,13 @@ function patchReadout(vm, anyRecording) {
     } else {
         setText(ctx.els.readout, '—');
     }
+    // The Q line opens the bar count (bars_panel.js) once there is a Q.
     setText(ctx.els.qInfo,
         'Q = ' + seconds(vm.quantum).toFixed(2) + ' s · ' +
+        (vm.loopBars > 1 ? vm.loopBars + ' bars · ' : '') +
         (vm.sampleRate / 1000) + ' kHz');
+    ctx.els.qInfo.disabled = !vm.qEstablished;
+    patchBarsPanel(vm);
 }
 
 /** The root's two chips. The session's own song lives on the root

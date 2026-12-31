@@ -83,6 +83,7 @@ void AudioEngine::shiftHistoryAbsolutes(int64_t delta) {
       if (e->setsIsland) e->izero += delta;
       if (e->setsOrigin) e->iorg += delta;
       for (auto& r : e->anchors) r.origin += delta;
+      for (auto& r : e->rescales) r.origin += delta;
       for (auto& r : e->seq_riders) r.origin += delta;  // the root's anchor
       for (auto& tp : e->takes) tp.state.origin += delta;
       for (auto& ot : e->other_takes) ot.second.origin += delta;
@@ -160,6 +161,8 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // island has none.
   auto* d = celestrian::engine_internal::definer(*root_node);
   state.setProperty("definerId", d != nullptr ? d->getUuid() : juce::String());
+  // THE BAR COUNT (Q23): how many Qs the loop that sets Q holds.
+  state.setProperty("loopBars", loopBars());
   // THE SONG GRID: what a setSequence payload is written in (songGrid).
   state.setProperty("songGrid", (double)songGrid());
   // Master monitor: the output's peak envelope per channel (linear

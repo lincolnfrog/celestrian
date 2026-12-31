@@ -293,6 +293,18 @@ class BridgeDispatchTests : public juce::UnitTest {
       host.call("stopRecordingInNode", {empty});
     }
 
+    beginTest("the bar count answers whether it was set (Q23)");
+    {
+      Host host("bars");
+      expectRefused(host, "setLoopBars", {2}, "no Q yet");
+      host.recordedClip();
+      expectApplied(host, "setLoopBars", {2});
+      expectEquals((int)host.state().getProperty("loopBars", 0), 2);
+      expectRefused(host, "setLoopBars", {2}, "it has two bars already");
+      expectRefused(host, "setLoopBars", {1.5}, "no whole number");
+      expectRefused(host, "setLoopBars", {0}, "no bar at all");
+    }
+
     beginTest("create and combine answer the new node's uuid; delete, "
               "rename and move answer whether they applied");
     {
@@ -610,7 +622,8 @@ class BridgeDispatchTests : public juce::UnitTest {
             "selectTake", "deleteTake", "setComp", "deleteNode", "renameNode",
             "reorderNode", "cancelGesture", "setNodeInput",
             "setNodeInputRight", "setMonitor", "toggleMute",
-            "setPeriodSource", "setDefiner", "setSlotEnabled", "moveChainSlot",
+            "setPeriodSource", "setDefiner", "setLoopBars", "setSlotEnabled",
+            "moveChainSlot",
             "addPluginToChain", "removeChainSlot", "setLoopPoints",
             "setSegments", "setTiming", "toggleLoopWindow", "setSequence",
             "toggleSequence", "auditionStep"}) {

@@ -284,6 +284,33 @@
     { "name": "a stored top under bypass: still the top (bypass never drops it)", "segments": [[1000, 3000]], "windowActive": false, "duration": 8000, "top": 2000, "expected": 2000 },
     { "name": "a dormant top outside the kept set: the region start stands in", "segments": [[1000, 3000]], "windowActive": true, "duration": 8000, "top": 500, "expected": 1000 }
   ],
+  "loop_bars_cases_note": "THE BAR COUNT (Q23, design_language.md §5). fit: the defining loop (its `segments`, [] = the whole take of `duration`) trimmed to whole samples per bar; `expected` [] with segments given = no room. span: a position on a timeline whose loops go from `from` samples to `to`. map: a map on it, its period landing on the span of its period exactly, within `domain`. src/time_map.h fitToBars/rescaleSpan/rescaleMap and ui/js/time_map.js must agree.",
+  "loop_bars_cases": {
+    "fit": [
+      {"name": "a loop the count divides stands", "segments": [], "duration": 40000, "bars": 4, "expected": []},
+      {"name": "no map: the take's end gives way", "segments": [], "duration": 40000, "bars": 7, "expected": [[0, 39998]]},
+      {"name": "a window's end gives way", "segments": [[1000, 4003]], "duration": 8000, "bars": 4, "expected": [[1000, 4000]]},
+      {"name": "one bar never trims", "segments": [[1000, 4003]], "duration": 8000, "bars": 1, "expected": [[1000, 4003]]},
+      {"name": "cells: a last cell too short for it goes whole", "segments": [[0, 1000], [2000, 3001], [5000, 5002]], "duration": 8000, "bars": 5, "expected": [[0, 1000], [2000, 3000]]},
+      {"name": "shorter than its bars: nothing", "segments": [[0, 3]], "duration": 8000, "bars": 4, "expected": []}
+    ],
+    "span": [
+      {"v": 40000, "to": 39998, "from": 40000, "expected": 39998},
+      {"v": 120000, "to": 39998, "from": 40000, "expected": 119994},
+      {"v": -40000, "to": 39998, "from": 40000, "expected": -39998},
+      {"v": 20000, "to": 39998, "from": 40000, "expected": 19999},
+      {"v": 1, "to": 3, "from": 4, "expected": 1},
+      {"v": -1, "to": 3, "from": 4, "expected": -1},
+      {"v": 0, "to": 3, "from": 4, "expected": 0},
+      {"v": 2, "to": 3, "from": 4, "expected": 2}
+    ],
+    "map": [
+      {"name": "a window", "segments": [[10000, 50000]], "to": 39998, "from": 40000, "domain": 119994, "expected": [[10000, 49998]]},
+      {"name": "cells that round one way: the period stays exact", "segments": [[1, 3], [5, 7], [9, 13]], "to": 7, "from": 8, "domain": 14, "expected": [[1, 3], [4, 6], [8, 11]]},
+      {"name": "cells that round the other way", "segments": [[2, 4], [5, 7], [11, 15]], "to": 7, "from": 8, "domain": 14, "expected": [[2, 4], [4, 6], [10, 13]]},
+      {"name": "the last segment ends on the domain: the one before gives way", "segments": [[1, 4], [6, 9], [14, 16]], "to": 7, "from": 8, "domain": 14, "expected": [[1, 4], [5, 8], [12, 13]]}
+    ]
+  },
   "peak_bucket_cases_note": "THE PEAK BUCKET (navigation N7, 2026-09-22): peak i of n over total samples covers [floor(i·total/n), floor((i+1)·total/n)), never empty (one sample when n > total). src/clip_node.h ClipNode::peakBucket and ui/js/mock/waveform.js peakBucket must agree. The 3.6M-sample case is the drift the floor-divided window caused: its last bucket ended 11904 samples short.",
   "peak_bucket_cases": [
     { "total": 1000, "n": 300, "buckets": [[0, 0, 3], [150, 500, 503], [299, 996, 1000]] },

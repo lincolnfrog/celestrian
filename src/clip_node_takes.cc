@@ -405,6 +405,13 @@ void ClipNode::uncollapseContent(int64_t shift, int64_t old_duration) {
   take_files_dirty_ = true;
 }
 
+void ClipNode::setPlayedLength(int64_t duration, int64_t collapsed_from) {
+  duration_samples.store(duration);
+  collapsed_from_.store(collapsed_from);
+  bumpContentGeneration();
+  take_files_dirty_ = true;
+}
+
 // --- The splice -------------------------------------------------------
 
 std::unique_ptr<juce::AudioBuffer<float>> ClipNode::spliceToMap(

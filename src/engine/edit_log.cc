@@ -46,6 +46,7 @@ void completeGestureEntry(Edit& entry, Edit& later) {
     entry.setsIsland = true;
     entry.iq = later.iq;
     entry.izero = later.izero;
+    entry.ibars = later.ibars;
     entry.seq_riders = std::move(later.seq_riders);  // the songs at that grid
   }
   for (auto& rider : later.windows) {
@@ -128,6 +129,8 @@ AudioEngine::KindTraits AudioEngine::traitsOf(Edit::Kind kind) {
       return {"Definer", &E::applyDefiner, T::FACTS, U::WAITS, G::NONE};
     case K::Hoist:
       return {"Hoist", &E::applyHoist, T::FACTS, U::WAITS, G::NONE};
+    case K::LoopBars:
+      return {"LoopBars", &E::applyLoopBars, T::FACTS, U::WAITS, G::NONE};
     case K::Align:
       return {"Align", &E::applyAlign, T::FACTS, U::WAITS, G::ALIGN};
     case K::AlignBypass:

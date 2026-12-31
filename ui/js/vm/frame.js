@@ -425,11 +425,11 @@ export function resolveFrame(state, nodes, opts, { quantum, facts, definer }) {
     if (provisionalDefiner) {
         // THE TRIM VIEW frames the definer's whole take, not the Q
         // cycle, so nothing rescales as a drag changes Q. Its cursor
-        // sweeps the selection, which IS Q — even with company (Q22),
-        // where the island may cycle longer.
+        // sweeps the selection, which is loopBars Qs long (Q23) — even
+        // with company (Q22), where the island may cycle longer.
         const take = intrinsicPeriod(definerNode, quantum);
         if (take > 0) cycleSamples = take;
-        loopSamples = quantum;
+        loopSamples = quantum * (state.loopBars || 1);
     }
     if (!qEstablished && maxRecordingDuration > 0) {
         // THE FIRST TAKE: before Q there is no cycle; the timeline is

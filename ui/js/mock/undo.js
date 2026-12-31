@@ -20,6 +20,7 @@ const UNDOABLE = new Set([
     'toggleMute', 'setLoopPoints', 'toggleLoopWindow', 'setSegments', 'setTiming',
     'alignMics', 'setAlign', 'toggleAlign', 'setPocket', 'pocketPick',
     'setNodeInput', 'setNodeInputRight', 'setPeriodSource', 'setDefiner',
+    'setLoopBars',
     'moveChainSlot', 'addPluginToChain', 'removeChainSlot',
     'createFromTrackTemplate', 'setSequence', 'toggleSequence',
     'selectTake', 'deleteTake', 'setComp', 'importAudio', 'importAudioWithDialog',
