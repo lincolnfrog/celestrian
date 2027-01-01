@@ -49,6 +49,7 @@ void completeGestureEntry(Edit& entry, Edit& later) {
     entry.ibars = later.ibars;
     entry.seq_riders = std::move(later.seq_riders);  // the songs at that grid
   }
+  if (entry.restores_bars == 0) entry.restores_bars = later.restores_bars;
   for (auto& rider : later.windows) {
     const bool held = std::any_of(
         entry.windows.begin(), entry.windows.end(),
@@ -170,6 +171,8 @@ Edit AudioEngine::applyEdit(Edit e) {
   // produced the first time (Q18): it is applied, never derived again.
   Edit anchor_riders;
   anchor_riders.anchors = std::move(e.anchors);
+  const int restores_bars = e.restores_bars;
+  const int bars_before = root_node->loopBars();
   Edit inv = (this->*traits.apply)(std::move(e));
   if (inv.kind == Edit::Kind::Nop) return inv;
   markSessionDirty();
@@ -178,6 +181,12 @@ Edit AudioEngine::applyEdit(Edit e) {
     if (!anchor_riders.anchors.empty()) applyAnchorRiders(anchor_riders, inv);
     if (traits.touches != Touches::ROOT_ANCHOR) settleAnchors(inv);
   }
+  if (restores_bars > 0) {
+    root_node->setLoopBars(restores_bars);
+  } else {
+    settleLoopBars();
+  }
+  if (root_node->loopBars() != bars_before) inv.restores_bars = bars_before;
   // The one place a change of topology reaches the audio thread.
   if (traits.touches == Touches::STRUCTURE) publishGraph();
   return inv;

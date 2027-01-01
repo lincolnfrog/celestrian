@@ -33,7 +33,7 @@ function patchReadout(vm, anyRecording) {
         // the loop over its bars). Read out the tempo being set — the
         // loop length in seconds — not the full-buffer frame in Q.
         setText(ctx.els.readout,
-            'loop ' + seconds(vm.quantum * vm.loopBars).toFixed(2) + ' s · sets tempo');
+            'loop ' + seconds(vm.loopCycleQ * vm.quantum).toFixed(2) + ' s · sets tempo');
     } else if (vm.qEstablished) {
         // When windows shorten the audible cycle the playhead wraps
         // before the frame end — the readout says why.

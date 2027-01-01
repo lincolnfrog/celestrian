@@ -1220,12 +1220,18 @@ that makes sense would be /2."*
   drift against it.
 - **A trim keeps the count:** the definer trimmed shorter is the same
   number of shorter bars. Its end gives up the samples that do not fit.
+  A Pocket pick is whole bars already, so on the definer Q stands and the
+  count becomes the pick's.
+- **The count goes with the loop that sets Q.** When an edit leaves
+  another loop setting it (the first loop deleted), the count is how many
+  bars that loop holds; the menu shows none while that is no whole number.
 - **Refused** when a loop that is whole on the grid would not be whole
   on the new one (a one-bar bass over a two-bar loop cannot become a bar
   and a half): it would drift. ÷2 always fits whole-bar loops.
 
 Not built: the trim view draws bar lines only when the whole take is a
-whole number of bars, and Pocket does not set the count yet (Q-P6).
+whole number of bars, and Pocket does not set the count from a
+first take yet (Q-P6).
 
 ---
 
