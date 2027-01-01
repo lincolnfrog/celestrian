@@ -1005,9 +1005,10 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   /** The stack Record is on over, or whose last step is held; null = none.
    * One at a time. */
   celestrian::StackNode* performer() const;
-  /** `stack`'s received clock from its frame origin: while its song is
-   * written, the place in it. */
-  int64_t songClockOf(const celestrian::StackNode& stack) const;
+  /** `stack`'s received clock from its frame origin at transport
+   * position `clock`: while its song is written, the place in it. One
+   * calculation reads the transport once — the audio thread moves it. */
+  int64_t songClockOf(const celestrian::StackNode& stack, int64_t clock) const;
   /** Which direct children of `stack` sound at this moment. */
   std::map<juce::String, bool> soundingNow(
       const celestrian::StackNode& stack) const;
@@ -1030,11 +1031,14 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * or one below it): false, logged, while its song is written; a song
    * only held is let go of. */
   bool yieldLiveSong(const celestrian::AudioNode* node, const char* verb);
+  /** The same for a verb that re-establishes Q, whatever it is asked of. */
+  bool yieldToNewQ(const char* verb);
   /** The step a take recorded under Record opens, composed onto the
    * take's own entry. */
   void writeTakeStep(const juce::String& uuid,
                      const std::vector<celestrian::ClipNode*>& committed);
   juce::String performer_uuid_;
+  int64_t performed_q_ = 0;    // the Q the song on air is written in
   bool writing_song_ = false;  // inside startLiveSong
   int composing_ = 0;          // depth of composed edits (Edit::then)
   /** The seek itself (seekTransport): the phase advances by `advance`. */

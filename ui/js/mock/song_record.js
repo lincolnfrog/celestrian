@@ -151,8 +151,9 @@ export function followLiveSong() {
     const song = stack.sequence;
     if (liveSong.phase === 'waiting' && !song) return;
     if (song && holdsContent && isPlainLoop(song) && !song.steps[song.steps.length - 1].cue &&
-        state.islandQ > 0 && !cannotPerform(stack)) {
-        if (liveSong.phase === 'waiting') liveSong.phase = 'writing';
+        !stack.sequenceBypassed && state.islandQ > 0 &&
+        (liveSong.phase === 'waiting' || liveSong.q === state.islandQ) && !cannotPerform(stack)) {
+        if (liveSong.phase === 'waiting') Object.assign(liveSong, { phase: 'writing', q: state.islandQ });
         airLastStep(stack, soundingNow(stack));
         return;
     }
@@ -198,6 +199,17 @@ export function yieldLiveSong(node) {
     return true;
 }
 
+/** Engine yieldToNewQ: the same for a verb that re-establishes Q. */
+export const yieldToNewQ = () => liveSong.phase === 'waiting' || yieldLiveSong(state.root);
+
+/** Engine setSequence's gate: is the song of `holder`, or one beneath
+ * it, being written? */
+export function writesUnder(holder) {
+    const stack = performer();
+    return !!stack && liveSong.phase !== 'holding' &&
+        (stack === holder || ancestorsOf(stack).includes(holder));
+}
+
 /** A held song ends; false while one is being written. */
 export function endHeldSong() {
     if (liveSong.phase === 'writing') return false;
@@ -235,6 +247,8 @@ export function setSequenceRecord(id, on, zero) {
         return true;
     }
     if (stack.sequence && !isPlainLoop(stack.sequence)) return false;
+    if (stack.sequence && stack.sequence.steps.length >= MAX_STEPS &&
+        stack.sequence.steps[stack.sequence.steps.length - 1].cue) return false;
     startLiveSong(stack, zero);
     return true;
 }
@@ -256,7 +270,8 @@ function startLiveSong(stack, zero) {
     const phase = receivedAt(stack.nodes[0], clock).clock - top;
 
     stack.auditionStep = -1;
-    Object.assign(liveSong, { id: stack.id, phase: 'writing', was: sounding, will: sounding, from: Infinity });
+    Object.assign(liveSong, { id: stack.id, phase: 'writing', q: Q,
+        was: sounding, will: sounding, from: Infinity });
 
     // Writing goes on from the song's end: the first bar line at or after
     // it where the loops stand as they will then.
@@ -357,13 +372,16 @@ export function writeTakeStep(id, committed, armSnap) {
     if (!stack.sequence) {
         stack.sequence = { steps: [{ name: '', len: Q, cue: false }], gates: {}, seed: 0 };
         anchorRoot(stack, began);
-        liveSong.phase = 'writing';
+        Object.assign(liveSong, { phase: 'writing', q: Q });
         return snap;
     }
     const song = copyOf(stack.sequence);
     const step = openStepAt(song, songClockOf(stack) - (state.masterPos - began), Q);
     if (step < 0) return snap;
-    for (const child of brought) rowOf(song, child.id).fill(false, 0, step);
+    for (const child of brought) {
+        const row = rowOf(song, child.id).fill(false, 0, step);
+        for (let i = step; i < row.length && !row[i]; i++) row[i] = true;
+    }
     stack.sequence = song;
     return snap;
 }

@@ -680,6 +680,136 @@ class SongRecordTests : public juce::UnitTest {
       expect(is.engine.setSequenceRecord(is.rootId(), true),
              "another song can be written");
     }
+
+    beginTest("Q stands while a song is written, and ends one that is held");
+    {
+      Island is;
+      const juce::String c1 = is.record(Q);
+      const juce::String c2 = is.record(4 * Q);
+      is.driveToCycleTop();
+      is.engine.setSequenceRecord(is.rootId(), true);
+      playTo(is, 2 * Q + 500);
+      const juce::String written = lengths(is);
+      expect(!is.engine.setDefiner(c2), "no hand-off of Q");
+      expect(!is.engine.setLoopBars(4), "no new bar count");
+      expectEquals(is.Q(), Q, "Q stands");
+      expectEquals(lengths(is), written, "and the song with it");
+      is.engine.setSequenceRecord(is.rootId(), false);
+      expect(stackOf(is)->songRecord() == SongRecord::HOLDING, "held");
+      expect(is.engine.setDefiner(c2), "the hand-off goes through");
+      expect(stackOf(is)->songRecord() == SongRecord::OFF, "and ends it");
+      juce::ignoreUnused(c1);
+    }
+    {
+      Island is;
+      is.engine.setSequenceRecord(is.rootId(), true);
+      const juce::String c1 = take(is, 4 * Q);
+      expect(!is.engine.setLoopPoints(c1, 0, 2 * Q), "the first loop's trim");
+      expectEquals(is.Q(), 4 * Q, "Q stands");
+    }
+
+    beginTest("undoing what the song stands on ends the performance");
+    {
+      // The bypass Record lifted.
+      Island is;
+      is.record(Q);
+      is.record(4 * Q);
+      is.engine.setSequence(is.rootId(), seqPayload({{4 * Q}, {4 * Q}}));
+      is.engine.toggleSequence(is.rootId());
+      is.engine.setSequenceRecord(is.rootId(), true);
+      play(is, Q);
+      expect(is.engine.undo(), "the bypass comes back");
+      expect(stackOf(is)->isSequenceBypassed(), "bypassed");
+      expect(stackOf(is)->songRecord() == SongRecord::OFF, "nothing written");
+      expect(stackOf(is)->liveGates() == nullptr, "nothing on air");
+    }
+    {
+      // The Q the song was resumed in.
+      Island is;
+      is.record(Q);
+      const juce::String c2 = is.record(4 * Q);
+      is.engine.setSequence(is.rootId(), seqPayload({{4 * Q}, {4 * Q}}));
+      expect(is.engine.setDefiner(c2), "Q is the longer loop");
+      is.engine.setSequenceRecord(is.rootId(), true);
+      play(is, Q);
+      expect(is.engine.undo(), "the hand-off comes back");
+      expectEquals(is.Q(), Q, "the old Q");
+      expect(stackOf(is)->songRecord() == SongRecord::OFF, "nothing written");
+    }
+
+    beginTest("a take sounds though its empty track's pad was pressed off");
+    {
+      Island is;
+      const juce::String c1 = is.record(Q);
+      const juce::String c2 = is.createClip();
+      is.driveToCycleTop();
+      is.engine.setSequenceRecord(is.rootId(), true);
+      playTo(is, Q + 600);
+      expect(is.engine.pressPad(is.rootId(), c2, false), "off, while empty");
+      playTo(is, 4 * Q + 600);
+      is.engine.startRecordingInNode(c2);
+      play(is, 2 * Q);
+      is.engine.stopRecordingInNode(c2);
+      while (is.anyHot()) play(is, BLOCK);
+      expectEquals(gates(is, c2), juce::String("001"), "on from its take");
+      expectEquals(gates(is, c1), juce::String("111"), "the other plays on");
+    }
+
+    beginTest("a full song that ends in a cued step takes no more");
+    {
+      Island is;
+      is.record(Q);
+      const auto songOf = [](int steps) {
+        std::vector<scenario::StepSpec> out((size_t)steps, {Q});
+        out.back().cue = true;
+        return seqPayload(out);
+      };
+      is.engine.setSequence(is.rootId(), songOf(Sequence::kMaxSteps));
+      expect(!is.engine.setSequenceRecord(is.rootId(), true), "full");
+      expect(stackOf(is)->songRecord() == SongRecord::OFF, "it stays off");
+      is.engine.setSequence(is.rootId(), songOf(Sequence::kMaxSteps - 1));
+      expect(is.engine.setSequenceRecord(is.rootId(), true), "one step left");
+      expect(!stackOf(is)->sequencePtr()->steps.back().cue,
+             "played on in a step of its own");
+    }
+
+    beginTest(
+        "a first group take that snaps back keeps the song: each track "
+        "wears the loop");
+    {
+      Island is;
+      is.record(Q);
+      is.record(4 * Q);
+      const juce::String group = is.createStack();
+      const juce::String g1 = is.createClip(group);
+      const juce::String g2 = is.createClip(group);
+      is.engine.setSequenceRecord(group, true);
+      is.engine.startRecordingInNode(group);
+      while (!is.bprop(g1, "isRecording")) play(is, BLOCK);
+      play(is, 5 * Q + Q * 3 / 10);
+      is.engine.stopRecordingInNode(group);
+      while (is.anyHot()) play(is, BLOCK);
+      play(is, BLOCK);
+      expect(stackOf(is, group)->songRecord() == SongRecord::WRITING,
+             "the take started the song");
+      expectEquals((int)stackOf(is, group)->storedMap().n, 0, "no region");
+      for (const auto& id : {g1, g2})
+        expectEquals(is.nodePtr(id)->getLoopEnd(), 4 * Q, "the track's loop");
+    }
+
+    beginTest("a song above the one being written is refused");
+    {
+      Island is;
+      is.record(Q);
+      const juce::String group = is.createStack();
+      is.record(2 * Q, group);
+      is.engine.setSequenceRecord(group, true);
+      play(is, Q);
+      const juce::var above = seqPayload({{4 * Q}, {4 * Q}});
+      expect(!is.engine.setSequence(is.rootId(), above), "while it is written");
+      is.engine.setSequenceRecord(group, false);
+      expect(is.engine.setSequence(is.rootId(), above), "held: it is taken");
+    }
   }
 };
 

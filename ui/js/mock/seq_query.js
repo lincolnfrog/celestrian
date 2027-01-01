@@ -16,7 +16,7 @@ import { sequenceProgram, sequenceTotalSamples, visitBounds }
  * `phase` is 'off' | 'waiting' | 'writing' | 'holding'; `was` and `will`
  * map a child to whether it sounds before and after clock `from`, where
  * the last step's gates land. Transient: no snapshot and no session holds it. */
-export const liveSong = { id: '', phase: 'off', was: {}, will: {}, from: 0 };
+export const liveSong = { id: '', phase: 'off', q: 0, was: {}, will: {}, from: 0 };
 
 /** Is `holder` playing live gates (engine liveGates() != nullptr)? The
  * stack is then the jam: its song is still being written. */

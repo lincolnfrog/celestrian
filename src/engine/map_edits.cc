@@ -5,15 +5,15 @@
 // appliers are engine/edit_geometry.cc and edit_facts.cc. Message thread
 // only.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../heard_index.h"
 #include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
+#include "edit_internal.h"
 #include "engine_internal.h"
 
 namespace {
@@ -214,6 +214,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
         juce::String(q));
     return false;
   }
+  if (definer && !yieldToNewQ("map edit")) return false;
 
   Edit e(map.n >= 2 ? Edit::Kind::Segments : Edit::Kind::LoopPoints);
   e.uuid = target.getUuid();
@@ -358,8 +359,11 @@ bool AudioEngine::setSequence(const juce::String& uuid,
   };
   auto* stack = dynamic_cast<StackNode*>(findNodeByUuid(uuid));
   if (stack == nullptr) return refuse("target is not a stack");
-  if (stack->songRecord() == celestrian::SongRecord::WRITING ||
-      stack->songRecord() == celestrian::SongRecord::WAITING) {
+  // Its own song, or one above it whose cues and length it plays under.
+  if (const StackNode* live = performer();
+      live != nullptr &&
+      live->songRecord() != celestrian::SongRecord::HOLDING &&
+      celestrian::edit_internal::isWithin(live, stack)) {
     return refuse("the song is being written (switch Record off first)");
   }
   Edit e(Edit::Kind::Sequence);

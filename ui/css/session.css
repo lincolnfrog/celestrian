@@ -3326,7 +3326,12 @@ summary:focus-visible,
     display: flex;
     flex-direction: column;
     gap: 4px;
+    --seq-gap: 4px;  /* between columns */
 }
+/* A long song: hairline gaps, and cells as narrow as their time. */
+.seq-body.dense { --seq-gap: 1px; }
+.seq-body.dense .seq-hcell:not(.live) { padding-left: 0; padding-right: 0; }
+.seq-body.dense .seq-pad { padding: 0; min-width: 0; border-radius: 2px; }
 .lane-seq.locked .seq-body { opacity: 0.55; pointer-events: none; }
 /* Rows position their cells ABSOLUTELY by time percent (the pct()
    idiom) — flex would skew step boundaries by per-cell padding. */

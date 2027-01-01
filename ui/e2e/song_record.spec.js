@@ -122,3 +122,29 @@ test('an empty song: Record waits, the first take starts it, the next opens a st
     await expect.poll(async () => (await node(page, b)).duration).toBe(0);
     expect((await seqOf(page)).gates[b]).toBe(undefined);
 });
+
+test('the live pads take the keyboard, and the grid stays put as the bars go by', async ({ page }) => {
+    const { Q } = await twoLoops(page);
+    const advance = q => mock(page, 'advanceBy', q * Q);
+    await recordOf(page).click();
+    await advance(4.5);
+
+    // A bar line passes: the column grows, and its elements stand.
+    await livePad(page, 1).focus();
+    await page.evaluate(() => { document.activeElement.dataset.kept = 'yes'; });
+    const length = gridOf(page).locator('.seq-hcell.live .seq-hlen');
+    const before = await length.textContent();
+    await advance(3);
+    await expect(length).not.toHaveText(before);
+    await expect(page.locator(':focus')).toHaveAttribute('data-kept', 'yes');
+
+    // Space presses the pad and not the transport; the focus follows the
+    // pad into the step it opened.
+    await page.keyboard.press('Space');
+    await expect(gridOf(page).locator('.seq-hcell')).toHaveCount(2);
+    await expect(livePad(page, 1)).not.toHaveClass(/\bon\b/);
+    await expect(livePad(page, 1)).toBeFocused();
+    expect((await root(page)).isPlaying).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(gridOf(page).locator('.seq-hcell')).toHaveCount(1);
+});

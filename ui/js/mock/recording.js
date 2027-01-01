@@ -469,7 +469,7 @@ function reconcileTakes() {
             if (snapped.length && snapped.length === committed.length) {
                 const parent = findParent(snapped[0][0].id);
                 const parentClips = parent ? clipsUnder(parent).filter(isCommittedClip) : [];
-                if (parent && parent !== state.root &&
+                if (parent && parent !== state.root && parent.id !== p.recordStack &&
                     (snapped.length > 1 || (parent.pocket && parent.pocket.auto)) &&
                     storedMap(parent).segs.length === 0 &&
                     parentClips.length === snapped.length &&

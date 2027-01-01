@@ -19,7 +19,7 @@ import {
 } from './state.js';
 import { coalescedThisCall } from './undo.js';
 import { activeSeqLen } from './seq_query.js';
-import { yieldLiveSong } from './song_record.js';
+import { yieldLiveSong, yieldToNewQ } from './song_record.js';
 import { setIslandQuantum } from './sequence.js';
 import { mapDomainOfNode } from './cycles.js';
 import { receivedAt, ownInnerAt, originForHeard, continuityOrigin } from './heard.js';
@@ -97,6 +97,7 @@ function commitMap(target, requested, askedBars = 0) {
     if (sameMap(storedMap(target), map)) return;
     const q = state.islandQ;
     if (mapActive(map) && !definer && q > 0 && periodDrifts(mapPeriod(map), q)) return;
+    if (definer && !yieldToNewQ()) return;
 
     let origin = null;   // { to, lift }
     let island = null;   // { q, zero }

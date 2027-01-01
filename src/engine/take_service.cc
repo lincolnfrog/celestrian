@@ -748,7 +748,10 @@ void AudioEngine::reconcileTakes() {
       if (!snapped.empty() && snapped.size() == take.clips.size()) {
         auto* parent = dynamic_cast<celestrian::StackNode*>(
             snapped[0].first->parent.load());
+        // (A group being performed on holds no loop region, sequencer.md
+        // §17: there each clip loops.)
         if (parent != nullptr && parent != root_node.get() &&
+            parent->getUuid() != done.record_stack &&
             (snapped.size() > 1 || parent->pocketAuto()) &&
             parent->isAnchored() && parent->storedMap().n == 0 &&
             celestrian::engine_internal::countCommittedClips(*parent) ==

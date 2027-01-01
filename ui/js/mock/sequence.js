@@ -13,8 +13,8 @@
 import { state, nodeOrRoot, eachNode, storedMap, setStoredMap } from './state.js';
 import { posMod } from '../math_utils.js';
 import { programOf, sequenceProgram } from '../sequence_program.js';
-import { activeSeqLen, seqBounds, liveSong } from './seq_query.js';
-import { yieldLiveSong, MAX_STEPS } from './song_record.js';
+import { activeSeqLen, seqBounds } from './seq_query.js';
+import { yieldLiveSong, writesUnder, MAX_STEPS } from './song_record.js';
 import { getSampleRate } from './rate.js';
 
 /** Engine AudioEngine::songGrid: what a song set now is written in — the
@@ -116,8 +116,7 @@ function clearSong(holder) {
 
 export function setSequence(id, payload, zero) {
     const holder = stackOf(id);
-    if (!holder) return;
-    if (liveSong.id === id && (liveSong.phase === 'writing' || liveSong.phase === 'waiting')) return;
+    if (!holder || writesUnder(holder)) return;
     if (!payload || !Array.isArray(payload.steps) || !payload.steps.length) {
         if (holder.sequence) clearSong(holder);  // the bypass flag survives
         return;

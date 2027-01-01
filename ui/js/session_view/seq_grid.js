@@ -14,7 +14,8 @@
  * vm/sequence_rows.js) with its health post-pass (attachFrameHealth):
  *   ownerId, editable, bypassed, auditionStep (−1 = none)
  *   live          Sequencer Record (§17): 'waiting' | 'writing' |
- *                 'holding' | ''; taking = a take runs beneath
+ *                 'holding' | ''; taking = a take is live;
+ *                 writingBeneath = a song below is being written
  *   landing       ids of the children whose pad has not landed yet
  *   steps[i]      { name, lenQ, cue, next: [{to, w}], fadeInQ, fadeOutQ }
  *   visits[k]     { step, startQ, lenQ } — the program, in play order
@@ -47,7 +48,9 @@
  *
  * WHILE THE SONG IS WRITTEN the grid is an instrument: the last column is
  * live and its pads are played (pressPad — under a take too), and nothing
- * else in it is edited (`editable` is false).
+ * else in it is edited (`editable` is false). Its growth, its pads and
+ * what is landing are patched in place (patchLive), so the element under
+ * a finger or the focus stays as the bars go by.
  *
  * EDITS: each finished gesture is one `commit` — one setSequence, one
  * undo step. The DOM REBUILDS when the lane's signature changes; a patch
@@ -68,6 +71,8 @@ import { seqRowFacts, seqHealthAt } from '../view_model.js';
 const MIN_STEP_Q = 1;
 /* Step lengths within this of each other are one length (Q). */
 const STEP_EPS_Q = 1e-9;
+/* Past this many columns the cells give up their padding and gaps. */
+const DENSE_COLUMNS = 48;
 /* A step's name is at most this long. */
 const STEP_NAME_MAX = 24;
 /* A successor's weight is a whole number in this range. */
@@ -180,14 +185,16 @@ export function patchSeqGrid(row, lane, vm) {
 
     // Everything the build reads off the lane.
     const sig = JSON.stringify({
-        s: lane.steps, v: lane.visits, b: lane.bypassed, e: lane.editable,
-        c: lane.children.map(c => [c.id, c.name, c.gates]),
+        ...(writing ? writtenSig(lane) : { s: lane.steps, v: lane.visits,
+            c: lane.children.map(c => [c.id, c.name, c.gates]), l: lane.landing }), b: lane.bypassed, e: lane.editable,
         i: lane.innerCycleQ, a: lane.auditionStep, h: lane.health || null,
-        r: lane.radio, d: lane.seed, w: lane.live, l: lane.landing, t: lane.taking,
+        r: lane.radio, d: lane.seed, w: lane.live, t: lane.taking, u: lane.writingBeneath,
     });
     if (row._seqSig !== sig) {
         row._seqSig = sig;
         rebuild(row, lane);
+    } else if (writing) {
+        patchLive(row, lane);
     }
 
     // The playhead in the Q the song is read in.
@@ -199,6 +206,50 @@ export function patchSeqGrid(row, lane, vm) {
             Number(cell.dataset.col) === playing));
 }
 
+/** The signature of a song being written: everything but what patchLive
+ * keeps current — the live step's length, its gates and its landings. */
+function writtenSig(lane) {
+    const last = lane.steps.length - 1;
+    return {
+        s: lane.steps.map((s, i) => (i === last ? { ...s, lenQ: 0 } : s)),
+        c: lane.children.map(c => [c.id, c.name, c.gates.slice(0, last)]),
+    };
+}
+
+/** The live column as it stands: every column's place (the song has
+ * grown), the live length, the total, and the live pads. */
+function patchLive(row, lane) {
+    const { cols, total } = columnsOf(lane);
+    row.querySelectorAll('.seq-hcell, .seq-col').forEach(cell =>
+        placeCell(cell, cols[Number(cell.dataset.col)], total));
+    const last = lane.steps.length - 1;
+    setText(row.querySelector('.seq-hcell.live .seq-hlen'), fmtQ(lane.steps[last].lenQ) + 'Q');
+    setText(row.querySelector('.seq-total'), totalText(lane));
+    row.querySelectorAll('.seq-col.live .seq-pad').forEach((pad, ci) =>
+        patchPad(pad, lane, lane.children[ci], last));
+}
+
+/** Put a cell at column `c` of a row `total` long. */
+function placeCell(cell, c, total) {
+    cell.style.left = (c.start / total * 100) + '%';
+    cell.style.width = 'max(2px, calc(' + (c.len / total * 100) + '% - var(--seq-gap)))';
+}
+
+/** Which control of the row holds the focus, as a selector that finds it
+ * again after a rebuild; null = none of those a performance uses. */
+function focusedControl(row) {
+    const held = document.activeElement;
+    if (!held || !row.contains(held)) return null;
+    for (const cls of ['seq-record', 'seq-from-top']) {
+        if (held.classList.contains(cls)) return '.' + cls;
+    }
+    if (!held.classList.contains('seq-pad')) return null;
+    const pads = held.closest('.seq-grid-row');
+    const at = held.parentElement.classList.contains('live')
+        ? '.live' : '[data-col="' + held.parentElement.dataset.col + '"]';
+    return '.seq-grid-row[data-child="' + pads.dataset.child + '"] .seq-col' + at + ' .seq-pad';
+}
+
 /** Rebuild the grid's DOM from `lane`. An open popover closes with the
  * cells it hung from — but an open FADES popover is carried across: its
  * own commits are what rebuild the grid, and it has a second field. */
@@ -206,11 +257,14 @@ function rebuild(row, lane) {
     const rail = row.querySelector('.seq-rail');
     const body = row.querySelector('.seq-body');
     const fades = openFadesOf(row);
+    const focused = focusedControl(row);
     if (openPopoverIn(row)) closePopover();
     rail.textContent = '';
     body.textContent = '';
     buildGrid(row, lane, rail, body);
     if (fades) reopenFades(row, fades);
+    const again = focused && row.querySelector(focused);
+    if (again) again.focus({ preventScroll: true });
 }
 
 /** Build the grid into the emptied `rail` and `body`: the creation
@@ -232,10 +286,10 @@ function buildGrid(row, lane, rail, body) {
     // the cells' constant padding.
     const { cols, total } = columnsOf(lane);
     const place = (node, k) => {
-        node.style.left = (cols[k].start / total * 100) + '%';
-        node.style.width = 'calc(' + (cols[k].len / total * 100) + '% - 4px)';
+        placeCell(node, cols[k], total);
         return node;
     };
+    body.classList.toggle('dense', cols.length > DENSE_COLUMNS);
     const head = el('div', 'seq-grid-row seq-head');
     cols.forEach((c, k) =>
         head.appendChild(place(buildHeaderCell(row, lane, c.step, k), k)));
@@ -454,9 +508,7 @@ function resizeGrip(row, i) {
                 const lefts = visitsQ.map(q => { const x = pos; pos += q; return x; });
                 row.querySelectorAll('.seq-hcell, .seq-col').forEach(c => {
                     const k = Number(c.dataset.col);
-                    c.style.left = (lefts[k] / songQ * 100) + '%';
-                    c.style.width =
-                        'calc(' + (visitsQ[k] / songQ * 100) + '% - 4px)';
+                    placeCell(c, { start: lefts[k], len: visitsQ[k] }, songQ);
                 });
             }
             const health = seqHealthAt(lane, songQ);
@@ -540,20 +592,15 @@ function buildPadRow(row, child, ci, cols, place) {
     });
 
     const pads = el('div', 'seq-grid-row');
+    pads.dataset.child = String(ci);
     cols.forEach((c, k) => {
         const i = c.step;
-        const on = !!child.gates[i];
         const col = el('div', 'seq-col');
         col.dataset.col = String(k);
         col.dataset.step = String(i);
         const live = isLiveStep(row._lane, i);
-        const landing = live && row._lane.landing.includes(child.id);
-        const pad = el('button', 'seq-pad', {
-            title: (on ? 'On' : 'Off') + (landing ? ' at the next bar line'
-                : live ? ' — press to switch at the next bar line'
-                : ' — click to toggle, drag to paint') });
-        pad.classList.toggle('on', on);
-        pad.classList.toggle('landing', landing);
+        const pad = el('button', 'seq-pad');
+        patchPad(pad, row._lane, child, i);
         col.classList.toggle('live', live);
         pad.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
@@ -569,6 +616,20 @@ function buildPadRow(row, child, ci, cols, place) {
             beginPaint(row, !now.gates[i]);
             paintPad(row, child.id, i, row._paint);
         });
+        // Enter or Space on a focused pad presses it, and is no transport
+        // key there.
+        pad.addEventListener('keydown', e => {
+            if (e.code !== 'Space' && e.key !== 'Enter') return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return;
+            if (row._lane.live === 'writing') {
+                if (live) pressLivePad(row, child.id);
+                return;
+            }
+            const now = row._lane.children.find(c => c.id === child.id);
+            if (now) paintPad(row, child.id, i, !now.gates[i]);
+        });
         pad.addEventListener('pointerenter', e => {
             if (row._paint === undefined || row._paint === null) return;
             // No button down: the release never arrived (a capture
@@ -580,6 +641,18 @@ function buildPadRow(row, child, ci, cols, place) {
         pads.appendChild(place(col, k));
     });
     return { name, pads };
+}
+
+/** Child `child`'s pad in step i, as the lane has it. */
+function patchPad(pad, lane, child, i) {
+    const on = !!child.gates[i];
+    const live = isLiveStep(lane, i);
+    const landing = live && lane.landing.includes(child.id);
+    pad.title = (on ? 'On' : 'Off') + (landing ? ' at the next bar line'
+        : live ? ' — press to switch at the next bar line'
+        : ' — click to toggle, drag to paint');
+    pad.classList.toggle('on', on);
+    pad.classList.toggle('landing', landing);
 }
 
 /** A pad of the live column: switch the child at the next bar line. As in
@@ -621,20 +694,25 @@ function paintPad(row, childId, step, on) {
 
 /* ---------- the footer ---------- */
 
+/** The song's length, as the footer says it. */
+const totalText = lane => (lane.radio ? 'radio · ' : 'seq · ') +
+    fmtQ(lane.totalQ > 0 ? lane.totalQ : 1) + 'Q';
+
 /** The footer: the song's total and lock notice, the radio's seed, the
  * orphan chips and the health badges on the left; append and bypass in
  * a cluster on the right, under where the song ends. */
 function buildFooter(row, lane) {
     const foot = el('div', 'seq-foot mono');
     foot.appendChild(el('span', 'seq-total', {
-        textContent: (lane.radio ? 'radio · ' : 'seq · ') +
-                     fmtQ(lane.totalQ > 0 ? lane.totalQ : 1) + 'Q' }));
+        textContent: totalText(lane) }));
     if (lane.live === 'writing') {
         foot.appendChild(el('span', 'seq-lock', { textContent:
             '● writing — play the live column’s pads, or record a take' }));
     } else if (!lane.editable) {
         foot.appendChild(el('span', 'seq-lock',
-            { textContent: '● recording — sequence locked' }));
+            { textContent: lane.writingBeneath
+                ? '● a song inside is being written — sequence locked'
+                : '● recording — sequence locked' }));
     } else if (lane.live === 'holding') {
         foot.appendChild(el('span', 'seq-held',
             { textContent: 'holding the last step' }));
