@@ -26,12 +26,11 @@ import { el, setText, setTitle, MAX_INDENT_DEPTH }
     from './sv_util.js';
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
-import { SYNTH_NAME } from '../synth_schema.js';
+import { SYNTH_NAME, ARP_DIVISIONS, ARP_PATTERNS } from '../synth_schema.js';
 import {
     buildDial, paintDial, buildPills, light,
     drawerShows, openSynthDrawer, patchSteps, toggleSynthDrawer,
 } from './synth_drawer.js';
-import { ARP_DIVISIONS, ARP_PATTERNS } from '../synth_schema.js';
 import {
     measureCard, drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
     echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
@@ -292,6 +291,7 @@ function patchSynthCard(row, card, entry) {
     setText(card.querySelector('.fx-synth-name'), '🎹 ' + (entry.name || SYNTH_NAME));
     const arp = entry.arp_on >= 0.5;
     card.querySelector('.fx-synth-arp').classList.toggle('on', arp);
+    card.querySelector('.fx-synth-arp').setAttribute('aria-pressed', String(arp));
     const steps = card.querySelector('.synth-steps');
     steps.classList.toggle('off', !arp);
     const says = card.querySelector('.fx-synth-arp-says');

@@ -108,8 +108,12 @@ export function buildDial(spec) {
         const held = Math.max(spec.min, Math.min(spec.max, v));
         return spec.step >= 0.5 ? Math.round(held / spec.step) * spec.step : held;
     };
+    // (A fine step lands on its step too, with no float dust on it:
+    // 0.41, not 0.41000000000000003.)
+    const tidy = v => (spec.step > 0 && spec.step < 0.5
+        ? Number((Math.round(v / spec.step) * spec.step).toFixed(6)) : v);
     const turnTo = v => {
-        const next = snap(v);
+        const next = tidy(snap(v));
         if (next === dial.now) return;
         paintDial(dial, next);
         (spec.send || send)(spec.key, next);
@@ -133,11 +137,14 @@ export function buildDial(spec) {
     });
     knob.addEventListener('dblclick', () => turnTo(spec.rest));
     knob.addEventListener('keydown', ev => {
-        const dir = ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowDown' ? -1 : 0;
-        if (!dir) return;
+        // A slider's keys, all of them, and none left for the page: ← / →
+        // on the page nudge the selected track's loop region (keys.js).
+        const dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key] || 0;
+        const end = { Home: spec.min, End: spec.max }[ev.key];
+        if (!dir && end === undefined) return;
         ev.preventDefault();
         ev.stopPropagation();
-        turnTo(dial.now + dir * (spec.step || KEY_STEP));
+        turnTo(end !== undefined ? end : dial.now + dir * (spec.step || KEY_STEP));
     });
     return dial;
 }
@@ -166,7 +173,10 @@ export function buildPills(className, labels, onPick, title = () => '') {
     return { root, pills };
 }
 export const light = (pills, at) =>
-    pills.forEach((p, i) => p.classList.toggle('on', i === at));
+    pills.forEach((p, i) => {
+        p.classList.toggle('on', i === at);
+        p.setAttribute('aria-pressed', String(i === at));
+    });
 
 const button = (className, textContent, title, onClick) => {
     const b = el('button', className, { textContent, title });
@@ -418,7 +428,9 @@ export function patchSynthDrawer(vm) {
     });
     panel.arp.classList.toggle('off', !(entry.arp_on >= 0.5));
     panel.on.classList.toggle('on', entry.arp_on >= 0.5);
+    panel.on.setAttribute('aria-pressed', String(entry.arp_on >= 0.5));
     panel.latch.classList.toggle('on', entry.arp_latch >= 0.5);
+    panel.latch.setAttribute('aria-pressed', String(entry.arp_latch >= 0.5));
     light(panel.patterns.pills, Math.round(entry.arp_pat));
     light(panel.divisions.pills, Math.round(entry.arp_div));
     setTitle(panel.steps, 'The bar\'s steps: bright ones play');

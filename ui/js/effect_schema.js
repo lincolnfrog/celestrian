@@ -9,14 +9,16 @@
  * effect_contract.test.mjs holds the two together.
  */
 
-const db = v => (v > 0 ? '+' : '') + Number(v).toFixed(1) + ' dB';
-const sec = v => Number(v).toFixed(2) + ' s';
+/* (Readouts sit under a dial, a dial's width each: the unit is set
+ * tight against the number so the longest, +12.0dB, fits its column.) */
+const db = v => (v > 0 ? '+' : '') + Number(v).toFixed(1) + 'dB';
+const sec = v => Number(v).toFixed(2) + 's';
 const pct = v => Math.round(v * 100) + '%';
 const lufs = v => '−' + Math.abs(Math.round(v)) + ' LUFS';
 
 /** A frequency, short: 950 Hz, 1.2 kHz, 12 kHz. */
-const hz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + ' kHz'
-                           : Math.round(f) + ' Hz');
+const hz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + 'kHz'
+                           : Math.round(f) + 'Hz');
 
 /** The EQ's log dials (engine FxEQ::midFreqHz / lowCutHz): a 0…1
  * position → Hz. The low-cut's 0 is off. */
