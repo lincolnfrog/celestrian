@@ -6,12 +6,14 @@
 
 import { gcd, lcm } from '../math_utils.js';
 import { periodDrifts } from '../period_law.js';
-import { mapActive, mapPeriod, keepsTop, reconcileTop, rescaleMap, rescaleSpan }
+import { mapActive, mapPeriod, keepsTop, reconcileTop, rescaleMap, rescaleSpan,
+         settlePeriod }
     from '../time_map.js';
 import {
     state, eachNode, storedMap, setStoredMap, intrinsicOfNode, takeLength, isAnchored,
     islandDefiner, activeMapOf,
 } from './state.js';
+import { activeSeqLen, seqBounds } from './seq_query.js';
 import { mapDomainOfNode } from './cycles.js';
 import { rescaled, rescaledPosition } from './sequence.js';
 
@@ -20,10 +22,10 @@ const MAX_LOOP_BARS = 999;
 
 const isOneShot = n => n.periodSource === 'context';
 
-/** Engine definedLoop: the length `node` defines Q with. */
+/** Engine definedLoop: the length of the loop the definer plays. */
 function definedLoop(node) {
-    const map = storedMap(node);
-    return mapActive(map) ? mapPeriod(map) : intrinsicOfNode(node);
+    const map = activeMapOf(node);
+    return map ? mapPeriod(map) : intrinsicOfNode(node);
 }
 
 /** Engine AudioEngine::loopBars: the count as published. */
@@ -33,7 +35,15 @@ export function loopBars() {
     const node = islandDefiner();
     if (!node) return state.loopBars;
     const length = definedLoop(node);
-    return length >= q && length % q === 0 ? length / q : 1;
+    return length % q === 0 ? length / q : 0;
+}
+
+/** Engine AudioEngine::settleLoopBars: the stored count is the count of
+ * the loop that sets Q now. */
+export function settleLoopBars() {
+    if (!(state.loopBars > 1)) return;
+    const node = islandDefiner();
+    if (node && !node.loopBypassed) state.loopBars = Math.max(1, loopBars());
 }
 
 /** Engine forEachPeriod, as a list. */
@@ -67,20 +77,23 @@ function rescaleNode(node, to, from, zero, newZero) {
         if (placed) node.origin = origin;
         if (node.retime) node.retime = span(node.retime);
         if (isOneShot(node)) return;
-        const land = node.sequence && node.windowDomain === 'sequence'
-            ? p => rescaledPosition(node.sequence, p, to, from) : null;
-        const landed = land
-            ? { segs: map.segs.map(([s, e]) => [land(s), land(e)]) }
-            : rescaleMap(map, to, from, span(domain));
+        const song = node.windowDomain === 'sequence' ? node.sequence : null;
+        const land = p => rescaledPosition(song, p, to, from);
+        const total = song ? land(seqBounds(song).at(-1)) : 0;
+        const room = song && activeSeqLen(node) > 0 ? total : span(domain);
+        const landed = song
+            ? settlePeriod({ segs: map.segs.map(([s, e]) => [land(s), land(e)]) },
+                span(mapPeriod(map)), total)
+            : rescaleMap(map, to, from, room);
         if (length > 0) {
             if (!node.collapsedFrom) node.collapsedFrom = length;
             node.duration = span(length);
         }
         if (map.segs.length) setStoredMap(node, landed.segs);
         if (top === null) return;
-        const moved = land ? land(top) : span(top);
+        const moved = song ? land(top) : span(top);
         node.storedTop = kept
-            ? reconcileTop(landed, !!activeMapOf(node), span(domain), moved) : moved;
+            ? reconcileTop(landed, !!activeMapOf(node), room, moved) : moved;
     };
 }
 

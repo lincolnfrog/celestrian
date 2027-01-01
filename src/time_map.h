@@ -154,10 +154,52 @@ inline int64_t rescaleSpan(int64_t v, int64_t to, int64_t from) {
   return loops * to + (2 * part * to + from) / (2 * from);
 }
 
+/** `landed`, a map whose bounds were each rounded on their own, made a
+ * map again with the period `want`: a segment the rounding emptied takes
+ * back one sample, or goes where there is none to take; then the ends give
+ * up, or take in, what the period is off by. Inside `domain` (0 = no
+ * bound). */
+inline TimeMap settlePeriod(const TimeMap& landed, int64_t want,
+                            int64_t domain) {
+  const auto room_after = [&](const TimeMap& m, int i) {
+    return i + 1 < m.n  ? m.segs[i + 1].start - m.segs[i].end
+           : domain > 0 ? domain - m.segs[i].end
+                        : std::numeric_limits<int64_t>::max();
+  };
+  TimeMap settled;
+  for (int i = 0; i < landed.n; ++i) {
+    TimeMap::Segment s = landed.segs[i];
+    if (s.end <= s.start) {
+      const int64_t before =
+          settled.n > 0 ? settled.segs[settled.n - 1].end : 0;
+      if (room_after(landed, i) >= 1) {
+        s.end = s.start + 1;
+      } else if (s.start - 1 >= before) {
+        s = {s.start - 1, s.start};
+      } else {
+        continue;
+      }
+    }
+    settled.segs[settled.n++] = s;
+  }
+  int64_t over = settled.period() - want;
+  for (int i = settled.n - 1; i >= 0 && over != 0; --i) {
+    TimeMap::Segment& s = settled.segs[i];
+    const int64_t change =
+        over > 0
+            ? -std::min(over, s.end - s.start - 1)
+            : std::min(-over, std::max<int64_t>(0, room_after(settled, i)));
+    s.end += change;
+    over += change;
+  }
+  if (over < 0 && settled.n > 0) {
+    settled.segs[0].start += std::max(over, -settled.segs[0].start);
+  }
+  return settled;
+}
+
 /** A map on such a timeline: every bound lands where rescaleSpan puts it,
- * and the period lands on rescaleSpan(period) exactly, the difference the
- * bounds' rounding leaves taken up at the segments' ends, inside `domain`
- * (the rescaled one; 0 = no bound). */
+ * and the period on rescaleSpan(period) exactly (settlePeriod). */
 inline TimeMap rescaleMap(const TimeMap& map, int64_t to, int64_t from,
                           int64_t domain) {
   TimeMap landed = map;
@@ -165,22 +207,7 @@ inline TimeMap rescaleMap(const TimeMap& map, int64_t to, int64_t from,
     landed.segs[i] = {rescaleSpan(map.segs[i].start, to, from),
                       rescaleSpan(map.segs[i].end, to, from)};
   }
-  int64_t over = landed.period() - rescaleSpan(map.period(), to, from);
-  for (int i = landed.n - 1; i >= 0 && over != 0; --i) {
-    TimeMap::Segment& s = landed.segs[i];
-    int64_t change = -over;
-    if (over > 0) {
-      change = -std::min(over, std::max<int64_t>(0, s.end - s.start - 1));
-    } else if (i + 1 < landed.n) {
-      change = std::min(change, landed.segs[i + 1].start - s.end);
-    } else if (domain > 0) {
-      change = std::min(change, std::max<int64_t>(0, domain - s.end));
-    }
-    s.end += change;
-    over += change;
-  }
-  if (over < 0) landed.segs[0].start += std::max(over, -landed.segs[0].start);
-  return landed;
+  return settlePeriod(landed, rescaleSpan(map.period(), to, from), domain);
 }
 
 // --- THE TOP (↺, loop_selection.md §9) -------------------------------

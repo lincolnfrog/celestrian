@@ -204,6 +204,52 @@ class LoopBarsTests : public juce::UnitTest {
       expectEquals(publishedBars(is), 4);
     }
 
+    beginTest("the count is the count of the loop that sets Q now");
+    {
+      Island is;
+      const auto a = is.record(L);
+      is.engine.setLoopBars(4);
+      is.record(L / 4);
+      const juce::var found = test_utils::graphFacts(is.engine);
+      is.engine.deleteNode(a);
+      expectEquals(publishedBars(is), 1, "the one-bar loop is left");
+      is.record(L / 4);
+      expectEquals(publishedBars(is), 1, "a new take brings no old count back");
+      expect(is.engine.setLoopBars(2));
+      expectEquals(is.Q(), L / 8, "half of the bar that stood");
+      for (int i = 0; i < 4; ++i) is.engine.undo();
+      expectGraph(is, found, "all undone");
+      expectEquals(publishedBars(is), 4);
+    }
+
+    beginTest("a bypassed window is not the loop the count divides");
+    {
+      Island is;
+      is.record(L / 4);
+      const auto b = is.record(L);
+      is.engine.setLoopPoints(b, 0, L / 2);
+      is.engine.toggleLoopWindow(b);
+      expect(is.engine.setDefiner(b));
+      expectEquals(is.Q(), L);
+      expect(!is.engine.setLoopBars(1), "one bar already");
+      expect(is.engine.setLoopBars(2));
+      expectEquals(is.Q(), L / 2, "Q halves");
+    }
+
+    beginTest("a map over a song stays whole bars through a shave");
+    {
+      Island is;
+      is.record(L);
+      const auto group = is.createStack();
+      is.record(L, group);
+      is.engine.setSequence(group, seqPayload({{L}, {L}}));
+      expect(is.engine.setSegments(
+          group, scenario::mapOf({{6000, 14000}, {46000, 58000}})));
+      expect(is.engine.setLoopBars(6));
+      const int64_t period = is.nodePtr(group)->storedMap().period();
+      expectEquals(period, 3 * is.Q(), "half the loop is three bars");
+    }
+
     beginTest("a session keeps the count");
     {
       Island is;

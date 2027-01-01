@@ -1523,6 +1523,39 @@ journey('definer/loop-bars-with-company', async s => {
     await s.advance(700);
 });
 
+// The count is the count of the loop that sets Q NOW: the first loop
+// deleted, a survivor shorter than a Q, a window bypassed on the track Q
+// was handed to.
+journey('definer/loop-bars-of-another-loop', async s => {
+    await s.take('@A', 4 * Q);
+    await s.call('setLoopBars', 4);
+    await s.take('@B', 2 * Q);
+    await s.call('deleteNode', '@A');
+    await s.take('@C', 2 * Q);
+    await s.call('setLoopBars', 4);
+    await s.call('deleteNode', '@C');
+    await s.call('setDefiner', '@B');
+    await s.call('setLoopPoints', '@B', 0, Q);
+    await s.call('toggleLoopWindow', '@B');
+    await s.call('setLoopBars', 2);
+    await s.take('@D', 2 * Q);
+    await s.call('toggleLoopWindow', '@B');
+    await s.call('setDefiner', '@B');
+    await s.call('setLoopBars', 2);
+    await s.advance(700);
+});
+
+// A cell map over a song keeps its period on the grid through a shave.
+journey('definer/loop-bars-shave-a-map-over-a-song', async s => {
+    await s.take('@A', 4 * Q);
+    await s.create('@G', 'stack');
+    await s.take('@B', 4 * Q, '@G');
+    await s.call('setSequence', '@G', { steps: steps(4 * Q, 4 * Q), gates: {} });
+    await s.call('setSegments', '@G', [6000, 14000, 46000, 58000]);
+    await s.call('setLoopBars', 6);
+    await s.advance(700);
+});
+
 // A song keeps its time through a bar count, and a window over the song
 // lands with its steps.
 journey('definer/loop-bars-under-a-song', async s => {

@@ -54,7 +54,7 @@ import { setLoopPoints, setSegments, setTiming, toggleLoopWindow } from './mock/
 import { alignMics, setAlign, toggleAlign } from './mock/align.js';
 import { setPocket, pocketPick, getPocketReport } from './mock/pocket.js';
 import { setDefiner } from './mock/definer.js';
-import { setLoopBars } from './mock/loop_bars.js';
+import { setLoopBars, settleLoopBars } from './mock/loop_bars.js';
 import { takeLive, state } from './mock/state.js';
 import { setSequence, toggleSequence, auditionStep } from './mock/sequence.js';
 import {
@@ -258,6 +258,7 @@ export async function callNative(method, ...args) {
     }
     beginCall(method, args);
     const answer = handler(...args);
+    if (isUndoable(method)) settleLoopBars();
     const changed = endCall();
     if (isUndoable(method) || LOG_VERBS.has(method)) followLiveSong();
     if (VOID_METHODS.has(method)) return true;
