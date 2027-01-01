@@ -342,8 +342,7 @@ export function patchFxRow(row, lane, vm) {
             return;
         }
         if (entry.type === 'synth') {
-            const card = body &&
-                body.querySelector(`.fx-card[data-slot="${entry.slot}"]`);
+            const card = body && cardOfSlot(body, entry.slot);
             if (card) patchSynthCard(row, card, entry);
             return;
         }
