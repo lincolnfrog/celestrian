@@ -5,10 +5,9 @@
 // appliers are engine/edit_geometry.cc and edit_facts.cc. Message thread
 // only.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../heard_index.h"
 #include "../period_law.h"

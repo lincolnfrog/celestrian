@@ -1033,7 +1033,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void writeTakeStep(const juce::String& uuid,
                      const std::vector<celestrian::ClipNode*>& committed);
   juce::String performer_uuid_;
-  int64_t performed_q_ = 0;  // the Q the song on air is written in
+  int64_t performed_q_ = 0;    // the Q the song on air is written in
   bool writing_song_ = false;  // inside startLiveSong
   int composing_ = 0;          // depth of composed edits (Edit::then)
   /** The seek itself (seekTransport): the phase advances by `advance`. */

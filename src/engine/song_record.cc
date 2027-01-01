@@ -89,8 +89,7 @@ StackNode* AudioEngine::performer() const {
 }
 
 int64_t AudioEngine::songClockOf(const StackNode& stack, int64_t clock) const {
-  const heard::Received received =
-      heard::receivedAt(stack, clock, rootScope());
+  const heard::Received received = heard::receivedAt(stack, clock, rootScope());
   return received.clock - heard::frameOriginOf(stack, received.scope);
 }
 
@@ -199,7 +198,7 @@ void AudioEngine::followLiveSong() {
   const bool waiting = stack->songRecord() == SongRecord::WAITING;
   if (song != nullptr && holds_content && song->isPlainLoop() &&
       !stack->isSequenceBypassed() &&
-      !song->steps.back().cue &&  // what is played on is no cue
+      !song->steps.back().cue &&                  // what is played on is no cue
       q > 0 && (waiting || q == performed_q_) &&  // an undone Q: new lines
       cannotPerform(*stack) == nullptr) {
     // A redo of the first take brings its song back with it.
