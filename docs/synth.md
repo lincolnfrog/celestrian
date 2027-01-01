@@ -1,6 +1,10 @@
 # Celestrian Synth — Built-In Tactile Synthesizer & Q-Arpeggiator
 
-> Status: **proposal — designed for phased build.**
+> Status: **phases 1–3 built (2026-12-29): the synth plays, records, saves and
+> has its panel. Phases 4 (KeyLab map, MIDI Learn) and 5 (watched recipe
+> files, groove context) are still design.** §12 is what was built and where
+> it departs from the sections before it; where the two differ, §12 and the
+> code are right.
 > Target aesthetic: **warm / analog / funk / lo-fi** (instrumental trip-hop).
 > Primary physical controller: **Arturia KeyLab 88 MKII** (88 weighted keys,
 > 9 rotary encoders, 9 faders, 16 pads, pitch/mod wheels, aftertouch, sustain).
@@ -26,6 +30,7 @@ be extracted later into a standalone VST3/AU plugin if desired.
 9. [Celestrian integration (slot, clock, persistence, bridge, UI)](#9-celestrian-integration)
 10. [Phased implementation & verification plan](#10-phased-implementation--verification-plan)
 11. [Open rulings & design decisions](#11-open-rulings--design-decisions)
+12. [As built (phases 1–3)](#12-as-built-phases-13)
 
 ---
 
@@ -100,7 +105,7 @@ src/dsp/synth_slot.h / .cc        ← THIN CELESTRIAN ADAPTER (SynthSlot : publi
 **Audio-thread law (`docs/performance.md §1`):**
 - `SynthEngine::process(float* l, float* r, int n, const juce::MidiBuffer& midi, const BlockClock& clock)` performs **zero heap allocations, zero locks, zero I/O, zero logging**.
 - Every macro and deep parameter passes through `dsp::Smoothed` (`src/dsp/effects.h`) — recipe swaps and CC moves glide over ~20–25 ms with zero clicks.
-- Recipe swaps from the UI, Mutate, Pads, or the file watcher publish a new immutable `RecipeSnapshot` via **one `std::atomic<const RecipeSnapshot*>` exchange** (D4 discipline) and retire the predecessor through `AudioEngine::retire()`.
+- Recipe swaps from the UI, Mutate, Pads, or the file watcher go through a lock-free triple buffer (`recipe_mailbox.h`): a recipe is a flat POD, so it is copied, and nothing is retired.
 
 ---
 
@@ -266,7 +271,7 @@ Runs on the summed stereo voice bus inside `SynthEngine`:
    line (`4–12 ms`, filtered feedback path rolled off at ~6 kHz) for instant
    Juno-60 width (`chorus_mix`, `chorus_rate`).
 4. **Auto-Loudness Calibration + Safety Limiter:** Each recipe carries a
-   calibrated `trim_db` (clamped `−12..+12 dB`) targeting roughly **−16 LUFS**
+   calibrated `trim_db` (clamped `−12..+12 dB`) targeting roughly **−18 LUFS** (as built, §12)
    on a medium-velocity triad, followed by a transparent soft clipper at
    −1 dBFS so runaway stacks or LLM patches can never clip the output bus.
    **No built-in reverb or delay** — Celestrian's existing downstream
@@ -336,7 +341,7 @@ Supported divisions `N` (steps per `Q`):
 **Exact sample boundary of step `k` (integer rational math — zero drift):**
 ```text
 nominal(k) = island_zero + floor(k * Q / N)
-swing_shift(k) = (k is odd) ? floor((swing - 0.5) * 2.0 * (Q / N)) : 0
+swing_shift(k) = (k mod N is odd, and N is even) ? floor((swing - 0.5) * 2.0 * (Q / N)) : 0
 step_sample(k) = nominal(k) + swing_shift(k)
 ```
 where `swing ∈ [0.50, 0.70]` (`0.50` = straight, `~0.58–0.64` = MPC/trip-hop
@@ -778,8 +783,112 @@ house style):
 
 | ID | Question | Proposed default |
 |---|---|---|
-| **Q-SY1** | **Polyphony & CPU budget:** Is 12 voices the right default for sustained 88-key Rhodes chords with pedal, or should it be configurable (e.g. 8 / 12 / 16)? | **12 voices** fixed default (`kMaxVoices = 12`): pure PolyBLEP + SVF is tiny (<2% CPU at 12 voices) and gives generous sustain-pedal headroom on an 88-key weighted board. |
+| **Q-SY1** | **Polyphony & CPU budget:** Is 12 voices the right default for sustained 88-key Rhodes chords with pedal, or should it be configurable (e.g. 8 / 12 / 16)? | **12 voices** fixed default (`kMaxVoices = 12`): pure PolyBLEP + SVF is small (measured: 2.4–3.3% of one core of a cloud machine at 12 voices) and gives generous sustain-pedal headroom on an 88-key weighted board. |
 | **Q-SY2** | **Recording mapped knob CCs into MIDI takes:** Should twisting KeyLab Macro Knobs while recording stay live-only (like mixing a track) or record into the MIDI take? | **Live-only by default** (matches Celestrian's non-automated FX model in `vst3.md §1`; keeps loops cleanly tweakable after recording). Mod Wheel, Sustain, Pitch Bend, and Aftertouch always record. |
 | **Q-SY3** | **Synth Drawer placement:** Docked in the bottom Edit Bar (same slot as the Region Panel) vs. collapsible full-width drawer directly under the track's FX row? | **Docked in the bottom Edit Bar** (selection-follows-track, never shifts lanes — honors `docs/design.md §4` and `docs/loop_selection.md §15`). |
 | **Q-SY4** | **KeyLab 88 MKII default mode:** Target Arturia's out-of-the-box **User 1** CC map or **Analog Lab** mode out of the box? | Ship a **KeyLab 88 MKII User-mode default** (standard continuous CCs, no SysEx handshake required) + **1-click MIDI Learn** so any mode works in 30 seconds. |
 | **Q-SY5** | **First-clip Q establishment with Q-Arp:** When recording the *very first* clip of an empty session with the Arp ON (so `Q == 0`), should the Arp's 90 BPM fallback grid be adopted as the clip's natural tempo, or stay purely free until the take commits `Q`? | Purely free fallback (`90 BPM` default, adjustable when `Q == 0`); committing the take sets `Q` via Celestrian's normal first-take rule (`docs/recording.md`), and the arp immediately locks to that committed `Q`. |
+
+Q-SY1, Q-SY3 and Q-SY5 are built as proposed; Q-SY2 and Q-SY4 come with
+phase 4.
+
+---
+
+## 12. As built (phases 1–3)
+
+### 12.1 What there is
+
+- The core, `src/dsp/synth/`: as §2 lists it, without `cc_map`, plus
+  `recipe_mailbox.h` (a recipe's way to the audio thread), `synth_math.h` and
+  `calibrate.h/.cc` (levelling).
+- `src/dsp/synth_slot.h/.cc`, the slot; `AudioEngine::addSynthToChain` and
+  `editSynth`; the bridge verbs of §9.3 but `watchSynthRecipe` and
+  `setSynthMidiLearn`, plus `getSynthRecipe`, which reads the recipe back.
+- `ui/js/synth_schema.js` (names and ranges, held to the C++ tables by
+  `synth_contract.test.mjs`), `ui/js/session_view/synth_drawer.js`, the card in
+  `fx_row.js`, and the mock's `ui/js/mock/synth.js`, held to the engine by the
+  differential journey `fx/synth`.
+- Tests: `tests/synth_dsp_tests.cc`, `tests/synth_arp_tests.cc`,
+  `tests/synth_slot_tests.cc` (category `Synth`), `ui/e2e/synth.spec.js`.
+
+### 12.2 Where it departs from the design
+
+**Macros.** A macro at its *default* adds nothing: `lo` and `hi` are the
+offsets at the dial's two ends, and each side of the default is its own curve
+(`linear`, `exp`, `oct`). So a recipe's `base` is the sound at rest, whatever
+the defaults are. In §3.2's struct this replaces `BipolarCenter`.
+
+**Level.** A recipe without a `trim_db` is levelled when it is compiled: about
+a second of a reference chord (for a mono sound a low C and then a middle one,
+the louder counting: a lead is faint down where a bass plays) is rendered
+offline and brought to −18 LUFS momentary. So is every mutation. −18, not −16:
+at −16 a full chord leaned on the ceiling. The Materials' trims are stored
+numbers that a test holds to the measurement.
+
+**Resonance** has no bass makeup (§4 asks for one). This filter's low-pass
+passes the bass at full level whatever its resonance, so there is nothing to
+make up: a gain on top only made the resonance dial louder.
+
+**Char never turns the FM ratio.** Between whole numbers a ratio is out of
+tune, so a sweep through them clangs. On the FM Materials the dial turns how
+deep the FM is and how long it rings; the ratio is the recipe's.
+
+**Swing.** The odd steps are counted within the bar, and a division with an
+odd number of steps (Q/3) is always straight. Counted from the island's zero
+instead, a Q/3 swing would fall on other steps every second bar.
+
+**A take plays the same phrase every pass.** `Up` and its like start from the
+bottom at the first step the chord sounds on, not from the step's place in
+all time, which would start the phrase elsewhere on each pass of the loop. A
+rolled chord's late notes join a `Chord` stab that has just struck, within the
+grace of §6.3.
+
+**Latch and the selection.** The keys follow the selected track
+(vst3.md §8.1). A latched arp plays on when they go to another; keys that are
+*down* at that moment go up here (`AudioNode::liveMidiFor`), for this track
+will not hear their note-offs.
+
+**What a bounce matches.** When the arp's notes fall is a function of the
+clock and the take alone, so a bounce has the same notes at the same samples.
+The *audio* is a function of what came before as well (free oscillator
+phases, tape drift, a tail still ringing), so it is the same sound, not the
+same bits.
+
+**Where it can go.** On a track that is empty or holds a MIDI take, one
+instrument to a track. An instrument overwrites what reaches it, so the engine
+refuses one over a group's mix or a recorded sound, and the ＋ does not offer
+it there.
+
+**Undo.** Adding and removing the slot are session edits. A recipe is a knob,
+like every parameter, with its own way back (↶ ↷, the last sixteen, each with
+its dials where they stood). Undoing a *take* does not bring back the recipe of
+the time, as it does a hosted instrument's state (vst3.md §8.4): the way back
+through the recipes is the way to it.
+
+**Selecting a variation keeps the dials** where they are; loading a sound puts
+them at its defaults. `variation` −1 is the recipe itself.
+
+**The recipe file.** Everything in §8.1 is read. Beyond it: `"material":
+"Dusty Rhodes"` lays the rest over a built-in sound (absent, a neutral init
+sound), and the keys `mod_to_pitch_semi`, `bend_range_semi`,
+`touch_to_cutoff_oct`, `touch_to_lfo`, `wheel_to_vibrato` and `wheel_to_lfo`.
+The full table, with ranges, is `kParams` in `synth_recipe.h`. `arp` also
+takes `gate`, `rotate`, `loop` (bars: 1, 2 or 4) and `seed`. What `{ } Recipe`
+shows is the recipe on *and* the arp as its dials stand, so what is copied out
+loads back whole; a session keeps the arp as the slot's own parameters.
+`"mutated": true` marks a sound that Mutate moved: it keeps its name, lights no
+Material, and the drawer says so.
+
+**Before phase 5:** a file with eight variations and no `trim_db` renders nine
+levelling passes on the message thread, a stall a paste can bear and a watched
+file cannot. Levelling has to move off that thread first.
+
+**The edit bar** grows from 132 to 212 px while the drawer is open, and keeps
+that height across selections, so selecting a track still never resizes the
+session.
+
+### 12.3 Not judged yet
+
+The Materials were tuned by measurement: level, brightness against velocity
+and Tone, clicks, DC. How they *sound* is the owner's to say, and
+their numbers in `materials.cc` are the first thing to move.

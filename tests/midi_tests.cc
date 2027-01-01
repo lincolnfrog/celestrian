@@ -200,8 +200,17 @@ class MidiTests : public juce::UnitTest {
       expectWithinAbsoluteError(right[0], 0.0f, 1e-6f, "hard-left silences R");
       clip.pan.store(0.0f);
 
-      // Muted: the same audibility rule content follows.
+      // Muted: the same audibility rule content follows — the gate's
+      // 10 ms fade, over the instrument's output, then silence.
       clip.is_muted.store(true);
+      float last = test_utils::StubSynthInstance::kLevel;
+      for (int64_t faded = 0; faded < (int64_t)(sr * 0.010);
+           faded += idle.num_samples) {
+        std::fill(left.begin(), left.end(), 0.0f);
+        clip.render(outs, 2, idle);
+        expect(left[0] <= last + 1e-6f && left[0] >= 0.0f, "it only fades");
+        last = left[0];
+      }
       std::fill(left.begin(), left.end(), 0.0f);
       clip.render(outs, 2, idle);
       expectWithinAbsoluteError(left[0], 0.0f, 1e-9f, "muted stays silent");

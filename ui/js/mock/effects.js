@@ -11,8 +11,11 @@
 import { EFFECT_SCHEMA } from '../effect_schema.js';
 import { findNode, nodeOrRoot, eachNode } from './state.js';
 import { getKnownPlugins } from './plugins.js';
+import { setSynthParam } from './synth.js';
 
 let slotCounter = 0;
+/** A fresh slot uuid. */
+export const nextSlotId = type => `slot-${type}-${++slotCounter}`;
 
 /** The built-ins' initial values (engine: the dsp:: classes'). */
 const BUILT_IN_DEFAULTS = [
@@ -27,7 +30,7 @@ const BUILT_IN_DEFAULTS = [
 function defaultEffects() {
     return {
         chain: BUILT_IN_DEFAULTS.map(([type, params]) => ({
-            slot: 'slot-' + type + '-' + (++slotCounter),
+            slot: nextSlotId(type),
             type,
             enabled: false,
             ...params,
@@ -41,14 +44,15 @@ export function ensureEffects(node) {
     return node.effects;
 }
 
-const chainOf = id => {
+/** The chain of a node (or the root), or null. */
+export const chainOf = id => {
     const node = nodeOrRoot(id);
     return node ? ensureEffects(node).chain : null;
 };
 
 /** Engine FxChain::makeFromSlots: instruments head the chain, each group
  * keeping its order. */
-function instrumentsFirst(chain) {
+export function instrumentsFirst(chain) {
     chain.splice(0, chain.length, ...chain.filter(s => s.isInstrument),
         ...chain.filter(s => !s.isInstrument));
 }
@@ -65,6 +69,10 @@ export function setSlotEnabled(id, slotUuid, enabled) {
  * pinned to fx_chain.cc). */
 export function setSlotParam(id, slotUuid, key, value) {
     const entry = (chainOf(id) || []).find(s => s.slot === slotUuid);
+    if (entry && entry.type === 'synth') {
+        setSynthParam(entry, key, value);
+        return;
+    }
     if (!entry || ['slot', 'type', 'enabled'].includes(key) ||
         !Object.prototype.hasOwnProperty.call(entry, key)) return;
     const schema = EFFECT_SCHEMA.find(e => e.type === entry.type);
@@ -94,7 +102,7 @@ export function addPluginToChain(id, pluginUid, index) {
     const at = typeof index === 'number' && index >= 0 ? Math.min(chain.length, index)
                                                        : chain.length - (finishLast ? 1 : 0);
     chain.splice(at, 0, {
-        slot: 'slot-vst3-' + (++slotCounter),
+        slot: nextSlotId('vst3'),
         type: 'vst3',
         enabled: true,
         name: known.name,
@@ -108,10 +116,11 @@ export function addPluginToChain(id, pluginUid, index) {
     instrumentsFirst(chain);
 }
 
-/** Only a plugin slot is removable: the built-ins are the fixed cards. */
+/** A plugin or the synth: the built-in effects are the fixed cards. */
 export function removeChainSlot(id, slotUuid) {
     const chain = chainOf(id);
-    const at = chain ? chain.findIndex(s => s.slot === slotUuid && s.type === 'vst3') : -1;
+    const at = chain ? chain.findIndex(
+        s => s.slot === slotUuid && ['vst3', 'synth'].includes(s.type)) : -1;
     if (at >= 0) chain.splice(at, 1);
 }
 
