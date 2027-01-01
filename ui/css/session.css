@@ -2305,6 +2305,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     animation: synth-learn 900ms ease-in-out infinite alternate;
 }
 @keyframes synth-learn { to { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+    .synth-drawer.learning .learn-now { animation: none; }
+}
 
 .synth-recipe { display: none; flex: 1 1 auto; gap: 10px; min-height: 0; }
 .synth-drawer.text .synth-recipe { display: flex; }
@@ -3472,8 +3475,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     .arm-marker,
     .win-dim,
     .teleport-flash,
-    .seq-dim,
-    .synth-drawer.learning .learn-now { animation: none; }
+    .seq-dim { animation: none; }
 }
 
 /* ---------------------------------------------------------------------

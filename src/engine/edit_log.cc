@@ -170,6 +170,7 @@ Edit AudioEngine::applyEdit(Edit e) {
   Edit inv = (this->*traits.apply)(std::move(e));
   if (inv.kind == Edit::Kind::Nop) return inv;
   markSessionDirty();
+  noteControlsLive();  // a slot, or the armed track, may have come or gone
   using Touches = KindTraits::Touches;
   if (traits.touches != Touches::FACTS) {
     if (!anchor_riders.anchors.empty()) applyAnchorRiders(anchor_riders, inv);
@@ -177,7 +178,6 @@ Edit AudioEngine::applyEdit(Edit e) {
   }
   // The one place a change of topology reaches the audio thread.
   if (traits.touches == Touches::STRUCTURE) publishGraph();
-  noteControlsLive();  // a slot, or the armed track, may have come or gone
   return inv;
 }
 
