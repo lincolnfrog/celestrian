@@ -191,6 +191,10 @@ select:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+/* A summary and the timing reset sit flush in boxes that clip or
+   scroll: their ring draws inside the edge, where it cannot be cut. */
+summary:focus-visible,
+.region-timing-reset:focus-visible { outline-offset: -2px; }
 
 ::selection { background: rgba(232, 161, 60, 0.35); color: #fff; }
 ::placeholder { color: var(--text-dim); opacity: 0.7; }
@@ -1222,6 +1226,18 @@ summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .lane[data-kind="group"] .rail-foot .rail-btn.fx-btn,
 .lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
 .lane[data-kind="group"] .rail-foot .rail-btn.align-btn { min-width: 28px; padding: 0 4px; }
+/* …and past that (a nested group's narrower rail, or "fx·2", "⟲ step 12"
+   and "aligned" all at once) the text chips give way inside the rail
+   rather than push the ＋ out of it: align first, then the sequence,
+   each ellipsized and still named in full by its tooltip. */
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn { flex-shrink: 1; }
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn { flex-shrink: 4; }
 /* Rail button base: the square 28px control voice shared by fold-out
    verbs on the rail (mute/solo/etc.). Specialized variants below
    (arm, delete, ungroup, input, fx, oneshot) override size and chrome. */
@@ -1315,8 +1331,9 @@ summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .lane-rail:hover .rail-btn.ungroup-btn,
 .lane-rail:hover .rail-btn.delete-btn { opacity: 0.7; }
-.rail-btn.ungroup-btn:focus-visible,
-.rail-btn.delete-btn:focus-visible { opacity: 1; }
+/* (.lane-rail so a focused glyph on a hovered rail still wins) */
+.lane-rail .rail-btn.ungroup-btn:focus-visible,
+.lane-rail .rail-btn.delete-btn:focus-visible { opacity: 1; }
 .rail-btn.ungroup-btn:hover { opacity: 1; color: var(--tape); }
 .rail-btn.delete-btn:hover { opacity: 1; color: #fff; background: var(--rec); border-radius: 6px; }
 .rail-btn.delete-btn:disabled { opacity: 0.12; background: none; color: var(--text-dim); }
@@ -2998,7 +3015,7 @@ summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 #prefs-panel .ap-row button { flex: none; padding: 4px 10px; font-size: 0.75rem; }
 /* The device pickers share one label column, so their left edges line up. */
-#audio-device-host label.ap-row > span:first-child { flex: 0 0 11ch; white-space: nowrap; }
+#audio-device-host > label.ap-row > span:first-child { flex: 0 0 11ch; white-space: nowrap; }
 /* The calibration verdict: one line, ellipsized past its cap. */
 #prefs-panel #calibration-status {
     flex: 1 1 auto;
@@ -3023,8 +3040,10 @@ summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text);
 }
 /* …and the path itself still reads left to right: without the mark, the
-   rtl run moves a leading "/" to the END ("Users/me/Projects/"). */
-#prefs-panel #projects-root::before { content: "\200E"; }
+   rtl run moves a leading "/" to the END ("Users/me/Projects/") and a
+   trailing one to the START ("\C:", "— — not set"): a mark at each end. */
+#prefs-panel #projects-root::before,
+#prefs-panel #projects-root::after { content: "\200E"; }
 
 /* ===== 22. Loading overlay ===== */
 /* Boot splash (session.css is a render-blocking <link>, so these
