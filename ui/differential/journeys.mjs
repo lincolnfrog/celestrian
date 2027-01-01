@@ -1807,6 +1807,15 @@ journey('fx/synth', async s => {
     await s.callLive('selectSynthVariation', '@A', synth, -1);
     await s.callLive('setSynthRecipe', '@A', synth, []);
     await s.callLive('mutateSynth', '@A', synth);
+    await s.callLive('setSynthMono', '@A', synth, true);
+    await s.callLive('setSynthMono', '@A', 'no-such-slot', true);
+    await s.callLive('setSynthLearn', 'm3');
+    await s.callLive('setSynthLearn', 'm9');
+    await s.callLive('clearSynthControl', 'm3');
+    await s.callLive('clearSynthControl', 'm3');
+    await s.callLive('setSynthLearn', 'mutate');
+    await s.callLive('setSynthLearn', '');
+    await s.callLive('resetSynthControls');
     await s.callLive('loadSynthMaterial', '@A', 'no-such-slot', 1);
     await s.call('removeChainSlot', '@A', synth);
     await s.callLive('undo');

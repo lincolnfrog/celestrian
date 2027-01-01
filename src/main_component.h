@@ -57,6 +57,9 @@ class MainComponent : public juce::Component, public juce::Timer {
       juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
           .getChildFile("Celestrian")};
   AudioEngine audio_engine;
+  // The keyboard's knobs move the synth's dials (docs/synth.md §7) sixty
+  // times a second, not at the poll's pace: the dials glide between.
+  juce::TimedCallback controls_timer_{[this] { audio_engine.pumpControls(); }};
   // The project model (docs/projects.md), driven by the component timer.
   celestrian::ProjectManager project_manager_{audio_engine};
   // Plugin editor windows (docs/vst3.md §5). Declared after the engine:

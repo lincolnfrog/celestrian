@@ -26,6 +26,30 @@ export const ARP_PATTERNS = ['Up', 'Down', 'UpDown', 'Played', 'Chord', 'Turing'
 /** `arp_loop` is a power of two: how many bars a Turing phrase lasts. */
 export const ARP_LOOP_BARS = [1, 2, 4];
 
+/** What a knob, fader or pad of the keyboard can be bound to (docs/synth.md
+ * §7; engine controlTargets, synth/cc_map.cc), and the factory map: the
+ * KeyLab mkII's own. */
+export const CONTROL_DIALS = [
+    'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'level',
+    'arp_div', 'arp_pat', 'arp_gate', 'arp_density', 'arp_swing',
+    'arp_rotate', 'arp_octaves', 'arp_mutate', 'arp_loop',
+];
+export const CONTROL_BUTTONS = [
+    'sound1', 'sound2', 'sound3', 'sound4', 'sound5', 'sound6', 'sound7', 'sound8',
+    'arp_on', 'arp_latch', 'reseed', 'mutate', 'back', 'forward', 'mono',
+];
+export const FACTORY_CONTROLS = {
+    m0: 'CC 74', m1: 'CC 71', m2: 'CC 76', m3: 'CC 77',
+    m4: 'CC 93', m5: 'CC 18', m6: 'CC 19', m7: 'CC 16',
+    arp_rotate: 'CC 17', arp_div: 'CC 73', arp_gate: 'CC 75', arp_density: 'CC 79',
+    arp_swing: 'CC 72', arp_octaves: 'CC 80', arp_mutate: 'CC 81',
+    arp_loop: 'CC 82', arp_pat: 'CC 83', level: 'CC 85',
+    sound1: 'Pad 36', sound2: 'Pad 37', sound3: 'Pad 38', sound4: 'Pad 39',
+    sound5: 'Pad 40', sound6: 'Pad 41', sound7: 'Pad 42', sound8: 'Pad 43',
+    arp_on: 'Pad 44', arp_latch: 'Pad 45', reseed: 'Pad 46', mutate: 'Pad 47',
+    back: 'Pad 48', mono: 'Pad 49',
+};
+
 const pct = v => Math.round(v * 100) + '%';
 const db = v => (v > 0 ? '+' : '') + Number(v).toFixed(1) + ' dB';
 

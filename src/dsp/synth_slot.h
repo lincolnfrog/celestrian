@@ -57,6 +57,15 @@ class SynthSlot : public FxSlot {
   /** −1 is the recipe itself, 0…7 its variations. */
   bool selectVariation(int index);
   void mutate();
+  /** One voice that glides, or twelve: of the recipe on, variations and
+   * all. Not a new place in the history. */
+  void setMono(bool mono);
+  /** Another arp phrase. */
+  void reseed();
+  /** A dial's place in its range, 0 … 1, and the other way (a dial of
+   * names or counts goes to the nearest). −1 for no such dial. */
+  float place(const juce::String& key) const;
+  void setPlace(const juce::String& key, float place);
   /** Back (−1) or forward (+1) through the recipes that were on. */
   bool stepHistory(int delta);
   /** Puts a compiled bank on: its knobs at their defaults, and the arp

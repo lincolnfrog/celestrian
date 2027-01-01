@@ -2237,6 +2237,75 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .synth-arp-dials .synth-knob::before { inset: 3px; }
 .synth-arp-dials .synth-knob-tick { height: 10px; }
 
+/* The hand on the keyboard, when it does not hold the dial: bring it here
+   to the tick and it does. */
+.synth-knob-ghost {
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    pointer-events: none;
+    transform: rotate(calc(225deg + var(--hand, 0) * 270deg));
+}
+.synth-knob-ghost::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 3px;
+    height: 7px;
+    margin-left: -1.5px;
+    border-radius: 1px;
+    background: var(--text-dim);
+}
+/* LEARN: every part that takes a control wears its number. */
+.synth-learn-strip {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    z-index: 5;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px 5px 12px;
+    font-size: 11px;
+    background: var(--lane);
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--map-amber-45), 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.synth-drawer { position: relative; }
+.synth-drawer.learning .synth-learn-strip { display: flex; }
+.synth-drawer.learning [data-control] {
+    position: relative;
+    opacity: 1;
+    cursor: pointer;
+    border-radius: 6px;
+    outline: 1px dashed var(--map-amber-45);
+    outline-offset: -1px;
+}
+.synth-drawer.learning [data-control] * { cursor: pointer; }
+.synth-drawer.learning [data-control]::after {
+    content: attr(data-bound);
+    font: 9px/10px var(--font-mono);
+    color: var(--amber-bright);
+    pointer-events: none;
+}
+/* A dial shows it for its value, a button under its name, a row of pills
+   after its last. */
+.synth-drawer.learning .synth-dial-value { display: none; }
+.synth-drawer.learning button[data-control] { font-size: 10px; line-height: 10px; }
+.synth-drawer.learning button[data-control]::after { display: block; }
+.synth-drawer.learning .synth-pill.on::after,
+.synth-drawer.learning .synth-toggle.on::after { color: inherit; }
+.synth-drawer.learning .synth-pills[data-control]::after {
+    align-self: center;
+    padding: 0 5px;
+}
+.synth-drawer.learning .learn-now {
+    outline: 2px solid var(--amber-bright);
+    animation: synth-learn 900ms ease-in-out infinite alternate;
+}
+@keyframes synth-learn { to { outline-color: transparent; } }
+
 .synth-recipe { display: none; flex: 1 1 auto; gap: 10px; min-height: 0; }
 .synth-drawer.text .synth-recipe { display: flex; }
 .synth-recipe-text {

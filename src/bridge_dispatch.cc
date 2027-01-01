@@ -583,6 +583,25 @@ std::vector<Method> engineMethods(Services s) {
                         e->synthSlotFor(args[0].toString(), args[1].toString());
                     return s == nullptr ? juce::var() : s->recipeOut();
                   }),
+      boolMethod("setSynthMono", 3,
+                 [e](const auto& args) {
+                   return e->editSynth(args[0].toString(), args[1].toString(),
+                                       [&](auto& s) {
+                                         s.setMono((bool)args[2]);
+                                         return true;
+                                       });
+                 }),
+      // The keyboard's map onto it (docs/synth.md §7)
+      boolMethod("setSynthLearn", 1,
+                 [e](const auto& args) {
+                   return e->setSynthLearn(args[0].toString());
+                 }),
+      boolMethod("clearSynthControl", 1,
+                 [e](const auto& args) {
+                   return e->clearSynthControl(args[0].toString());
+                 }),
+      voidMethod("resetSynthControls", 0,
+                 [e](const auto&) { e->resetSynthControls(); }),
       voidMethod("setEffectScope", 2,
                  [e](const auto& args) {
                    e->setEffectScope(args[0].toString(), (bool)args[1]);

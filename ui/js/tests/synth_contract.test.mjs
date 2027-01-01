@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { SYNTH_PARAMS, MATERIALS, ARP_DIVISIONS, ARP_PATTERNS, arpRhythm }
+import { CONTROL_BUTTONS, CONTROL_DIALS, FACTORY_CONTROLS, SYNTH_PARAMS, MATERIALS,
+         ARP_DIVISIONS, ARP_PATTERNS, arpRhythm }
     from '../synth_schema.js';
 import { repoRoot } from './helpers.mjs';
 
@@ -26,7 +27,7 @@ test('every dial spans the engine\'s clamp and starts where the engine does', ()
     const table = source('synth_slot.cc').match(/kSynthParams\[\] = \{([\s\S]*?)\n\};/);
     assert.ok(table, 'kSynthParams not found: parser broken?');
     const rows = [...table[1].matchAll(
-        /\{"(\w+)", &SynthDials::(\w+), (-?[\d.]+)f, (-?[\d.]+)f\}/g)];
+        /\{"(\w+)", &SynthDials::(\w+), (-?[\d.]+)f, (-?[\d.]+)f(?:, true)?\}/g)];
     const dials = source('synth/synth_engine.h').match(/struct SynthDials \{([\s\S]*?)\n\};/)[1];
     const start = member => Number(
         dials.match(new RegExp(`\\b${member}\\{(-?[\\d.]+)f\\}`))[1]);
@@ -51,6 +52,20 @@ test('the sounds, the divisions and the patterns are the engine\'s, in order', (
     const patterns = arp.match(/enum class ArpPattern[^{]*\{([^}]*)\}/);
     assert.deepEqual([...ARP_PATTERNS, 'Count'],
         patterns[1].split(',').map(s => s.trim()).filter(Boolean));
+});
+
+test('what a control can turn or press, and the factory map, are the engine\'s', () => {
+    const map = source('synth/cc_map.cc');
+    const targets = [...map.matchAll(/\{"(\w+)", (true|false)\}/g)];
+    const keys = button => targets.filter(t => t[2] === String(button)).map(t => t[1]).sort();
+    assert.deepEqual(keys(false), [...CONTROL_DIALS].sort());
+    assert.deepEqual(keys(true), [...CONTROL_BUTTONS].sort());
+    const rows = (name, kind) => {
+        const table = map.match(new RegExp(`Row ${name}\\[\\] = \\{([\\s\\S]*?)\\n  \\};`));
+        return [...table[1].matchAll(/\{(\d+),\s*"(\w+)"\}/g)].map(r => [r[2], `${kind} ${r[1]}`]);
+    };
+    assert.deepEqual(Object.fromEntries([...rows('kControls', 'CC'), ...rows('kPads', 'Pad')]),
+        FACTORY_CONTROLS);
 });
 
 test('the rhythm: as many steps as the density asks for, evenly, turned', () => {

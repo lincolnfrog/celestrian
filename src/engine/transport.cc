@@ -112,6 +112,7 @@ void AudioEngine::tick() {
   // (an arm, the audio thread's commit, a path outside the edit log)
   // surfaces at the next poll.
   noteOriginDrift("an unlogged step (seen at a poll)");
+  pumpControls();
 }
 
 juce::var AudioEngine::getGraphState() {
@@ -170,6 +171,8 @@ void AudioEngine::attachTransportState(juce::DynamicObject& state,
   // the monitor path, so the page can show that the speakers are not
   // playing the master as it is.
   state.setProperty("carCheck", car_check_on_.load());
+  // The keyboard's map onto the synth (docs/synth.md §7).
+  state.setProperty("synthControls", synthControlsVar());
   state.setProperty("canUndo", canUndo());
   state.setProperty("canRedo", canRedo());
   state.setProperty("perf", makePerfState());

@@ -71,7 +71,8 @@ import {
 } from './mock/effects.js';
 import {
     addSynthToChain, loadSynthMaterial, selectSynthVariation, mutateSynth,
-    stepSynthHistory, setSynthRecipe, getSynthRecipe,
+    stepSynthHistory, setSynthRecipe, getSynthRecipe, setSynthMono,
+    setSynthLearn, clearSynthControl, resetSynthControls,
 } from './mock/synth.js';
 import { getKnownPlugins, scanPlugins, getPluginScanStatus } from './mock/plugins.js';
 import {
@@ -165,6 +166,10 @@ export const handlers = {
     selectSynthVariation,
     mutateSynth,
     stepSynthHistory,
+    setSynthMono,
+    setSynthLearn,
+    clearSynthControl,
+    resetSynthControls,
     setSynthRecipe,
     getSynthRecipe,
     setMidiArmed,

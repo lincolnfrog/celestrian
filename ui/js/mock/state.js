@@ -61,6 +61,7 @@ export const state = {
     mockPocket: null,
     lastImport: null,
     lastBounce: null,
+    synthControls: null,     // the keyboard's map (mock/synth.js); null = factory
     carCheck: false,         // the Car listening mode (mock/report.js)
     reportPicks: null,       // what the report's chooser answers; null = default
     get nodes() { return this.root.nodes; },

@@ -166,6 +166,10 @@ export const FIELDS = [
     // ---- the root's own facts ----
     { field: 'gain', on: 'root', read: st => f32(st.gain === undefined ? 1 : st.gain),
       note: 'the master fader' },
+    { field: 'synthControls', on: 'island',
+      read: st => st.synthControls && [`learning=${st.synthControls.learning}`,
+                   ...Object.entries(st.synthControls.bindings).map(([k, v]) => `${k}=${v}`).sort()].join(' '),
+      note: 'the keyboard\'s map onto the synth, and the target being learned; `waiting` is left out: it follows the hands' },
     { field: 'carCheck', on: 'island', read: st => bool(st.carCheck),
       note: 'the Car check\'s switch: a listening mode on the monitor path (docs/mastering.md §2a)' },
     { field: 'anchored', on: 'root', read: st => bool(st.anchored),

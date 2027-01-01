@@ -251,6 +251,14 @@ export const BRIDGE_METHODS = [
     { name: 'stepSynthHistory', params: ['uuid', 'slotUuid', 'delta'], returns: 'bool — an earlier or later sound is on' },
     { name: 'setSynthRecipe', params: ['uuid', 'slotUuid', 'recipe'], returns: '{ ok, error, warnings: [string] } — recipe: JSON text or the object' },
     { name: 'getSynthRecipe', params: ['uuid', 'slotUuid'], read: true, returns: 'the recipe on, as an object (null: no synth there)' },
+    { name: 'setSynthMono', params: ['uuid', 'slotUuid', 'mono'], returns: 'bool — one gliding voice, or twelve' },
+    // The keyboard's knobs, faders and pads on it (docs/synth.md §7): one
+    // map for the machine, published as `synthControls` { learning,
+    // bindings: { target: 'CC 74' }, waiting: { dial: 0 … 1 } }. The next
+    // control moved is bound to the target being learned ('' = none).
+    { name: 'setSynthLearn', params: ['target'], returns: 'bool — that is a target (or none)' },
+    { name: 'clearSynthControl', params: ['target'], returns: 'bool — a control was bound to it' },
+    { name: 'resetSynthControls', params: [] },
     // Live MIDI (docs/vst3.md §8): arming a node clears every other.
     // getMidiInputs is a diagnostics readout no panel shows.
     { name: 'setMidiArmed', params: ['uuid', 'on'] },
