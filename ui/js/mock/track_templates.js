@@ -11,12 +11,11 @@
 import { state, findNode, nodeOrRoot } from './state.js';
 import { newNode } from './graph_crud.js';
 import { songGrid } from './sequence.js';
+import { MAX_STEPS } from './song_record.js';
 import { fromSamples, toSamples, qtime } from '../qtime.js';
 import { programOf } from '../sequence_program.js';
 
 const library = new Map();  // name → { name, node }
-
-const MAX_STEPS = 64;
 
 /** A group's song in Q counts, in the Q it is written in: the island's,
  * or on an island with none its own (`grid`). Null with neither. */

@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { activeSequenceSamples, livePhaseOf } from '../sequence_program.js';
+import { activeSequenceSamples, livePhaseOf, keepsQ } from '../sequence_program.js';
 import { columnsOf, playingColumn } from '../session_view/seq_columns.js';
 import { buildSeqRow, rootSeqChip, attachSeqDims } from '../vm/sequence_rows.js';
 
@@ -19,9 +19,9 @@ const songOf = (lens, live) => ({
     gates: { b: lens.map((_, i) => i < lens.length - 1) },
     seed: 0, ...(live ? { live, landing: ['b'] } : {}),
 });
-const rowOf = (holder, editable = true) => buildSeqRow({
+const rowOf = (holder, editable = true, taking = !editable) => buildSeqRow({
     holder, ownerId: 'root', children, depth: 0, quantum: Q,
-    qEstablished: true, innerCycleQ: 4, editable });
+    qEstablished: true, innerCycleQ: 4, editable, taking });
 
 test('a song on air has no length: the stack plays the jam', () => {
     assert.equal(activeSequenceSamples({ sequence: songOf([4, 4]) }), 8 * Q);
@@ -41,6 +41,20 @@ test('the grid takes edits again once Record is off', () => {
     const underTake = rowOf({ sequence: songOf([4, 4], 'writing') }, false);
     assert.equal(underTake.taking, true);
     assert.deepEqual(underTake.landing, ['b']);
+});
+
+test('a take anywhere holds Record; a song written below locks the one above', () => {
+    const elsewhere = rowOf({ sequence: songOf([4, 4]) }, true, true);
+    assert.equal(elsewhere.taking, true);
+    assert.equal(elsewhere.editable, true);
+    const inner = live => ({ sequence: songOf([4, 4]),
+        nodes: [{ id: 'a', type: 'stack', nodes: [], ...live }] });
+    const above = rowOf(inner({ sequence: songOf([4, 4], 'writing') }));
+    assert.equal(above.editable, false);
+    assert.equal(above.writingBeneath, true);
+    assert.equal(rowOf(inner({ sequence: songOf([4, 4], 'holding') })).editable, true);
+    assert.equal(keepsQ(inner({ sequence: songOf([4, 4], 'writing') })), true);
+    assert.equal(keepsQ(inner({ songWaiting: true })), false, 'no song to keep it for');
 });
 
 test('the live column keeps a quarter of the grid, and is the one that plays', () => {

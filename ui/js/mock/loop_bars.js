@@ -14,6 +14,7 @@ import {
 } from './state.js';
 import { mapDomainOfNode } from './cycles.js';
 import { rescaled, rescaledPosition } from './sequence.js';
+import { yieldToNewQ } from './song_record.js';
 
 /** Engine StackNode::kMaxLoopBars. */
 const MAX_LOOP_BARS = 999;
@@ -100,6 +101,7 @@ export function setLoopBars(count) {
     }
     const to = from - from % divisor;
     if ((from - to) * 100 > from || (to === from && to / bars === q)) return;
+    if (!yieldToNewQ()) return;
     if (to !== from) {
         const zero = state.islandZero || 0;
         const newZero = state.masterPos - rescaleSpan(state.masterPos - zero, to, from);

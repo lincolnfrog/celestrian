@@ -189,6 +189,21 @@ export function livePhaseOf(holder) {
     return (holder && holder.sequence && holder.sequence.live) || '';
 }
 
+/** Is a song being written — or waited for — on `holder` or a stack
+ * beneath it? Its own song, and every one above it, then takes no edit. */
+export function songWrittenUnder(holder) {
+    const live = livePhaseOf(holder);
+    return live === 'waiting' || live === 'writing' ||
+        ((holder && holder.nodes) || []).some(songWrittenUnder);
+}
+
+/** Is a song of `holder`'s tree being written? Q then stands: the song's
+ * lines and lengths are measured in it (engine yieldToNewQ). */
+export function keepsQ(holder) {
+    return livePhaseOf(holder) === 'writing' ||
+        ((holder && holder.nodes) || []).some(keepsQ);
+}
+
 /** The step a published sequence auditions (§11.2), or −1. */
 export function auditionStepOf(s) {
     const i = s && Number.isInteger(s.auditionStep) ? s.auditionStep : -1;

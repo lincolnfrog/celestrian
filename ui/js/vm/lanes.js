@@ -9,7 +9,7 @@ import { posMod } from '../math_utils.js';
 import { driftsByRoundingOnly } from '../timeline_model.js';
 import { nodeDrifts, ownPeriod } from '../period_law.js';
 import { nodeWindowActive, publishedMap } from '../time_map.js';
-import { publishedSequence, activeSequenceSamples, isAuditionWindow }
+import { publishedSequence, activeSequenceSamples, isAuditionWindow, livePhaseOf }
     from '../sequence_program.js';
 import { EPS, unrollReps, shotOf, fireReps, shotTile, takeTileStart }
     from './tiling.js';
@@ -109,7 +109,7 @@ function pushGroupLane(node, depth, ctx, scope) {
     ctx.lanes.push(lane);
     if (ctx.seqOpen && ctx.seqOpen.has(node.id)) {
         ctx.lanes.push(seqRow(node, depth + 1, ctx.quantum, ctx.qEstablished,
-                              group.originQ, ctx.songGrid));
+                              ctx.mapEditsLocked, group.originQ, ctx.songGrid));
     }
     pushFxRow(node, depth, ctx);
     if (!lane.folded) pushGroupChildren(node, depth, group, ctx, scope);
@@ -290,6 +290,7 @@ function groupLane(node, depth, group, ctx, scope) {
                     onceIdle && ctx.mapEditsLocked)
         : { topQ: 0, topHeardQ: 0, retimeQ: 0, canRetime: false });
     lane.seq = song ? seqChipFacts(song, quantum) : null;
+    lane.songWaiting = livePhaseOf(node) === 'waiting';
     // MIC ALIGNMENT (docs/mic_align.md §7): the group's align chip.
     Object.assign(lane, groupAlignFields(node));
     return lane;
@@ -322,7 +323,7 @@ function pushGroupChildren(node, depth, group, ctx, scope) {
         cycleQ: scopeCycleQOf(node, quantum, scope.cycleQ),
         shot: shot ? { lenQ: shot.lenQ } : scope.shot,
         underWarp: scope.underWarp || nodeWindowActive(node) ||
-            songLength > 0 || oneShot,
+            songLength > 0 || !!livePhaseOf(node) || oneShot,
         // The members read unaligned under this group's bypass, or one
         // above it (docs/mic_align.md §2.2).
         alignBypassed: !!scope.alignBypassed || !!node.alignBypass,

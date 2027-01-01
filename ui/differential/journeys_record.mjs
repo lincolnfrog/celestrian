@@ -255,5 +255,77 @@ export function recordJourneys(Q) {
         await s.advance(Q);
     });
 
+    // Q stands while a song is written, whatever names it; held, the
+    // song gives way.
+    journey('record/new-q', async s => {
+        await s.take('@A', 4 * Q);
+        await s.callLive('setSequenceRecord', '@ROOT', true);
+        await s.call('setLoopBars', 4);
+        await s.call('setLoopPoints', '@A', 0, 2 * Q);
+        await s.take('@B', 8 * Q);
+        await s.call('setDefiner', '@B');
+        await s.advance(Q);
+        await s.callLive('setSequenceRecord', '@ROOT', false);
+        await s.call('setDefiner', '@B');
+        await s.advance(Q);
+        await s.callLive('setSequenceRecord', '@ROOT', true);
+        await s.call('undo');
+        await s.advance(Q);
+    });
+
+    journey('record/undo-what-it-stands-on', async s => {
+        await s.take('@A', Q);
+        await s.take('@B', 4 * Q);
+        await s.call('setSequence', '@ROOT', song(2, 4 * Q));
+        await s.call('toggleSequence', '@ROOT');
+        await s.callLive('setSequenceRecord', '@ROOT', true);
+        await s.advance(Q);
+        await s.call('undo');
+        await s.advance(Q);
+    });
+
+    // An empty track's pad is off before its take: the take sounds.
+    journey('record/take-on-a-pad-pressed-off', async s => {
+        await s.take('@A', Q);
+        await s.create('@B');
+        await s.callLive('setSequenceRecord', '@ROOT', true);
+        await s.advance(Q + 600);
+        await s.call('pressPad', '@ROOT', '@B', false);
+        await s.advance(2 * Q);
+        await s.take('@B', 2 * Q);
+        await s.advance(2 * Q);
+    });
+
+    journey('record/song-above', async s => {
+        await s.take('@A', Q);
+        await s.create('@G', 'stack');
+        await s.take('@M', 2 * Q, '@G');
+        await s.callLive('setSequenceRecord', '@G', true);
+        await s.advance(Q);
+        await s.call('setSequence', '@ROOT', song(2, 4 * Q));
+        await s.advance(Q);
+        await s.callLive('setSequenceRecord', '@G', false);
+        await s.call('setSequence', '@ROOT', song(2, 4 * Q));
+        await s.advance(Q);
+    });
+
+    // A first group take that snaps back: each track wears its loop, and
+    // the group goes on being performed on.
+    journey('record/group-take-snaps-back', async s => {
+        await s.take('@A', Q);
+        await s.take('@B', 4 * Q);
+        await s.create('@G', 'stack');
+        await s.create('@M', 'clip', '@G');
+        await s.create('@N', 'clip', '@G');
+        await s.callLive('setSequenceRecord', '@G', true);
+        await s.record('@G', Math.round(5.55 * Q), { watch: '@M' });
+        await s.advance(Q + 600);
+        await s.call('pressPad', '@G', '@M', false);
+        await s.advance(2 * Q);
+        await s.callLive('undo');
+        await s.callLive('undo');
+        await s.advance(Q);
+    });
+
     return journeys;
 }

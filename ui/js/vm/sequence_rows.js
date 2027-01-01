@@ -9,7 +9,7 @@ import { posMod } from '../math_utils.js';
 import { assessBlowup, assessDrift, lcmAll } from '../frame_health.js';
 import { publishedMapPeriod } from '../time_map.js';
 import { publishedSequence, sequenceProgram, sequenceTotalSamples,
-         activeSequenceSamples, auditionStepOf, livePhaseOf, visitBounds }
+         activeSequenceSamples, auditionStepOf, livePhaseOf, songWrittenUnder, visitBounds }
     from '../sequence_program.js';
 import { EPS } from './tiling.js';
 import { scopeMembers, subtreeRec, intrinsicPeriodQ } from './published.js';
@@ -113,14 +113,16 @@ export function songQuantum(s, quantum) {
  *     `innerCycleQ` the append default: one inner cycle of the scope's
  *     members; `editable` false while a take records beneath (the
  *     engine refuses the edit anyway) — and while the song is being
- *     written (`live`, §17), when its last column alone is played; `anchorQ` the song's anchor in
+ *     written (`live`, §17), when its last column alone is played, or one
+ *     beneath it is (`writingBeneath`); `taking` a take is live anywhere
+ *     (Record and ▶ are the island's, and wait for it); `anchorQ` the song's anchor in
  *     the lane frame — the owner's origin (a group's Q18 origin, the
  *     root's song top): the playing column is the playhead folded FROM
  *     it (`phaseQ`); `songGrid` the state's (what a payload is written
  *     in), the island's Q when absent
  */
 export function buildSeqRow({ holder, ownerId, children, depth, quantum,
-                              qEstablished, innerCycleQ, editable, anchorQ = 0,
+                              qEstablished, innerCycleQ, editable, taking, anchorQ = 0,
                               songGrid = quantum }) {
     const s = publishedSequence(holder);
     const readQ = songQuantum(s, quantum);
@@ -140,8 +142,9 @@ export function buildSeqRow({ holder, ownerId, children, depth, quantum,
         auditionStep: auditionStepOf(s),
         innerCycleQ: Math.max(1, Math.round(innerCycleQ)),
         qEstablished,
-        editable: editable && live !== 'waiting' && live !== 'writing',
-        taking: !editable,
+        editable: editable && !songWrittenUnder(holder),
+        taking,
+        writingBeneath: live !== 'waiting' && live !== 'writing' && songWrittenUnder(holder),
         live,
         landing: (s && s.landing) || [],
         children: (children || []).map((c, ci) => ({
@@ -154,7 +157,7 @@ export function buildSeqRow({ holder, ownerId, children, depth, quantum,
 }
 
 /** A group's grid row. */
-export function seqRow(node, depth, quantum, qEstablished, anchorQ = 0,
+export function seqRow(node, depth, quantum, qEstablished, taking, anchorQ = 0,
                        songGrid = quantum) {
     return buildSeqRow({
         holder: node,
@@ -165,6 +168,7 @@ export function seqRow(node, depth, quantum, qEstablished, anchorQ = 0,
         qEstablished,
         innerCycleQ: intrinsicPeriodQ(node, quantum),
         editable: !subtreeRec(node),
+        taking,
         anchorQ,
         songGrid,
     });

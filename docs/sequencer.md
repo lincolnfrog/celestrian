@@ -907,7 +907,8 @@ replay holds each take's first pass, which the room heard live.
   one line make one step, and a pad pressed back before its line makes
   none (Q-S2). Each press is one undo step.
 - **A take** opens a step where it began: its track is off in every
-  step before and on from there (Q-S3). Take and step undo together. The
+  step before and on from there (Q-S3), whatever its pad said while it
+  was empty. Take and step undo together. The
   tracks a take brings are the stack's direct children holding that take
   and nothing else; a gate covers a whole child, so a take inside a
   group that was already playing opens no step.
@@ -977,10 +978,19 @@ performance.
 
 - **Record** on a song with successor arrows or a radio (station.md S2),
   on or under a loop region, inside a one-shot or a cued song, on a song
-  over an empty stack, while another song is written, and on or off
-  under a live take.
-- **While a song is written:** its other edits, a seek, bypass, a step
-  loop, a loop region on the stack or above it, a bounce.
+  over an empty stack, on a full song that ends in a cued step, while
+  another song is written, and on or off under a live take.
+- **While a song is written:** its other edits and those of a song above
+  it, a seek, bypass, a step loop, a loop region on the stack or above
+  it, a bounce, and **whatever re-establishes Q** (the hand-off, the bar
+  count, the definer's trim: `yieldToNewQ`): the song's lines are
+  measured in it. A song only held gives way to these instead.
+
+An undo is not refused. One that takes back what the song stands on (the
+Q, the bypass Record lifted, its only take) ends the performance.
+
+A first group take that snaps back loops each track and not the group,
+which holds no region while it is performed on.
 
 **Pads work under a live take**, though a sequence edit does not (S26).
 That gate keeps the frame a take is played against, and on air the frame
@@ -993,7 +1003,9 @@ A song holds `Sequence::kMaxSteps` = 256 steps (`StepMask`).
 The switch sits beside the SEQUENCER label. While it is on, the last
 column is the instrument: red, at least a quarter of the grid wide
 however long the song has grown (`seq_columns.js`), its pads pulsing
-from the press to the line; a track's name presses its pad. The steps
+from the press to the line; a track's name presses its pad, and so do
+Enter and Space on a focused one. As the bars go by the column is patched
+in place, never rebuilt. The steps
 behind it are the record of it, and are not edited. Lanes gated off are
 dim across the frame, and the chip reads `● seq·NQ`. **▶ from the top**
 plays the song.

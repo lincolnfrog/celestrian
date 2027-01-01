@@ -88,9 +88,9 @@ StackNode* AudioEngine::performer() const {
   return found;
 }
 
-int64_t AudioEngine::songClockOf(const StackNode& stack) const {
+int64_t AudioEngine::songClockOf(const StackNode& stack, int64_t clock) const {
   const heard::Received received =
-      heard::receivedAt(stack, global_transport_pos.load(), rootScope());
+      heard::receivedAt(stack, clock, rootScope());
   return received.clock - heard::frameOriginOf(stack, received.scope);
 }
 
@@ -115,6 +115,14 @@ bool AudioEngine::yieldLiveSong(const AudioNode* node, const char* verb) {
   }
   endLiveSong(*stack);
   return true;
+}
+
+bool AudioEngine::yieldToNewQ(const char* verb) {
+  // A new Q moves the lines and the lengths a song on air is played
+  // against. One still waiting for its first take has neither.
+  const StackNode* stack = performer();
+  return stack == nullptr || stack->songRecord() == SongRecord::WAITING ||
+         yieldLiveSong(root_node.get(), verb);
 }
 
 // --- What sounds --------------------------------------------------------
@@ -142,8 +150,8 @@ void AudioEngine::airLastStep(StackNode& stack,
                               const std::map<juce::String, bool>& sounding) {
   const Sequence& song = *stack.sequencePtr();
   const int64_t q = root_node->getQuantum();
-  const int64_t now = songClockOf(stack);
   const int64_t clock = global_transport_pos.load();
+  const int64_t now = songClockOf(stack, clock);
   // THE LEAD: a gate published now is heard two blocks on at the earliest
   // (one may be in flight), and its fade has to fit before the line. A
   // press nearer the line than that lands on the line in the song, and
@@ -187,12 +195,17 @@ void AudioEngine::followLiveSong() {
   const Sequence* song = stack->sequencePtr();
   // Waiting goes on: an imported loop is no take, so it starts no song.
   if (stack->songRecord() == SongRecord::WAITING && song == nullptr) return;
+  const int64_t q = root_node->getQuantum();
+  const bool waiting = stack->songRecord() == SongRecord::WAITING;
   if (song != nullptr && holds_content && song->isPlainLoop() &&
+      !stack->isSequenceBypassed() &&
       !song->steps.back().cue &&  // what is played on is no cue
-      root_node->getQuantum() > 0 && cannotPerform(*stack) == nullptr) {
+      q > 0 && (waiting || q == performed_q_) &&  // an undone Q: new lines
+      cannotPerform(*stack) == nullptr) {
     // A redo of the first take brings its song back with it.
-    if (stack->songRecord() == SongRecord::WAITING) {
+    if (waiting) {
       stack->setSongRecord(SongRecord::WRITING);
+      performed_q_ = q;
     }
     airLastStep(*stack, soundingNow(*stack));
     return;
@@ -227,7 +240,7 @@ void AudioEngine::growLiveSong() {
   // THE LIVE STEP GROWS with the clock: always whole bars, the one in
   // progress included. Time passing is no edit, so nothing is logged.
   const int64_t q = root_node->getQuantum();
-  const int64_t now = songClockOf(*stack);
+  const int64_t now = songClockOf(*stack, global_transport_pos.load());
   const int64_t start = stack->sequencePtr()->lastStart();
   setLiveLength(*stack, now - posMod(now, q) + q - start);
 }
@@ -287,6 +300,11 @@ bool AudioEngine::setSequenceRecord(const juce::String& uuid, bool on,
                   "the song's steps have arrows (Record goes on from the "
                   "end of a plain song)");
   }
+  if (song != nullptr && song->steps.back().cue &&
+      song->numSteps() >= Sequence::kMaxSteps) {
+    // What is played on is no cue, so it takes a step of its own.
+    return refuse(kVerb, "the song ends in a cued step and is full");
+  }
   startLiveSong(*stack, zero);
   return true;
 }
@@ -301,7 +319,7 @@ void AudioEngine::startLiveSong(StackNode& stack, std::optional<int64_t> zero) {
   // root with no song yet, the zero its view has seated (setSequence).
   const int64_t clock = global_transport_pos.load();
   const bool anchors_root = &stack == root_node.get() && !stack.isAnchored();
-  int64_t top = clock - songClockOf(stack);
+  int64_t top = clock - songClockOf(stack, clock);
   if (anchors_root) {
     const int64_t island_zero = root_node->getZero();
     const int64_t seated = zero.value_or(island_zero);
@@ -326,6 +344,7 @@ void AudioEngine::startLiveSong(StackNode& stack, std::optional<int64_t> zero) {
   installLiveGates(stack, gates);
   stack.setSongRecord(SongRecord::WRITING);
   performer_uuid_ = uuid;
+  performed_q_ = q;
 
   // WRITING GOES ON FROM THE SONG'S END: the next bar line is the first
   // place at or after it where the loops stand as they will then. What
@@ -386,7 +405,8 @@ void AudioEngine::closeLiveSong(StackNode& stack) {
   // sounding (Q-S4: nothing silences the output).
   const int64_t q = root_node->getQuantum();
   const int64_t start = stack.sequencePtr()->lastStart();
-  setLiveLength(stack, lineAtOrAfter(songClockOf(stack), q) - start);
+  const int64_t now = songClockOf(stack, global_transport_pos.load());
+  setLiveLength(stack, lineAtOrAfter(now, q) - start);
   stack.setSongRecord(SongRecord::HOLDING);
 }
 
@@ -412,8 +432,8 @@ bool AudioEngine::pressPad(const juce::String& uuid, const juce::String& child,
   // ONE LINE, ONE STEP (Q-S2): the press lands on the next bar line. A
   // step already opened there takes it; else the live one ends there.
   const int64_t q = root_node->getQuantum();
-  const int64_t line =
-      std::max(lineAtOrAfter(songClockOf(*stack), q), now.lastStart());
+  const int64_t place = songClockOf(*stack, global_transport_pos.load());
+  const int64_t line = std::max(lineAtOrAfter(place, q), now.lastStart());
   auto song = copyOf(*stack);
   const int step = song->openStepAt(line, q);
   if (step < 0) {
@@ -422,7 +442,7 @@ bool AudioEngine::pressPad(const juce::String& uuid, const juce::String& child,
   }
   song->rowOf(child).mask.set(step, on);
   // Pressed back before the line: no step.
-  if (step > 0 && song->lastStart() >= songClockOf(*stack) &&
+  if (step > 0 && song->lastStart() >= place &&
       song->steps.back().name.isEmpty() && !song->cueAt(step - 1) &&
       song->sameGates(step, step - 1)) {
     song->steps.pop_back();
@@ -492,12 +512,14 @@ void AudioEngine::writeTakeStep(const juce::String& uuid,
       e.anchors.push_back(std::move(rider));
     }
     stack->setSongRecord(SongRecord::WRITING);
+    performed_q_ = q;
   } else {
     e.seq = copyOf(*stack);
     const int64_t clock = global_transport_pos.load();
-    const int64_t place = songClockOf(*stack) - (clock - began);
-    // ON FROM ITS STEP: a pad pressed for the track while it recorded
-    // stands, on the steps after.
+    const int64_t place = songClockOf(*stack, clock) - (clock - began);
+    // ON FROM ITS STEP, whatever its empty track's pad said before the
+    // take; a pad pressed for the track while it recorded stands, on the
+    // steps after.
     const int step = e.seq->openStepAt(place, q);
     if (step < 0) {
       juce::Logger::writeToLog(
@@ -508,6 +530,8 @@ void AudioEngine::writeTakeStep(const juce::String& uuid,
     for (const AudioNode* child : brought) {
       Sequence::GateRow& row = e.seq->rowOf(child->getUuid());
       for (int i = 0; i < step; ++i) row.mask.set(i, false);
+      for (int i = step; i < e.seq->numSteps() && !row.mask.test(i); ++i)
+        row.mask.set(i, true);
     }
   }
   Edit inverse = applyEdit(std::move(e));
@@ -539,7 +563,7 @@ bool AudioEngine::playSequence(const juce::String& uuid) {
     endLiveSong(*live);
   }
   stack->setAuditionStep(-1);
-  seekIsland(-songClockOf(*stack));
+  seekIsland(-songClockOf(*stack, global_transport_pos.load()));
   is_playing_global = true;
   return true;
 }

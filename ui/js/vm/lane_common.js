@@ -79,6 +79,7 @@ import { topOf } from './published.js';
  *   mapSegs, mapBypassed, mapChipQ   a raw-framed lane's multi-segment
  *                 map: dims and one chip, never brackets
  *   seq           seqChipFacts, with `drift` from attachFrameHealth
+ *   songWaiting   Record is on and waits for the first take (§17)
  */
 
 /**

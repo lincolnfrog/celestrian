@@ -73,6 +73,7 @@ bool AudioEngine::setDefiner(const juce::String& uuid) {
   if (celestrian::engine_internal::definer(*root_node) == node) {
     return refuse(uuid + " already defines Q");
   }
+  if (!yieldToNewQ("setDefiner")) return false;
   // zero := the node's frame top, its origin + a0 (Q13).
   const celestrian::timing::TimeMap map = node->activeTimeMap();
   celestrian::Edit e(celestrian::Edit::Kind::Definer);

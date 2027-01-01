@@ -28,17 +28,18 @@ export function patchFxChip(btn, count) {
 
 /** The sequencer chip — a group rail's, and the root's (docs/
  * sequencer.md §9): 'seq' with no sequence, 'seq·NQ' with one, '⟲ step
- * N' while a step loops, '● seq·NQ' while Record writes it (§17); lit
+ * N' while a step loops, '● seq·NQ' while Record writes it (§17) and
+ * '● seq' while it waits (`waiting`) for the first take; lit
  * while active, struck while bypassed,
  * marked while its passes drift. `seq` is the lane's (or root's) seq
  * summary, or null. */
-export function patchSeqChip(btn, seq) {
+export function patchSeqChip(btn, seq, waiting = false) {
     const looping = !!(seq && seq.auditionStep >= 0);
-    const writing = !!(seq && seq.writing);
+    const writing = waiting || !!(seq && seq.writing);
     setText(btn, seq
         ? (writing ? '● seq·' + fmtQ(seq.totalQ) + 'Q' : looping ? '⟲ step ' + (seq.auditionStep + 1)
                    : 'seq·' + fmtQ(seq.totalQ) + 'Q')
-        : 'seq');
+        : waiting ? '● seq' : 'seq');
     btn.classList.toggle('on', !!(seq && !seq.bypassed));
     btn.classList.toggle('writing', writing);
     btn.classList.toggle('looping', looping);
@@ -282,7 +283,7 @@ export function patchRail(row, lane, vm) {
     const seqBtn = row.querySelector('.seq-btn');
     if (seqBtn) {
         const s = lane.seq;
-        patchSeqChip(seqBtn, s);
+        patchSeqChip(seqBtn, s, lane.songWaiting);
         setTitle(seqBtn, s
             ? (s.bypassed
                 ? 'Sequencer (bypassed — the jam): click to open the grid'

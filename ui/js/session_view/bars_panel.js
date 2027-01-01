@@ -19,9 +19,9 @@ const MAX_LOOP_BARS = 999;
 function patchMenu(menu, vm) {
     const input = menu.querySelector('.bars-count');
     if (document.activeElement !== input) input.value = String(vm.loopBars);
-    input.disabled = vm.mapEditsLocked;
+    input.disabled = vm.qLocked;
     menu.querySelector('.bars-halve').disabled =
-        vm.mapEditsLocked || vm.loopBars * 2 > MAX_LOOP_BARS;
+        vm.qLocked || vm.loopBars * 2 > MAX_LOOP_BARS;
     setText(menu.querySelector('.bars-unit'), vm.loopBars === 1 ? 'bar' : 'bars');
     setText(menu.querySelector('.bars-menu-note'),
         `Q is one bar: ${(vm.quantum / vm.sampleRate).toFixed(2)} s. ` +
