@@ -816,7 +816,8 @@ test.describe('Effects rack', () => {
     });
 
     test('one set of controls: a card\'s dial steps with the arrows and rests on a double-click; a choice is a pill, a switch lights', async ({ page }) => {
-        await laneOf(page, 'clip-1').locator('.fx-btn').click();
+        const clip = laneOf(page, 'clip-1');
+        await clip.locator('.fx-btn').click();
         const row = page.locator('.lane-fx');
         const chain = () => chainOf(page, 'clip-1');
         const param = (fx, key) =>
@@ -828,9 +829,26 @@ test.describe('Effects rack', () => {
         await low.focus();
         await page.keyboard.press('ArrowUp');
         await expect.poll(async () => (await chain()).eq.low).toBe(0.5);
-        await expect(param('eq', 'low').locator('.fx-param-value')).toHaveText('+0.5 dB');
+        await expect(param('eq', 'low').locator('.fx-param-value')).toHaveText('+0.5dB');
         await low.dblclick();
         await expect.poll(async () => (await chain()).eq.low).toBe(0);
+        // ← / → are the dial's too — on the page they nudge the selected
+        // track's loop region — and Home / End its ends. A fine step
+        // lands on its step exactly.
+        await clip.locator('.rail-name').click();
+        const regionBefore = JSON.stringify((await node(page, 'clip-1')).loop || null);
+        const mix = param('echo', 'mix').locator('.synth-knob');
+        await mix.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(async () => (await chain()).echo.mix).toBe(0.36);
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
+        await expect.poll(async () => (await chain()).echo.mix).toBe(0.34);
+        await page.keyboard.press('End');
+        await expect.poll(async () => (await chain()).echo.mix).toBe(1);
+        await page.keyboard.press('Home');
+        await expect.poll(async () => (await chain()).echo.mix).toBe(0);
+        expect(JSON.stringify((await node(page, 'clip-1')).loop || null)).toBe(regionBefore);
 
         // A stepped dial lands on its steps, and reads the choice: the
         // echo's sync, in parts of the loop.
@@ -846,7 +864,9 @@ test.describe('Effects rack', () => {
         await feel.nth(2).click();
         await expect.poll(async () => (await chain()).compressor.character).toBe(2);
         await expect(feel.nth(2)).toHaveClass(/\bon\b/);
+        await expect(feel.nth(2)).toHaveAttribute('aria-pressed', 'true');
         await expect(feel.nth(1)).not.toHaveClass(/\bon\b/);
+        await expect(feel.nth(1)).toHaveAttribute('aria-pressed', 'false');
 
         // An on / off: a switch in the card's head.
         const pong = param('echo', 'pingpong');
@@ -854,6 +874,15 @@ test.describe('Effects rack', () => {
         await pong.click();
         await expect.poll(async () => (await chain()).echo.pingpong).toBe(1);
         await expect(pong).toHaveClass(/\bon\b/);
+
+        // No readout runs past its own dial's column, even the longest.
+        await call(page, 'setSlotParam', 'clip-1', (await chain()).eq.slot, 'low', 12);
+        await call(page, 'setSlotParam', 'clip-1', (await chain()).eq.slot, 'mid', -12);
+        await expect(param('eq', 'low').locator('.fx-param-value')).toHaveText('+12.0dB');
+        const spill = await row.locator('.fx-param-value').evaluateAll(els => els
+            .filter(e => e.scrollWidth > e.parentElement.clientWidth + 0.5)
+            .map(e => e.textContent));
+        expect(spill).toEqual([]);
 
         // Every card is the same three bands, so the displays and the
         // control rows line up along the row — and at this width the

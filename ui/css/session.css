@@ -1962,7 +1962,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .fx-card[data-fx="eq"] { --fx-dials: 6; }
 .fx-card[data-fx="echo"] { --fx-dials: 5; }
 .fx-card[data-fx="finish"] { --fx-dials: 4.75; }
-.fx-card[data-fx="compressor"],
+.fx-card[data-fx="compressor"] { --fx-dials: 4.25; }
+.fx-card[data-fx="reverb"] { --fx-dials: 2.75; }
 .fx-card[data-fx="synth"],
 .fx-card[data-fx="vst3"] { --fx-dials: 4; }
 .fx-card.off .fx-param,
@@ -2025,7 +2026,6 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     display: flex;
     justify-content: space-around;
     align-items: flex-start;
-    gap: 2px;
     min-height: 56px;
 }
 .fx-knobs .synth-dial { flex: 1 1 0; }
@@ -2101,6 +2101,10 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .fx-picker {
     position: absolute;
     z-index: 60; /* above the popover tier */
+    /* It hangs from a small button near the rail's edge: wide enough
+       that its empty note reads as a line, never past the window. */
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - var(--rail-w)));
     background: var(--panel);
     border: 1px solid var(--lane-line);
     border-radius: 10px;
@@ -2124,6 +2128,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     font-size: 0.8rem;   /* the menus' row size (.creation-item, .pm-item) */
     padding: 6px 8px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: none;
     cursor: pointer;
 }
 .fx-picker-item:hover { background: var(--lane); filter: none; }
