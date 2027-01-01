@@ -209,7 +209,15 @@ export function createReportPanel({ io, panel = null }) {
     let shown = 0;
 
     const isOpen = () => !!host && host.classList.contains('open');
-    const close = () => { if (host) host.classList.remove('open'); };
+    let reading = false;
+    /** Closing the panel also ends the reading it was for. */
+    const close = () => {
+        if (host) host.classList.remove('open');
+        if (!reading) return;
+        reading = false;
+        shown++;
+        setLogLine('Report stopped');
+    };
 
     /** Build the panel's frame once: the head, the cards' list, the
      * note on what the warnings are judged against. */
@@ -238,6 +246,7 @@ export function createReportPanel({ io, panel = null }) {
      * number this reading goes by. */
     function begin(expected) {
         const mine = ++shown;
+        reading = false;
         if (!host || !list) return mine;
         list.textContent = '';
         setText(count, expected > 1 ? `0 / ${expected}` : '');
@@ -267,14 +276,20 @@ export function createReportPanel({ io, panel = null }) {
         const mine = begin(paths.length);
         const reports = [];
         let unreadable = 0;
+        reading = true;
         for (let i = 0; i < paths.length; i++) {
             setLogLine(`Reading ${i + 1} of ${paths.length}: ${nameOf(paths[i])}`);
             const report = await callNative('getAudioReport', paths[i]);
             if (shown !== mine) return reports;
-            if (report === null) { setLogLine(NO_ANSWER); return reports; }
+            if (report === null) {
+                reading = false;
+                setLogLine(NO_ANSWER);
+                return reports;
+            }
             if (isReport(report)) reports.push(report); else unreadable++;
             add(report, paths[i], paths.length);
         }
+        reading = false;
         setLogLine(reportsLine(reports, unreadable));
         return reports;
     }

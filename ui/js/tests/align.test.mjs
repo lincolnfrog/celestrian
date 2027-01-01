@@ -203,6 +203,7 @@ test('the panel remembers nothing past its truth: a picked mic that left the kit
         { uuid: 'b', alignSamples: 12, skipped: false }] };
     assert.equal(skippedMic(report, kit[0]).why, 'no clear alignment');
     assert.equal(skippedMic(report, { id: 'a', align: 40 }), null, 'moved by hand since');
+    assert.equal(skippedMic(report, { id: 'a', align: 0, polarity: true }), null, 'flipped since');
     assert.equal(skippedMic(report, kit[1]), null, 'it was aligned');
     assert.equal(skippedMic(null, kit[0]), null);
 });
