@@ -17,6 +17,7 @@
 AppId={{7C2E5B3A-1F8D-4E66-9C0B-2D5A6E7F8A91}
 AppName=Celestrian
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Celestrian
 DefaultDirName={autopf}\Celestrian
 DefaultGroupName=Celestrian

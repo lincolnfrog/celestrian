@@ -36,6 +36,7 @@ file(COPY "${SRC}/css" "${SRC}/assets"
 # The licences a binary has to carry travel with the UI on every platform.
 get_filename_component(_ROOT "${SRC}" DIRECTORY)
 file(COPY "${_ROOT}/LICENSE" "${_ROOT}/THIRD_PARTY_NOTICES.txt"
+    "${_ROOT}/resources/GPL-3.0.txt"
     DESTINATION "${DEST}/licenses"
     FILE_PERMISSIONS ${_FILE_PERMS}
     DIRECTORY_PERMISSIONS ${_DIR_PERMS}

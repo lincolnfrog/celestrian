@@ -6,7 +6,7 @@ https://github.com/lincolnfrog/celestrian
 
 It is built with the work below. Each is used under the licence named;
 where that licence asks for its text to travel with a binary, the text
-follows.
+follows. The GPLv3 is in GPL-3.0.txt, beside this file in the app.
 
   JUCE 8                AGPLv3 (https://juce.com)
   Steinberg VST3 SDK    GPLv3 option, parts under a BSD licence
@@ -604,7 +604,7 @@ SheenBidi
 Archivo and IBM Plex Mono
 ================================================================
 
-Self-hosted UI fonts bundled in this directory:
+The fonts of the user interface:
 
 - Archivo (variable 400-800, Latin subset)
   Copyright 2021 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)

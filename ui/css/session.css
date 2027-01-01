@@ -184,7 +184,8 @@ button:disabled:hover { filter: none; }
 .fx-remove,
 .seq-start,
 .align-ref,
-.align-pol { box-shadow: none; }
+.align-pol,
+#q-info { box-shadow: none; }
 /* Keyboard focus wears the button's ring on every other control too
    (the pickers, the text fields, the sliders, a disclosure's summary). */
 select:focus-visible,

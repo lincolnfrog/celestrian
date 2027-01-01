@@ -52,7 +52,7 @@ cmake --build build --target CelestrianTests
 
 ### Packaging a release
 
-The whole path, certificates included, is in [docs/release.md](docs/release.md). In short, after `scripts/full_build.sh dist` (macOS, both architectures) or `scripts\build.cmd` (Windows):
+The whole path, certificates included, is in [docs/release.md](docs/release.md). In short, after `scripts/full_build.sh dist` (macOS, both architectures) or `scripts\full_build.cmd` (Windows):
 
 ```bash
 scripts/package_macos.sh

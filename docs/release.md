@@ -68,7 +68,7 @@ file gathers downloads.
    scripts/full_build.sh dist && scripts/package_macos.sh
    ```
    ```bat
-   scripts\build.cmd Release && scripts\package_windows.cmd
+   scripts\full_build.cmd Release && scripts\package_windows.cmd
    ```
 4. Open each package on a machine that has never run Celestrian. It
    starts without a security warning on macOS, and asks for the

@@ -32,6 +32,10 @@ if [ -z "${CELESTRIAN_SIGN_IDENTITY:-}" ]; then
 fi
 
 VERSION="$(sed -n 's/^project(Celestrian VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+if [ -z "$VERSION" ]; then
+    echo "ERROR: no project(Celestrian VERSION ...) line in CMakeLists.txt"
+    exit 1
+fi
 ENTITLEMENTS="scripts/celestrian.entitlements"
 OUT_DIR="dist"
 ZIP="$OUT_DIR/Celestrian-${VERSION}-macos.zip"
@@ -44,6 +48,16 @@ case "$ARCHS" in
     *) echo "WARNING: this build runs on $ARCHS Macs only;" \
             "scripts/full_build.sh dist builds for both kinds" ;;
 esac
+
+for arch in $ARCHS; do
+    OLDEST="$(vtool -arch "$arch" -show-build "$APP/Contents/MacOS/Celestrian" |
+              awk '$1 == "minos" { print $2 }')"
+    if [ "$OLDEST" != "12.0" ]; then
+        echo "ERROR: the $arch build asks for macOS ${OLDEST:-?}, not 12.0;" \
+             "run scripts/full_build.sh dist"
+        exit 1
+    fi
+done
 
 echo "=== Signing $APP as $CELESTRIAN_SIGN_IDENTITY ==="
 # Hardened runtime + the entitlements notarization requires for an app

@@ -23,8 +23,12 @@ on:
       - scripts/celestrian.iss
       - scripts/celestrian.entitlements
       - scripts/full_build.sh
+      - scripts/full_build.cmd
+      - scripts/build.cmd
       - cmake/stage_ui.cmake
       - resources/**
+      - LICENSE
+      - THIRD_PARTY_NOTICES.txt
 
 concurrency:
   group: release-${{ github.event.pull_request.number || github.ref }}
@@ -71,7 +75,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PLIST")" = "$VERSION"
           /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$PLIST"
           for arch in arm64 x86_64; do
-            vtool -arch "$arch" -show-build "$APP/Contents/MacOS/Celestrian" | grep minos
+            vtool -arch "$arch" -show-build "$APP/Contents/MacOS/Celestrian" | grep "minos 12\.0"
           done
 
       - name: Launch it
@@ -122,7 +126,7 @@ jobs:
 
       - name: Build
         shell: cmd
-        run: scripts\build.cmd Release
+        run: scripts\full_build.cmd Release
 
       - name: Tools
         run: |
@@ -144,13 +148,6 @@ jobs:
           $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Celestrian VERSION ([0-9.]+)').Groups[1].Value
           if (-not (Test-Path "dist\Celestrian-$v-windows-setup.exe")) { Get-ChildItem dist; throw "no installer for $v" }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Celestrian-windows-untrusted
-          path: dist/*-setup.exe
-          retention-days: 30
-          if-no-files-found: error
-
       # The exe must need no DLL a fresh Windows lacks.
       - name: Check what the exe needs
         run: |
@@ -167,6 +164,8 @@ jobs:
           foreach ($f in 'Celestrian.exe','ui\index.html','ui\licenses\THIRD_PARTY_NOTICES.txt') {
             if (-not (Test-Path "$dir\$f")) { throw "$f was not installed" }
           }
+          $v = (Get-Item $setup).VersionInfo.FileVersion.Trim()
+          if ($setup -notmatch "Celestrian-$([regex]::Escape(($v -split '\.')[0..2] -join '.'))-") { throw "the installer says version $v" }
           $app = Start-Process "$dir\Celestrian.exe" -PassThru
           Start-Sleep 15
           if ($app.HasExited) { throw "Celestrian exited with $($app.ExitCode)" }
@@ -174,6 +173,13 @@ jobs:
           $log = Get-Content "$env:APPDATA\Celestrian\Logs\celestrian_debug.log"
           $log
           if (-not ($log -match 'Celestrian \d')) { throw 'no version in the log' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Celestrian-windows-untrusted
+          path: dist/*-setup.exe
+          retention-days: 30
+          if-no-files-found: error
 
       # package_windows.cmd's signing path, with a certificate made here
       # and thrown away with the runner.
@@ -184,9 +190,10 @@ jobs:
           cmd /c "scripts\package_windows.cmd"
           if ($LASTEXITCODE -ne 0) { throw 'signing by thumbprint failed' }
           Remove-Item Env:CELESTRIAN_SIGN_SHA1
-          $env:CELESTRIAN_SIGN_PFX = "$env:RUNNER_TEMP\rehearsal cert.pfx"
-          $env:CELESTRIAN_SIGN_PASSWORD = 'rehearsal'
-          Export-PfxCertificate -Cert $cert -FilePath $env:CELESTRIAN_SIGN_PFX -Password (ConvertTo-SecureString 'rehearsal' -AsPlainText -Force) | Out-Null
+          $env:CELESTRIAN_SIGN_PFX = "$env:RUNNER_TEMP\rehearsal! cert.pfx"
+          # The characters cmd.exe and Inno Setup would mangle if let.
+          $env:CELESTRIAN_SIGN_PASSWORD = 're!hear$al & (100%)'
+          Export-PfxCertificate -Cert $cert -FilePath $env:CELESTRIAN_SIGN_PFX -Password (ConvertTo-SecureString $env:CELESTRIAN_SIGN_PASSWORD -AsPlainText -Force) | Out-Null
           cmd /c "scripts\package_windows.cmd"
           if ($LASTEXITCODE -ne 0) { throw 'signing from a file failed' }
           foreach ($f in 'build\Celestrian_artefacts\Release\Celestrian.exe', (Get-ChildItem dist\*-setup.exe).FullName) {

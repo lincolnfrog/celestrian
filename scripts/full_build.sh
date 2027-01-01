@@ -159,7 +159,7 @@ if [ "$PLATFORM" = "windows" ]; then
     fi
 
     echo "MSVC $VCVER, Windows SDK $SDKVER"
-    if [ ! -f build/CMakeCache.txt ]; then
+    if [ -n "$DIST" ] || [ ! -f build/CMakeCache.txt ]; then
         echo "Configuring (Ninja, $BUILD_TYPE)..."
         cmake -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
             -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$WEBVIEW2_DIR"
@@ -171,7 +171,8 @@ else
         # Always configured: an everyday build/ is one architecture.
         echo "Configuring (to ship)..."
         cmake -B build -DCMAKE_BUILD_TYPE=Release \
-            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
     elif [ ! -f build/CMakeCache.txt ]; then
         echo "Configuring ($BUILD_TYPE)..."
         cmake -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"

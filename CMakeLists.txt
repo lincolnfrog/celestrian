@@ -2,7 +2,12 @@ cmake_minimum_required(VERSION 3.22)
 
 # The oldest macOS a build runs on (docs/release.md); without it a build
 # asks for the macOS it was built on. Before project(), as CMake requires.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Oldest macOS supported")
+# FORCE, where none is set: CMake itself leaves an empty entry in the cache,
+# which a plain set() would keep.
+if (NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING
+        "Oldest macOS supported" FORCE)
+endif()
 
 # THE version: the bundle, the installer and the log all read this line.
 project(Celestrian VERSION 1.0.0 LANGUAGES C CXX)

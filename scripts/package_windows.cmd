@@ -1,11 +1,12 @@
 @echo off
-setlocal enabledelayedexpansion
+REM Delayed expansion stays OFF: it would eat a "!" in a password or a path.
+setlocal disabledelayedexpansion
 
 REM ============================================================
 REM  Celestrian - Windows packaging (docs/tasks.md B8)
 REM
 REM  Signs the Release build and produces an installer with Inno Setup.
-REM  Run AFTER scripts\build.cmd (Release).
+REM  Run AFTER scripts\full_build.cmd (Release).
 REM
 REM      scripts\package_windows.cmd            sign + installer
 REM      scripts\package_windows.cmd --no-sign  installer only
@@ -36,7 +37,7 @@ if not exist "%EXE%" (
 )
 if not exist "%EXE%" (
     echo ERROR: no Release build at build\Celestrian_artefacts\Release\Celestrian.exe
-    echo        run scripts\build.cmd first
+    echo        run scripts\full_build.cmd first
     exit /b 1
 )
 
@@ -65,8 +66,9 @@ if defined CELESTRIAN_SIGN_METADATA (
     exit /b 1
 )
 set SIGN_ARGS=sign /fd SHA256 /tr %TIMESTAMP% /td SHA256 %SIGN_CERT%
-REM Inno Setup's /S option spells a double quote $q.
-set SIGN_ARGS_INNO=!SIGN_ARGS:"=$q!
+REM Inno Setup's /S option spells a dollar $$ and a double quote $q.
+set "SIGN_ARGS_INNO=%SIGN_ARGS:$=$$%"
+set "SIGN_ARGS_INNO=%SIGN_ARGS_INNO:"=$q%"
 set "SIGNTOOL=%CELESTRIAN_SIGNTOOL%"
 if not defined SIGNTOOL set "SIGNTOOL=signtool"
 echo === Signing %EXE% ===
@@ -76,6 +78,7 @@ if errorlevel 1 exit /b 1
 :installer
 set "ISCC=%CELESTRIAN_ISCC%"
 if not defined ISCC set "ISCC=ISCC"
+REM Inno Setup signs the installer and its uninstaller itself (/S below).
 echo === Building installer (Inno Setup) ===
 if /i "%~1"=="--no-sign" (
     "%ISCC%" /DAppVersion=%VERSION% /DSourceExe="%CD%\%EXE%" /DSourceUiDir="%CD%\%UI_DIR%" scripts\celestrian.iss
@@ -86,10 +89,5 @@ if /i "%~1"=="--no-sign" (
 )
 if errorlevel 1 exit /b 1
 
-if /i not "%~1"=="--no-sign" (
-    echo === Signing the installer ===
-    "%SIGNTOOL%" %SIGN_ARGS% "dist\Celestrian-%VERSION%-windows-setup.exe"
-    if errorlevel 1 exit /b 1
-)
 echo Installer: dist\Celestrian-%VERSION%-windows-setup.exe
 endlocal
