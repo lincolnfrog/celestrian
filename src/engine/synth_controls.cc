@@ -23,27 +23,27 @@ struct SynthSurface : synth::ControlSurface {
     slot.setPlace(keyOf(target), place);
     touched = true;
   }
-  void press(int target) override {
-    const juce::String key = keyOf(target);
-    touched = true;
+  void press(int target) override { touched |= pressed(keyOf(target)); }
+
+  /** True when the press did something. */
+  bool pressed(const juce::String& key) {
     if (key.startsWith("sound")) {
       // A recipe's variations take the pads from the built-in sounds.
       const int i = key.getTrailingIntValue() - 1;
-      if (slot.bank().variations.empty())
-        slot.loadMaterial(i);
-      else
-        slot.selectVariation(i);
-    } else if (key == "arp_on" || key == "arp_latch") {
-      slot.setPlace(key, slot.place(key) >= 0.5f ? 0.0f : 1.0f);
-    } else if (key == "reseed") {
-      slot.reseed();
-    } else if (key == "mutate") {
-      slot.mutate();
-    } else if (key == "back" || key == "forward") {
-      slot.stepHistory(key == "back" ? -1 : 1);
-    } else if (key == "mono") {
-      slot.setMono(!slot.activeRecipe().mono);
+      return slot.bank().variations.empty() ? slot.loadMaterial(i)
+                                            : slot.selectVariation(i);
     }
+    if (key == "back" || key == "forward")
+      return slot.stepHistory(key == "back" ? -1 : 1);
+    if (key == "arp_on" || key == "arp_latch")
+      slot.setPlace(key, slot.place(key) >= 0.5f ? 0.0f : 1.0f);
+    else if (key == "reseed")
+      slot.reseed();
+    else if (key == "mutate")
+      slot.mutate();
+    else if (key == "mono")
+      slot.setMono(!slot.activeRecipe().mono);
+    return true;
   }
 
   SynthSlot& slot;
@@ -61,6 +61,10 @@ std::pair<celestrian::AudioNode*, SynthSlot*> AudioEngine::armedSynth() const {
             found = {&node, s};
       });
   return found;
+}
+
+void AudioEngine::noteControlsLive() {
+  control_map_.setLive(armedSynth().second != nullptr);
 }
 
 void AudioEngine::pumpControls() {

@@ -203,6 +203,7 @@ bool AudioEngine::loadSession(const juce::String& path) {
     settleAnchors(scratch);
   }
   publishGraph();
+  noteControlsLive();
 
   clearHistory();
   resetPocketState();

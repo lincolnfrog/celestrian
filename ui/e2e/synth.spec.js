@@ -193,6 +193,21 @@ test.describe('The synth', () => {
         expect([after.m0, after.name]).toEqual([before.m0, before.name]);
         await drawer(page).locator('.synth-learn-reset').click();
         await expect(m0).toHaveAttribute('data-bound', 'CC 74');
+
+        // From the keyboard: ↵ picks a knob, its arrows do not turn it, and
+        // Escape leaves learning and not the drawer.
+        await m0.locator('.synth-knob').focus();
+        await page.keyboard.press('Enter');
+        await expect(m0).toHaveClass(/learn-now/);
+        await page.keyboard.press('ArrowUp');
+        expect((await synth(page, id)).m0).toBe(before.m0);
+        await page.keyboard.press('Escape');
+        await expect(drawer(page)).not.toHaveClass(/learning/);
+        await expect(drawer(page)).toBeVisible();
+        // The recipe's text makes way for the dials.
+        await drawer(page).locator('.synth-recipe-btn').click();
+        await drawer(page).locator('.synth-learn').click();
+        await expect(m0).toBeVisible();
         await drawer(page).locator('.synth-learn-done').click();
         await expect(drawer(page)).not.toHaveClass(/learning/);
         await tape.click();

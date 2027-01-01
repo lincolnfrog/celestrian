@@ -736,6 +736,9 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   std::pair<celestrian::AudioNode*, celestrian::dsp::SynthSlot*> armedSynth()
       const;
   void saveControlMap() const;
+  /** Tells the audio thread at once whether the keys are on a synth: for
+   * whatever moves the keys or changes a chain. */
+  void noteControlsLive();
   /** `synthControls` of the published state. */
   juce::var synthControlsVar() const;
 

@@ -58,6 +58,8 @@ struct ControlBinding {
 
   // Where the hand is.
   int last = -1;       // the last raw value
+  int running = 0;     // how many times it has come in a row
+  int ruled_out = 0;   // a bit per mode that one of its values was not of
   float hand = -1.0f;  // an absolute control's place, 0 … 1; −1 unknown
   float left = -1.0f;  // where the dial was after this control moved it
   float fine = 0.0f;   // a relative one's place between a dial's steps

@@ -132,7 +132,8 @@ bool ControlMap::takes(const juce::uint8* bytes, int size) const {
   ControlSource s;
   if (!sourceOf(bytes, size, s)) return false;
   if (!s.note && isPlayers(s.number)) return false;
-  const int learning = learning_.load(std::memory_order_relaxed);
+  // (Acquire: whoever sees a lesson over sees the route it made.)
+  const int learning = learning_.load(std::memory_order_acquire);
   if (learning != kNotLearning && !s.note) return true;
   // Only a press is learned: the release of a key held since before
   // belongs to the instrument.
@@ -177,24 +178,32 @@ bool ControlMap::clear(int target) {
 
 bool ControlMap::findMode(ControlBinding& b, int value) {
   const int last = std::exchange(b.last, value);
+  b.running = value == last ? b.running + 1 : 1;
   if (b.mode != EncoderMode::Absolute) {
     // Further than any encoder turns in one message: it is a place.
     if (clicksOf(b.mode, value) != 99) return false;
     b.mode = EncoderMode::Absolute;
+    b.left = -1.0f;  // it holds nothing yet
+    b.ruled_out = ~0;
     return true;
   }
-  // An absolute control never sends one value twice running (but at its
-  // ends, which 127 and 0 leave out here); a relative one turned slowly
-  // does nothing else.
-  if (value != last) return false;
-  const auto by = [&](EncoderMode mode) {
-    const int c = clicksOf(mode, value);
-    return c != 0 && std::abs(c) <= 3;
-  };
-  if (value == 127) return false;
+  // An absolute control does not send one value twice running; a relative
+  // one turned slowly does nothing else. But a fader can be read twice (a
+  // keyboard with two ports, a controller that says all it has), so a
+  // control that has shown a mode to be wrong has to insist. And it may
+  // rest against its end, 127, which is a click down of the mode around 0:
+  // only one that has never been anywhere else is believed there.
+  constexpr int kTwice = 2, kInsists = 6;
   for (auto mode :
        {EncoderMode::Around64, EncoderMode::Around0, EncoderMode::Around16}) {
-    if (!by(mode)) continue;
+    const int c = clicksOf(mode, value);
+    const int bit = 1 << (int)mode;
+    if (c == 99) b.ruled_out |= bit;
+    if (c == 0 || std::abs(c) > 3) continue;
+    const bool out = (b.ruled_out & bit) != 0;
+    if (value == 127 && out) continue;
+    if (b.running < (out ? kInsists : value == 127 ? kTwice + 1 : kTwice))
+      continue;
     b.mode = mode;
     b.left = -1.0f;
     return true;
@@ -214,11 +223,13 @@ bool ControlMap::handle(const juce::uint8* bytes, int size,
 
   if (learning_target_ >= 0) {
     const bool button = controlTargets()[(size_t)learning_target_].button;
-    if (button ? value == 0 : s.note) return false;
+    // A button is learned from a press: of a CC, the upper half.
+    if (button ? value < (s.note ? 1 : 64) : s.note) return false;
     ControlBinding b;
     b.source = s;
     b.target = learning_target_;
     b.last = value;
+    b.running = 1;
     if (!button) b.hand = (float)value / 127.0f;
     bind(b);
     learn(-1);
@@ -245,6 +256,7 @@ bool ControlMap::handle(const juce::uint8* bytes, int size,
   const bool changed = findMode(b, value);
   if (surface == nullptr) {
     if (b.mode == EncoderMode::Absolute) b.hand = (float)value / 127.0f;
+    b.left = -1.0f;
     return changed;
   }
   const float now = surface->place(b.target);
@@ -259,7 +271,12 @@ bool ControlMap::handle(const juce::uint8* bytes, int size,
     const float to = (float)value / 127.0f;
     const float from = std::exchange(b.hand, to);
     const bool passed = from >= 0.0f && (from - now) * (to - now) <= 0.0f;
-    if (!holds(b, now) && !passed && std::abs(to - now) > kNear) return changed;
+    if (!holds(b, now) && !passed && std::abs(to - now) > kNear) {
+      // Moved without this dial: nor does it hold the one it left, on
+      // another track, where that stood.
+      b.left = -1.0f;
+      return changed;
+    }
     surface->turnTo(b.target, to);
   }
   b.left = surface->place(b.target);

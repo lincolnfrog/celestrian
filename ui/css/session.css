@@ -3472,7 +3472,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     .arm-marker,
     .win-dim,
     .teleport-flash,
-    .seq-dim { animation: none; }
+    .seq-dim,
+    .synth-drawer.learning .learn-now { animation: none; }
 }
 
 /* ---------------------------------------------------------------------

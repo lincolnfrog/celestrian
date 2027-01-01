@@ -910,8 +910,9 @@ Faders 7–8 were to be chorus and tape wow. Those are the recipe's and have no
 dial of their own; *alive* and *grit* reach them.
 
 **Encoders** are not configured. An endless one is found out: it sends one
-value twice running, which a control with a place never does. All three of
-Arturia's relative modes are read.
+value twice running, which a control with a place does not. (One that has shown
+itself to be a fader has to repeat itself six times, for a fader can be heard
+twice.) All three of Arturia's relative modes are read.
 
 **Learn** binds a control to one target and a target to one control, for the
 machine and not the session: `synth_controls.json`, beside the audio device's

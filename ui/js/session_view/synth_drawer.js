@@ -20,6 +20,7 @@ import { ctx } from './context.js';
 import { el, setText, setTitle, holdControl } from './sv_util.js';
 import { activeSelectedId, selectOnly } from './selection.js';
 import { requestRender } from './render_request.js';
+import { registerKey, SCOPE, ANY_MODIFIERS } from '../keys.js';
 import {
     MATERIALS, MACRO_COUNT, macroKey, ARP_DIVISIONS, ARP_PATTERNS,
     arpRhythm, synthParam,
@@ -94,6 +95,7 @@ const isLearning = () => !!panel && panel.root.classList.contains('learning');
 
 function setLearning(on) {
     if (!panel || isLearning() === on) return;
+    if (on) toggleRecipe(false);  // it covers the dials
     panel.root.classList.toggle('learning', on);
     panel.learn.classList.toggle('on', on);
     ctx.cb.onSynthControls('setSynthLearn', '');
@@ -122,11 +124,24 @@ function wireLearning(root) {
     root.addEventListener('pointerdown', take(false), true);
     root.addEventListener('dblclick', take(false), true);
     root.addEventListener('click', take(true), true);
+    // From the keyboard: a knob is no button, so ↵ and space are its
+    // click; and its arrows do not turn it here.
+    root.addEventListener('keydown', ev => {
+        const part = isLearning() && ev.target.closest('.synth-dial[data-control]');
+        if (!part || !['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!ev.repeat && !ev.key.startsWith('Arrow')) learnFrom(part.dataset.control);
+    }, true);
+    registerKey({
+        key: 'Escape', scope: SCOPE.PANEL, ignore: ANY_MODIFIERS,
+        when: isLearning, handler: () => setLearning(false),
+    });
 }
 
 /** What each part is bound to, the one that waits for a control, and the
  * ghost ticks of knobs that do not hold their dials. */
-function patchControls(controls) {
+function patchControls(controls, hasKeys) {
     panel.controls = controls;
     const { learning, bindings, waiting } = controls;
     panel.root.querySelectorAll('[data-control]').forEach(part => {
@@ -136,7 +151,8 @@ function patchControls(controls) {
         part.classList.toggle('learn-now', isLearning() && learning === target);
     });
     [...panel.macros, panel.level, ...panel.arpDials].forEach(({ spec, ghost }) => {
-        const at = waiting[spec.key];
+        // (Against the synth the keys are on, which may be another.)
+        const at = hasKeys ? waiting[spec.key] : undefined;
         ghost.style.display = at === undefined ? 'none' : '';
         if (at !== undefined) ghost.style.setProperty('--hand', at.toFixed(4));
     });
@@ -499,7 +515,7 @@ export function patchSynthDrawer(vm) {
     panel.forward.disabled = !facts.forward && !isLearning();
     setText(panel.mono, facts.mono ? 'Mono' : 'Poly');
     panel.mono.classList.toggle('on', facts.mono);
-    patchControls(vm.synthControls);
+    patchControls(vm.synthControls, lane.midiArmed);
 
     panel.macros.forEach((dial, i) => {
         setText(dial.label, facts.labels[i] || '');

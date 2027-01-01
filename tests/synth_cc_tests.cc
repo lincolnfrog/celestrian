@@ -105,7 +105,7 @@ class SynthCcTests : public juce::UnitTest {
       int up, down;
     };
     for (const auto [up, down] :
-         {Relative{65, 63}, Relative{1, 126}, Relative{17, 15}}) {
+         {Relative{65, 63}, Relative{1, 127}, Relative{17, 15}}) {
       Hands h;
       h.surface.dials[controlTargetNamed("m0")] = 0.9f;
       h.cc(74, up);
@@ -119,6 +119,67 @@ class SynthCcTests : public juce::UnitTest {
       expect(
           !h.map.waiting(*h.map.bindingOf(controlTargetNamed("m0")), h.surface)
                .has_value());
+    }
+
+    beginTest("an encoder turned down first is found out too");
+    {
+      Hands h;
+      for (int i = 0; i < 10; ++i) h.cc(74, 127);
+      expect(h.dial("m0") < 0.5f && h.dial("m0") > 0.4f,
+             juce::String(h.dial("m0")));
+    }
+
+    beginTest("a fader whose every move is heard twice is still a fader");
+    {
+      Hands h;
+      for (int v = 30; v <= 127; ++v)
+        for (int twice = 0; twice < 2; ++twice) h.cc(74, v);
+      for (int v = 126; v >= 8; --v)
+        for (int twice = 0; twice < 2; ++twice) h.cc(74, v);
+      expectWithinAbsoluteError(h.dial("m0"), 8.0f / 127.0f, 1e-6f);
+      const auto* b = h.map.bindingOf(controlTargetNamed("m0"));
+      expect(b->mode == EncoderMode::Absolute);
+    }
+
+    beginTest("a knob that moved on another track's synth takes hold again");
+    {
+      Hands h;
+      const int m0 = controlTargetNamed("m0");
+      h.surface.dials[m0] = 0.8f;
+      for (int v = 95; v <= 102; ++v) h.cc(74, v);
+      const float held = h.dial("m0");
+      h.surface.dials[m0] = 0.2f;  // the other track's
+      h.cc(74, 60);
+      h.cc(74, 40);
+      expectEquals(h.dial("m0"), 0.2f);
+      h.surface.dials[m0] = held;  // and back
+      const auto* b = h.map.bindingOf(m0);
+      expect(h.map.waiting(*b, h.surface).has_value());
+      h.cc(74, 41);
+      expectEquals(h.dial("m0"), held, "no jump");
+
+      // Nor does an encoder that turns out to be a fader jump it.
+      Hands e;
+      e.surface.dials[m0] = 0.8f;
+      for (int i = 0; i < 4; ++i) e.cc(74, 65);
+      const float turned = e.dial("m0");
+      expect(turned > 0.8f);
+      e.cc(74, 20);
+      expectEquals(e.dial("m0"), turned);
+    }
+
+    beginTest("a button learned from a CC answers the next press");
+    {
+      Hands h;
+      h.map.learn(controlTargetNamed("mutate"));
+      h.cc(22, 30);
+      expect(h.map.learning() >= 0, "not a press yet");
+      h.cc(22, 127);
+      expectEquals(h.map.learning(), -1);
+      expect(h.surface.pressed.empty());
+      h.cc(22, 0);
+      h.cc(22, 127);
+      expectEquals((int)h.surface.pressed.size(), 1);
     }
 
     beginTest("a knob swept across its range is never mistaken for one");
@@ -261,6 +322,18 @@ class SynthCcTests : public juce::UnitTest {
         }
       }
       expect(wheel > 10, "the mod wheel is played, and recorded");
+
+      // The keys leave the synth: from that moment its knobs are the
+      // other track's to record. (The pump has not run in between.)
+      const auto plain = test_utils::addNode(engine, "clip");
+      const auto turn = [&](const juce::String& id) {
+        engine.setMidiArmed(id, true);
+        rig.send(MidiMessage::controllerEvent(1, 74, 3));
+        rig.drive(EngineRig::BLOCK, nullptr, RigInput::Silence);
+      };
+      turn(plain);  // taken, it would have let go of the dial
+      turn(keys);
+      expectWithinAbsoluteError((float)slot()["m0"], 3.0f / 127.0f, 1e-5f);
 
       // Learned on the page, remembered by the next launch.
       expect(!engine.setSynthLearn("nope"));
