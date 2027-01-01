@@ -66,9 +66,12 @@ if defined CELESTRIAN_SIGN_METADATA (
     exit /b 1
 )
 set SIGN_ARGS=sign /fd SHA256 /tr %TIMESTAMP% /td SHA256 %SIGN_CERT%
-REM Inno Setup's /S option spells a dollar $$ and a double quote $q.
-set "SIGN_ARGS_INNO=%SIGN_ARGS:$=$$%"
-set "SIGN_ARGS_INNO=%SIGN_ARGS_INNO:"=$q%"
+REM Inno Setup's /S option spells a dollar $$ and a double quote $q. The
+REM quotes go first, by way of a stand-in: while one is left, an "&" in a
+REM password ends the command.
+set "SIGN_ARGS_INNO=%SIGN_ARGS:"=@QUOTE@%"
+set "SIGN_ARGS_INNO=%SIGN_ARGS_INNO:$=$$%"
+set "SIGN_ARGS_INNO=%SIGN_ARGS_INNO:@QUOTE@=$q%"
 set "SIGNTOOL=%CELESTRIAN_SIGNTOOL%"
 if not defined SIGNTOOL set "SIGNTOOL=signtool"
 echo === Signing %EXE% ===
