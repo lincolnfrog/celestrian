@@ -1211,8 +1211,8 @@ that makes sense would be /2."*
   loop that set Q. A hand-off (Q22) starts over at 1, and so does an
   emptied island.
 - **Nothing sounds different.** Songs keep their time, not their count
-  of Qs. What follows Q as a unit does change: a loop-synced echo is
-  timed in fractions of a Q.
+  of Qs. What follows Q as a unit does change: a loop-synced echo and
+  the synth's arpeggiator are timed in fractions of a Q.
 - **Bars are whole samples.** When the count does not divide the loop,
   the few samples left over (fewer than one a bar) come off, and every
   other loop, song and placement shrinks in the same proportion, so what

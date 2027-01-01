@@ -5,15 +5,15 @@
 // tail, written as a stereo float WAV at the device rate. Message thread
 // only; the device callback is detached for the render.
 
-#include "../audio_engine.h"
-
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
+#include "../dsp/synth_slot.h"
 #include "../graph_snapshot.h"
 #include "../heard_index.h"
 #include "../master_report.h"
@@ -138,6 +138,16 @@ bool AudioEngine::bounce(const juce::String& uuid,
   // (echo lines, plugin state) is advanced by exactly one renderer at a
   // time. Live effect tails are perturbed by the render (accepted).
   if (device_callback_registered_) device_manager.removeAudioCallback(this);
+
+  // The built-in synth starts from silence: a chord the hands left in its
+  // arp, or a note still ringing, is no part of what was recorded.
+  celestrian::engine_internal::forEachNode(
+      *target, [](celestrian::AudioNode& node) {
+        for (const auto& slot : node.fxChain()->slots())
+          if (auto* synth =
+                  dynamic_cast<celestrian::dsp::SynthSlot*>(slot.get()))
+            synth->engine.reset();
+      });
 
   // A private snapshot keeps the render's structure independent of any
   // republish while it runs.

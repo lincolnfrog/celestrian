@@ -861,7 +861,7 @@ class ClipNode : public AudioNode {
    * gate, the rack and the output stage. */
   void renderLiveTail(float* const* output_channels, int num_output_channels,
                       const ProcessContext& context, float gate_g0,
-                      float gate_g1, bool user_shut) const;
+                      float gate_g1, float user_g0) const;
   /** The pre-fx gate (AudioNode::gateEndpoints) over the scratch pair: a
    * linear g0 → g1 ramp. */
   void applyGate(float g0, float g1, bool stereo, int n) const;

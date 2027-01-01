@@ -15,6 +15,7 @@ import { patchLaneBody } from './lane_body.js';
 import { patchRegionPanel } from './region_panel.js';
 import { patchRegionDock } from './region_dock.js';
 import { patchBarsPanel } from './bars_panel.js';
+import { patchSynthDrawer } from './synth_drawer.js';
 import { patchPlayhead } from './playhead.js';
 import { ensureDefaultSelection } from './selection.js';
 import { noteSeekVm } from './ruler_seek.js';
@@ -160,6 +161,7 @@ export function patchSessionView(vm, aux) {
         vm.lanes.filter(l => l.kind === 'clip' || l.kind === 'group')
             .map(l => l.id));
 
+    patchSynthDrawer(vm);
     // The SELECTED track's region panel in the edit bar (after the
     // selection settled above): the whole raw take + the kept region,
     // from the peaks the body patch just resolved.

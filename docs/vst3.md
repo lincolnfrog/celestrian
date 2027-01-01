@@ -87,7 +87,9 @@ slot is one of:
   flag, and the last-known state blob for missing-plugin round-trip (§6).
   Live and placeholder modes are the same class.
 - **Instrument** — a plugin instrument at the chain head of a MIDI clip:
-  same slot machinery, different I/O shape (§8).
+  same slot machinery, different I/O shape (§8). The built-in synth
+  (`dsp::SynthSlot`, type `"synth"`, synth.md) is one: added and removed
+  like a plugin, never missing.
 
 Every slot carries a stable slot uuid (`juce::Uuid` at creation,
 persisted), so the bridge and UI address slots independently of position
@@ -396,6 +398,10 @@ the chain-head generate semantic. The flag rides add/save/revive.
 MIDI take in progress winning. `AudioNode::midi_armed` is single-armed via
 `setMidiArmed` — a monitoring gesture like solo: not undoable, not
 persisted. The MIDI chip on the rail lights ♪ for the current target.
+**The handover:** keys still down when the target moves go up at the node
+that had it (`AudioNode::liveMidiFor`), since their note-offs will be
+played elsewhere. An instrument that plays by itself, the synth's latched
+arpeggiator (`FxSlot::isSelfGenerating`), plays on.
 
 The armed node hands the block's events to its fx pass. A clip with no
 content or transport renders a silence pass through the chain — the

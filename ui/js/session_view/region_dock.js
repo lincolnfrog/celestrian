@@ -3,7 +3,8 @@
  * its region panel once and mounts it HERE, not in its row — selecting a
  * track swaps what the bar shows and never moves a lane. One panel shows
  * at a time: the most recently selected track's; when that track has
- * none, the bar says why. The bar sits outside the session's scroll, so
+ * none, the bar says why. The synth drawer (synth_drawer.js), while it is
+ * open, takes the bar for a selected track that has the synth. The bar sits outside the session's scroll, so
  * a panel keeps one width at every main zoom and scroll.
  */
 
@@ -11,6 +12,7 @@ import { ctx } from './context.js';
 import { fmtQ, setText } from './sv_util.js';
 import { activeSelectedId } from './selection.js';
 import { shownPanelRow, repaintPanel } from './region_nav.js';
+import { drawerShows } from './synth_drawer.js';
 
 /** Mount a lane's panel element in the bar (before the first patch the
  * bar may not exist: the tests' rows). */
@@ -39,11 +41,12 @@ export function noPanelReason(lane) {
 
 /** Should this lane show the panel right now? The most recently
  * selected clip/group with nothing in noPanelReason's way, and not
- * while it is its own raw inspector (windowEditing). */
+ * while it is its own raw inspector (windowEditing) or the synth drawer
+ * has the bar. */
 export function wantPanel(lane) {
     if (lane.kind !== 'clip' && lane.kind !== 'group') return false;
     if (activeSelectedId() !== lane.id) return false;
-    if (lane.windowEditing) return false;
+    if (lane.windowEditing || drawerShows(lane)) return false;
     return noPanelReason(lane) === null;
 }
 
@@ -56,9 +59,9 @@ export function patchRegionDock(vm) {
     if (!dock) return;
     const lanes = vm.lanes.filter(l => l.kind === 'clip' || l.kind === 'group');
     dock.classList.toggle('open', lanes.length > 0);
-    const shown = !!shownPanelRow();
     const id = activeSelectedId();
     const lane = lanes.find(l => l.id === id) || null;
+    const shown = !!shownPanelRow() || (!!lane && drawerShows(lane));
     const hint = shown ? ''
         : !lane ? 'Select a track to edit its loop'
             : noPanelReason(lane) || '';

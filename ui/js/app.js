@@ -418,6 +418,8 @@ function initApp() {
         onSetSlotParam: (id, slotUuid, key, value) =>
             callNative('setSlotParam', id, slotUuid, key, value),
         onAddPlugin: lane.onAddPlugin,
+        onAddSynth: lane.onAddSynth,
+        onSynth: lane.onSynth,
         onRemoveChainSlot: lane.onRemoveChainSlot,
         onOpenPluginEditor: lane.onOpenPluginEditor,
 

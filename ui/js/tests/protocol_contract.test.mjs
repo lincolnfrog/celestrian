@@ -97,6 +97,8 @@ test('a read changes nothing: every read answers a value, and the heartbeat is t
 
 const SONG = { steps: [{ name: 'A', len: 1000 }, { name: 'B', len: 1000 }], gates: {} };
 const eqOf = id => nodeById(id, readState().nodes).effects.chain.find(s => s.type === 'eq').slot;
+const synthOf = id => nodeById(id, readState().nodes).effects.chain.find(s => s.type === 'synth').slot;
+const withSynth = s => callNative('addSynthToChain', s.e);
 const pluginOf = id => nodeById(id, readState().nodes).effects.chain.find(s => s.type === 'vst3').slot;
 
 /** The scene every case starts from: Q = 1000; `a` and `b` committed
@@ -204,6 +206,25 @@ const BOOL_CASES = [
     ['removeChainSlot', { before: s => callNative('addPluginToChain', s.a, 'VST3-aurora-verb'),
                           args: s => [s.a, pluginOf(s.a)] },
                         { args: s => [s.a, eqOf(s.a)] }],
+    ['addSynthToChain', { args: s => [s.e] },
+                        { before: s => callNative('addSynthToChain', s.e), args: s => [s.e] }],
+    ['loadSynthMaterial', { before: withSynth, args: s => [s.e, synthOf(s.e), 3] },
+                          { before: withSynth, args: s => [s.e, synthOf(s.e), 8] }],
+    ['selectSynthVariation', { before: async s => {
+                                   await withSynth(s);
+                                   await callNative('setSynthRecipe', s.e, synthOf(s.e),
+                                       { variations: [{ name: 'dark' }] });
+                               },
+                               args: s => [s.e, synthOf(s.e), 0] },
+                             { before: withSynth, args: s => [s.e, synthOf(s.e), 0] }],
+    ['mutateSynth', { before: withSynth, args: s => [s.e, synthOf(s.e)] },
+                    { args: s => [s.e, 'no-such-slot'] }],
+    ['stepSynthHistory', { before: async s => {
+                               await withSynth(s);
+                               await callNative('mutateSynth', s.e, synthOf(s.e));
+                           },
+                           args: s => [s.e, synthOf(s.e), -1] },
+                         { before: withSynth, args: s => [s.e, synthOf(s.e), 1] }],
     ['openPluginEditor', { before: s => callNative('addPluginToChain', s.a, 'VST3-aurora-verb'),
                            args: s => [s.a, pluginOf(s.a)] },
                          { args: s => [s.a, eqOf(s.a)] }],

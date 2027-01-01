@@ -52,7 +52,8 @@ function engineClamps() {
     const clamps = {};
     for (const m of src.matchAll(
         /type_id == "(\w+)"\)\s*return std::make_shared<(\w+)>/g)) {
-        clamps[m[1]] = tables[tableOfClass[m[2]]] || {};
+        // The synth's dials are tabled with its slot: synth_contract.
+        if (m[1] !== 'synth') clamps[m[1]] = tables[tableOfClass[m[2]]] || {};
     }
     return clamps;
 }

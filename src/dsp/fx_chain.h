@@ -9,6 +9,7 @@
 
 #include "effects.h"
 #include "finish.h"
+#include "synth/clock_context.h"
 
 namespace celestrian {
 
@@ -107,6 +108,12 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
     juce::ignoreUnused(out);
   }
 
+  /** Message thread, before the record's parameters are replayed: takes
+   * back what fillPersistentExtras wrote. */
+  virtual void restorePersistentExtras(const juce::DynamicObject& in) {
+    juce::ignoreUnused(in);
+  }
+
   /** Adds LIVE READOUTS to the slot's published entry (the 20 Hz poll
    * only — never the save format): Finish's `meter`. */
   virtual void fillMeters(juce::DynamicObject& out) const {
@@ -117,6 +124,9 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
    * samples at the device rate, 0 while there is none. A slot that
    * locks to the loop (the echo's sync) keeps it. */
   virtual void setQuantum(int64_t samples) { juce::ignoreUnused(samples); }
+  /** The same moment's whole clock, for a slot that keeps to the grid
+   * and not only to its length (the synth's arp). */
+  virtual void setClock(const BlockClock& clock) { setQuantum(clock.quantum); }
 
   /** Reported processing latency (docs/vst3.md §3.4). Echo, EQ,
    * compressor and reverb are 0; Finish reports its lookahead; VST3
@@ -136,6 +146,15 @@ class FxSlot : public std::enable_shared_from_this<FxSlot> {
    * (processBlock overwrites the buffer) and consume live MIDI, so the
    * chain keeps them at its head (FxChain::makeFromSlots). */
   virtual bool isInstrument() const { return false; }
+
+  /** Audio thread: an instrument that will go on sounding with no more
+   * MIDI — a latched arp, a held chord. Its clip keeps rendering past
+   * the release tail for as long. A hosted plugin cannot say. */
+  virtual bool isSelfGenerating() const { return false; }
+
+  /** Message thread: the slot is being switched on, or put back on a
+   * chain. It heard nothing while it was away. */
+  virtual void switchedOn() {}
 
   std::atomic<bool> enabled{false};
 
@@ -271,7 +290,8 @@ class FxChain {
   static std::unique_ptr<FxChain> makeFromSlots(
       std::vector<std::shared_ptr<FxSlot>> slots);
 
-  /** A fresh built-in slot by type id; null for an unknown id. */
+  /** A fresh built-in slot by type id — kBuiltInTypes, or "synth",
+   * which no default rack has; null for an unknown id. */
   static std::shared_ptr<FxSlot> makeBuiltIn(const juce::String& type_id);
 
   const std::vector<std::shared_ptr<FxSlot>>& slots() const { return slots_; }
@@ -301,10 +321,11 @@ class FxChain {
    *
    * `live_midi`: the block's live events for MIDI-consuming slots —
    * null on every path except a MIDI-armed node's fx pass.
-   * `quantum`: the loop's length in samples (FxSlot::setQuantum).
+   * `clock`: the island's Q and position (FxSlot::setClock).
    */
   bool run(float* l, float* r, int sample_count, bool stereo_in,
-           const juce::MidiBuffer* live_midi = nullptr, int64_t quantum = 0);
+           const juce::MidiBuffer* live_midi = nullptr,
+           const BlockClock& clock = {});
 
   // Thin wrappers over run() for the pure-built-in paths and the DSP
   // tests.
@@ -318,6 +339,9 @@ class FxChain {
   /** An ENABLED instrument slot exists — the live play-through
    * precondition (docs/vst3.md §8). Audio-thread safe. */
   bool hasEnabledInstrument() const;
+  /** An ENABLED instrument is sounding by itself (FxSlot::
+   * isSelfGenerating). Audio-thread safe. */
+  bool hasSelfGeneratingInstrument() const;
   /** ANY instrument slot (enabled or not, live or placeholder) — what
    * makes a clip a MIDI track: its takes record notes, not audio
    * (docs/vst3.md §8). Message thread (arm-time decision). */
