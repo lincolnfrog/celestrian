@@ -26,10 +26,9 @@ using celestrian::timing::kNoTop;
 using celestrian::timing::rescaleSpan;
 using celestrian::timing::TimeMap;
 
-/** The length of the loop `node` defines Q with, bypass ignored: what
- * commitMap establishes Q from. */
+/** The length of the loop the definer `node` plays. */
 int64_t definedLoop(const AudioNode& node) {
-  const TimeMap map = node.storedMap();
+  const TimeMap map = node.activeTimeMap();
   return map.active() ? map.period() : node.getIntrinsicDuration();
 }
 
@@ -84,16 +83,21 @@ Edit::RescaleRider rescaledFactsOf(const AudioNode& node, int64_t to,
   if (node.periodFromContext()) return rider;  // it moves, and plays whole
   const bool top_kept = node.keepsTop(rider.top);
   const auto* stack = dynamic_cast<const StackNode*>(&node);
-  const int64_t domain = rescaleSpan(node.mapDomain(), to, from);
+  int64_t domain = rescaleSpan(node.mapDomain(), to, from);
   if (stack != nullptr && stack->sequencePtr() != nullptr &&
       stack->windowDomain() == StackNode::WindowDomain::Sequence) {
     // Over a song, a bound lands where the song's own steps land.
     const Sequence& song = *stack->sequencePtr();
-    for (int i = 0; i < rider.map.n; ++i) {
-      auto& segment = rider.map.segs[i];
+    TimeMap landed = rider.map;
+    for (int i = 0; i < landed.n; ++i) {
+      auto& segment = landed.segs[i];
       segment = {song.rescalePosition(segment.start, to, from),
                  song.rescalePosition(segment.end, to, from)};
     }
+    const int64_t total = song.rescalePosition(song.total, to, from);
+    rider.map = celestrian::timing::settlePeriod(
+        landed, rescaleSpan(rider.map.period(), to, from), total);
+    if (stack->activeSequence() != nullptr) domain = total;
     if (rider.top != kNoTop) {
       rider.top = song.rescalePosition(rider.top, to, from);
     }
@@ -119,7 +123,15 @@ int AudioEngine::loopBars() const {
   const AudioNode* node = celestrian::engine_internal::definer(*root_node);
   if (node == nullptr) return root_node->loopBars();
   const int64_t length = definedLoop(*node);
-  return length >= q && length % q == 0 ? (int)(length / q) : 1;
+  return length % q == 0 ? (int)(length / q) : 0;
+}
+
+void AudioEngine::settleLoopBars() {
+  if (root_node->loopBars() <= 1) return;
+  const AudioNode* node = celestrian::engine_internal::definer(*root_node);
+  if (node != nullptr && !node->isLoopWindowBypassed()) {
+    root_node->setLoopBars(loopBars());
+  }
 }
 
 bool AudioEngine::setLoopBars(double count) {

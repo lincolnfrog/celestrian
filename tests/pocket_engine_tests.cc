@@ -418,6 +418,23 @@ class PocketEngineTests : public juce::UnitTest {
         }
       }
     }
+
+    beginTest("a pick on the loop that sets Q keeps Q: its bars are the count");
+    {
+      EngineRig rig;
+      AudioEngine& engine = rig.engine;
+      establishQ(engine);
+      const juce::String id = addNode(engine, "clip");
+      expect(engine.importAudio(id, wavOf("d.wav", take).getFullPathName(), 0));
+      expect(engine.setDefiner(id), "the take sets Q now");
+      expect(engine.setLoopBars(30));
+      expectEquals(test_utils::rootProp(engine, "quantum"), Q);
+      expect(engine.pocketPick(id, 0, 4), "picked");
+      expectEquals(test_utils::rootProp(engine, "quantum"), Q, "Q stands");
+      expectEquals((int)test_utils::rootProp(engine, "loopBars"), 4);
+      engine.undo();
+      expectEquals((int)test_utils::rootProp(engine, "loopBars"), 30);
+    }
   }
 };
 

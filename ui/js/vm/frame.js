@@ -366,6 +366,9 @@ export function buildRulerTicks(qEstablished, cycleQ, offQ = 0, toZeroQ = 0) {
     return ticks;
 }
 
+/** The samples a selection's runs play in one pass. */
+const flatRuns = runs => runs.reduce((sum, [s, e]) => sum + e - s, 0);
+
 /**
  * THE FRAME of one derive.
  *
@@ -429,7 +432,8 @@ export function resolveFrame(state, nodes, opts, { quantum, facts, definer }) {
         // with company (Q22), where the island may cycle longer.
         const take = intrinsicPeriod(definerNode, quantum);
         if (take > 0) cycleSamples = take;
-        loopSamples = quantum * (state.loopBars || 1);
+        loopSamples = state.loopBars > 0 ? quantum * state.loopBars
+            : state.loopBars === 0 ? flatRuns(defSelRuns) : quantum;
     }
     if (!qEstablished && maxRecordingDuration > 0) {
         // THE FIRST TAKE: before Q there is no cycle; the timeline is

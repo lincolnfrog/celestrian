@@ -150,6 +150,9 @@ struct Edit {
   int64_t iq = 0;
   int64_t izero = 0;
   int ibars = 1;  // the bar count that goes with that Q (Q23)
+  // The stored bar count the edit changed by leaving another loop to set Q
+  // (AudioEngine::settleLoopBars), on its inverse; 0 = it did not.
+  int restores_bars = 0;
   // THE ORIGIN: set the node's origin to iorg, its subtree moving with
   // it. Rides a map edit (a re-anchor keeps the sounding sample
   // sounding), a Timing, and a splice's inverse.

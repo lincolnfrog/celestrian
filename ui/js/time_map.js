@@ -228,31 +228,45 @@ export function fitToBars(map, duration, bars) {
 
 /** `v` samples on a timeline whose loops go from `from` samples to `to`
  * (engine timing::rescaleSpan): exact on every multiple of `from`, the
- * rest to nearest. */
+ * rest to nearest. The product of two lengths outgrows a double. */
 export function rescaleSpan(v, to, from) {
     const part = posMod(v, from);
     return Math.round((v - part) / from) * to +
-        Math.floor((2 * part * to + from) / (2 * from));
+        Number((2n * BigInt(part) * BigInt(to) + BigInt(from)) / (2n * BigInt(from)));
 }
 
-/** A map on such a timeline (engine timing::rescaleMap): its period lands
- * on rescaleSpan(period) exactly, what the bounds' rounding leaves over
- * taken up at the segments' ends, inside `domain` (0 = no bound). */
-export function rescaleMap(map, to, from, domain) {
-    const segs = map.segs.map(([s, e]) =>
-        [rescaleSpan(s, to, from), rescaleSpan(e, to, from)]);
-    let over = mapPeriod({ segs }) - rescaleSpan(mapPeriod(map), to, from);
+/** A map whose bounds were each rounded on their own, made a map again
+ * with the period `want` (engine timing::settlePeriod): a segment the
+ * rounding emptied takes back one sample, or goes; then the ends take up
+ * what the period is off by, inside `domain` (0 = no bound). */
+export function settlePeriod(landed, want, domain) {
+    const roomAfter = (all, i, end) => (i + 1 < all.length ? all[i + 1][0] - end
+        : domain > 0 ? domain - end : Infinity);
+    const segs = [];
+    landed.segs.forEach(([s, e], i) => {
+        const before = segs.length ? segs[segs.length - 1][1] : 0;
+        if (e > s) segs.push([s, e]);
+        else if (roomAfter(landed.segs, i, e) >= 1) segs.push([s, s + 1]);
+        else if (s - 1 >= before) segs.push([s - 1, s]);
+    });
+    let over = mapPeriod({ segs }) - want;
     for (let i = segs.length - 1; i >= 0 && over !== 0; i--) {
         const s = segs[i];
-        let change = -over;
-        if (over > 0) change = -Math.min(over, Math.max(0, s[1] - s[0] - 1));
-        else if (i + 1 < segs.length) change = Math.min(change, segs[i + 1][0] - s[1]);
-        else if (domain > 0) change = Math.min(change, Math.max(0, domain - s[1]));
+        const change = over > 0 ? -Math.min(over, s[1] - s[0] - 1)
+            : Math.min(-over, Math.max(0, roomAfter(segs, i, s[1])));
         s[1] += change;
         over += change;
     }
-    if (over < 0) segs[0][0] += Math.max(over, -segs[0][0]);
+    if (over < 0 && segs.length) segs[0][0] += Math.max(over, -segs[0][0]);
     return { segs };
+}
+
+/** A map on such a timeline (engine timing::rescaleMap): every bound lands
+ * where rescaleSpan puts it, its period on rescaleSpan(period) exactly. */
+export function rescaleMap(map, to, from, domain) {
+    const segs = map.segs.map(([s, e]) =>
+        [rescaleSpan(s, to, from), rescaleSpan(e, to, from)]);
+    return settlePeriod({ segs }, rescaleSpan(mapPeriod(map), to, from), domain);
 }
 
 /** THE KEPT SET: whether raw position `t` is one the stored map plays —

@@ -15,6 +15,7 @@
 
 import { findNodeInTree } from './view_model.js';
 import { publishedMap } from './time_map.js';
+import { intrinsicPeriod } from './vm/published.js';
 import { lastNodesById } from './session_facts.js';
 
 /** How long a node's commits must rest before its verdict is read. */
@@ -27,31 +28,55 @@ export const LANDED_TOLERANCE_SAMPLES = 1;
 
 const near = (got, want) => Math.abs(got - want) <= LANDED_TOLERANCE_SAMPLES;
 
+/** How far short of the request the end of node `n`'s map may land: the
+ * definer's loop is a whole number of samples per bar (Q23,
+ * time_map.fitToBars), and its end gives up what is left over. */
+const barSlack = (n, state) =>
+    (state && state.definerId === n.id ? Math.max(0, (state.loopBars || 1) - 1) : 0);
+
+const endNear = (got, want, slack) => got <= want + LANDED_TOLERANCE_SAMPLES &&
+    got >= want - slack - LANDED_TOLERANCE_SAMPLES;
+
 /** Did a single-window request land on node `n`? The engine's clamps
  * count as landing: the start floors at 0, a clip's end at its
- * material. An empty request is a clear, landed when no window is left. */
-export function windowLanded(n, startSamples, endSamples) {
+ * material. An empty request is a clear, landed when no window is left
+ * — or, on the definer, one that leaves out only what its bars cannot
+ * hold. */
+export function windowLanded(n, startSamples, endSamples, state = null) {
     const s = Math.round(n.loopStart || 0);
     const e = Math.round(n.loopEnd || 0);
-    if (endSamples <= startSamples) return e <= s;
-    const wantS = Math.max(0, startSamples);
+    const slack = barSlack(n, state);
     const dur = n.duration || 0;
+    if (endSamples <= startSamples) {
+        return e <= s || (slack > 0 && s === 0 &&
+            endNear(e, intrinsicPeriod(n, state.quantum), slack));
+    }
+    const wantS = Math.max(0, startSamples);
     const wantE = dur > 0 ? Math.min(endSamples, dur) : endSamples;
-    return near(s, wantS) && near(e, wantE);
+    return near(s, wantS) && endNear(e, wantE, slack);
 }
 
 /** Did a map request (flat [s0, e0, s1, e1, …]) land? Two segments or
  * more must be published as asked; one segment is a single window to
  * the engine and is judged as one; none is a clear, landed when no
  * multi-segment map is left. */
-export function segmentsLanded(n, flatSegments) {
+export function segmentsLanded(n, flatSegments, state = null) {
     if (flatSegments.length >= 4) {
-        const got = n.segments || [];
-        return got.length === flatSegments.length &&
-            got.every((v, i) => near(v, flatSegments[i]));
+        const got = publishedMap(n).segs;
+        const want = [];
+        for (let i = 0; i < flatSegments.length; i += 2) {
+            want.push([flatSegments[i], flatSegments[i + 1]]);
+        }
+        if (!got.length || got.length > want.length) return false;
+        // What the definer's bars cannot hold may take whole last cells.
+        const last = got.length - 1;
+        const dropped = want.slice(got.length).reduce((sum, [s, e]) => sum + e - s, 0);
+        const slack = barSlack(n, state) - dropped;
+        return slack >= 0 && got.every(([s, e], i) => near(s, want[i][0]) &&
+            endNear(e, want[i][1], i === last ? slack : 0));
     }
     if (flatSegments.length < 2) return publishedMap(n).segs.length < 2;
-    return windowLanded(n, flatSegments[0], flatSegments[1]);
+    return windowLanded(n, flatSegments[0], flatSegments[1], state);
 }
 
 /** Did a re-time land: the cumulative shift, and the loop top when the
@@ -168,7 +193,7 @@ export function createEditVerdict({ io, isGestureLive, clearPendingEdits,
         traceCommit('setWindow  ', id, startSamples, endSamples, live);
         const r = await callNative('setLoopPoints', id, startSamples,
                                    endSamples, live);
-        scheduleVerify(id, n => windowLanded(n, startSamples, endSamples),
+        scheduleVerify(id, (n, state) => windowLanded(n, startSamples, endSamples, state),
             'Loop window set — ⌘Z to undo',
             'Loop window refused by the engine — geometry unchanged');
         return r;
@@ -179,7 +204,7 @@ export function createEditVerdict({ io, isGestureLive, clearPendingEdits,
         traceCommit('setSegments', id, flatSegments[0],
                     flatSegments[flatSegments.length - 1], live);
         const r = await callNative('setSegments', id, flatSegments, live);
-        scheduleVerify(id, n => segmentsLanded(n, flatSegments),
+        scheduleVerify(id, (n, state) => segmentsLanded(n, flatSegments, state),
             'Map updated — ⌘Z to undo',
             'Map refused by the engine — unchanged');
         return r;

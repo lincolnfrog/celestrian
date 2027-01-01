@@ -59,6 +59,23 @@ test('windowLanded: an empty request is a clear, landed when no window is left',
     assert.equal(windowLanded(clip({ loopStart: 100, loopEnd: 600 }), 0, 0), false);
 });
 
+test('the definer\'s end may give up what its bars cannot hold (Q23), and only its end', () => {
+    const at4 = { definerId: 'a', loopBars: 4, quantum: 100 };
+    const n = clip({ loopStart: 100, loopEnd: 500 });
+    assert.equal(windowLanded(n, 100, 503, at4), true);
+    assert.equal(windowLanded(n, 100, 503), false, 'no other node has that slack');
+    assert.equal(windowLanded(n, 100, 506, at4), false);
+    assert.equal(windowLanded(n, 103, 503, at4), false);
+    const whole = clip({ duration: 1003, loopEnd: 1000 });
+    assert.equal(windowLanded(whole, 0, 0, at4), true, 'a clear: the whole take, in bars');
+    assert.equal(windowLanded(n, 0, 0, at4), false);
+    const cells = clip({ segments: [0, 200, 400, 600] });
+    assert.equal(segmentsLanded(cells, [0, 200, 400, 603], at4), true);
+    assert.equal(segmentsLanded(cells, [0, 200, 400, 600, 700, 702], at4), true,
+        'a last cell too short for the bars');
+    assert.equal(segmentsLanded(cells, [0, 203, 400, 600], at4), false);
+});
+
 test('segmentsLanded: a multi-segment map must be published as asked', () => {
     const asked = [0, 200, 400, 600];
     assert.equal(segmentsLanded(clip({ segments: [0, 200, 400, 600] }), asked), true);

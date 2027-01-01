@@ -161,7 +161,9 @@ export function deriveViewModel(state, opts = {}) {
     const perf = state.perf || {};
     return {
         quantum,                            // island Q, samples (1 = none yet)
-        loopBars: state.loopBars || 1,      // Qs in the loop that sets Q (Q23)
+        // Qs in the loop that sets Q (Q23); null when that loop is no
+        // whole number of them.
+        loopBars: state.loopBars === 0 ? null : state.loopBars || 1,
         songGrid,                           // samples: what a song edit is written in
         // The frame — vm/frame.js resolveFrame says what each is.
         frameZero,                          // samples: the zero drawn
