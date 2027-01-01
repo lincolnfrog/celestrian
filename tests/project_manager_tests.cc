@@ -196,6 +196,13 @@ class ProjectManagerTests : public juce::UnitTest {
           test_utils::firstDifference(before, test_utils::graphFacts(engine)),
           juce::String(), "the session on stage is untouched");
       expectEquals(rateOnDisk(at48), 48000.0, "and so is the folder");
+      // The next refusal has its own reason: a take under way, here.
+      const juce::String live = test_utils::addNode(engine, "clip");
+      engine.startRecordingInNode(live);
+      expect(!engine.loadSession(at48.getFullPathName()),
+             "refused under a take");
+      expect(engine.loadRefusal().isEmpty(), "the rate is not why");
+      engine.stopRecordingInNode(live);
       expect(!pm.openProject(dir.getChildFile("nowhere")), "no such project");
       expect(pm.openRefusal().isEmpty(), "gives no reason of this kind");
 

@@ -60,7 +60,8 @@ export function refOf(groupId, mics, chosen = chosenRef) {
 export function skippedMic(report, m) {
     const rep = report && report.members.find(x => x.uuid === m.id);
     return rep && rep.skipped &&
-        Math.round(rep.alignSamples || 0) === Math.round(m.align || 0) ? rep : null;
+        Math.round(rep.alignSamples || 0) === Math.round(m.align || 0) &&
+        !!rep.polarity === !!m.polarity ? rep : null;
 }
 
 const nameOf = id => {
@@ -137,9 +138,12 @@ function render(menu, groupId, laneKind) {
     alignNow.disabled = mics.length < 2;
     alignNow.addEventListener('click', async () => {
         alignNow.disabled = true;
-        const rep = await ctx.cb.onAlignMics(groupId, ref);
-        if (rep && Array.isArray(rep.members)) lastReport.set(groupId, rep);
-        rerender();
+        try {
+            const rep = await ctx.cb.onAlignMics(groupId, ref);
+            if (rep && Array.isArray(rep.members)) lastReport.set(groupId, rep);
+        } finally {
+            if (menu.isConnected) rerender();
+        }
     });
     const hear = el('button', 'align-action align-hear' + (bypassed ? ' on' : ''), {
         textContent: bypassed ? 'Hear aligned' : 'Hear unaligned',
@@ -150,8 +154,11 @@ function render(menu, groupId, laneKind) {
         textContent: 'Reset',
         title: 'Every mic back to as recorded (⌘Z undoes each)' });
     reset.disabled = !aligned;
-    reset.addEventListener('click', () => ctx.cb.onResetAlign(groupId,
-        mics.filter(m => Math.round(m.align || 0) !== 0 || m.polarity).map(m => m.id)));
+    reset.addEventListener('click', () => {
+        lastReport.delete(groupId);  // as recorded: no measurement stands
+        ctx.cb.onResetAlign(groupId,
+            mics.filter(m => Math.round(m.align || 0) !== 0 || m.polarity).map(m => m.id));
+    });
     actions.append(alignNow, hear, reset);
     menu.appendChild(actions);
 

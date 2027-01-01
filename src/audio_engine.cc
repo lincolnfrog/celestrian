@@ -158,6 +158,7 @@ bool AudioEngine::saveSession(const juce::String& path) {
 }
 
 bool AudioEngine::loadSession(const juce::String& path) {
+  load_refusal_ = {};  // the last load's reason, never this one's
   // A capture in flight is transient, not saved, and tearing the graph
   // out from under it would corrupt its buffer.
   if (root_node->hasActiveTake()) return false;
@@ -167,7 +168,6 @@ bool AudioEngine::loadSession(const juce::String& path) {
   // wrong speed and pitch, and what is recorded beside them would be
   // written at a rate the bundle does not name. Refused before anything
   // changes. With no device started yet there is no rate to judge by.
-  load_refusal_ = {};
   const double takes_rate =
       celestrian::session_io::readBundleInfo(juce::File(path)).takes_rate;
   const double device_rate = cached_sample_rate_.load();

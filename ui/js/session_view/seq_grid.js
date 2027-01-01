@@ -133,15 +133,29 @@ export function snapStep(lane, deltaQ) {
  * "+ step" clicks add two steps). The DOM does not change here — it
  * follows the next poll's published state, so an edit the engine
  * refuses never shows.
+ *
+ * Answers the engine's answer (a promise), or undefined when nothing was
+ * sent.
  */
 function commit(row, mutate) {
     const lane = row._lane;
     if (!lane || !lane.editable) return;
     const p = payloadOf(lane, row._quantum, mutate);
-    ctx.cb.onSetSequence(lane.ownerId, p);
+    const answer = ctx.cb.onSetSequence(lane.ownerId, p);
     const { gates, ...facts } = seqRowFacts(p, lane.children, row._quantum);
     Object.assign(lane, facts, { quantum: row._quantum });
     lane.children.forEach((c, ci) => { c.gates = gates[ci]; });
+    return answer;
+}
+
+/**
+ * Step i as the grid shows it, or undefined. The cells name steps by
+ * index, and a delete shifts the indices at once while the cells wait for
+ * the next poll: until then they name other steps, so none answers.
+ */
+function stepAt(row, i) {
+    const lane = row._lane;
+    return lane && !lane.stepsMoved ? lane.steps[i] : undefined;
 }
 
 /** Patch: rebuild when the lane's signature changed; then light the
@@ -296,6 +310,7 @@ function cuePip(row, s, i) {
     cue.classList.toggle('on', cued);
     cue.addEventListener('click', e => {
         e.stopPropagation();
+        if (!stepAt(row, i)) return;
         commit(row, p => { p.steps[i].cue = !p.steps[i].cue; });
     });
     return cue;
@@ -338,7 +353,7 @@ function loopPip(row, lane, i) {
     loop.addEventListener('click', e => {
         e.stopPropagation();
         const l = row._lane;
-        if (!l.editable) return;
+        if (!l.editable || !stepAt(row, i)) return;
         ctx.cb.onAuditionStep(l.ownerId, l.auditionStep === i ? -1 : i);
     });
     return loop;
@@ -367,7 +382,7 @@ function resizeGrip(row, i) {
             e.preventDefault();
             e.stopPropagation();
             lane = row._lane;
-            if (!lane || !lane.editable) return false;
+            if (!lane || !lane.editable || !stepAt(row, i)) return false;
             cell = grip.parentElement;
             const rowW = cell.parentElement.getBoundingClientRect().width;
             qPerPx = shownQOf(lane) / Math.max(1, rowW);
@@ -399,15 +414,15 @@ function resizeGrip(row, i) {
         },
         onEnd: e => {
             // A step deleted under the drag (an undo) has no length to set.
-            if (e && liveLenQ !== startLenQ && row._lane.steps[i]) {
-                commit(row, p => {
+            // With nothing changed, no poll will redraw what the preview
+            // wrote over: rebuild.
+            const redraw = () => { row._seqSig = null; };
+            const sent = e && liveLenQ !== startLenQ && stepAt(row, i)
+                ? commit(row, p => {
                     p.steps[i].len = Math.round(liveLenQ * row._quantum);
-                });
-            } else {
-                // Nothing was sent, so no poll will redraw what the
-                // preview wrote over: rebuild.
-                row._seqSig = null;
-            }
+                }) : undefined;
+            if (sent === undefined) redraw();
+            else Promise.resolve(sent).then(ok => { if (!ok) redraw(); }, redraw);
         },
     });
     return grip;
@@ -416,15 +431,21 @@ function resizeGrip(row, i) {
 /** The inline editor for step i's name (an empty name shows the step's
  * number). */
 function renameStep(row, cell, i) {
-    if (cell._editing) return;
+    const step = stepAt(row, i);
+    if (cell._editing || !step) return;
+    const count = row._lane.steps.length;
     cell._editing = true;
     inlineRename(cell.querySelector('.seq-hname'), {
-        value: row._lane.steps[i].name || '',
+        value: step.name || '',
         maxLength: STEP_NAME_MAX,
         className: 'seq-hname-input',
         allowEmpty: true,
         onDone: () => { cell._editing = false; },
-        onCommit: name => commit(row, p => { p.steps[i].name = name; }),
+        onCommit: name => {
+            // A step deleted while the name was typed: i is another step.
+            if (!stepAt(row, i) || row._lane.steps.length !== count) return;
+            commit(row, p => { p.steps[i].name = name; });
+        },
     });
 }
 
@@ -433,7 +454,7 @@ function renameStep(row, cell, i) {
  * sequence. */
 function deleteStep(row, i) {
     const lane = row._lane;
-    if (!lane.editable || !lane.steps[i]) return;
+    if (!lane.editable || !stepAt(row, i)) return;
     if (lane.steps.length <= 1) {
         ctx.cb.onSetSequence(lane.ownerId, null);
         return;
@@ -447,6 +468,7 @@ function deleteStep(row, i) {
                 .map(n => ({ to: n.to > i ? n.to - 1 : n.to, w: n.w }));
         });
     });
+    lane.stepsMoved = true;  // the next poll brings a fresh lane
 }
 
 /* ---------- the pads ---------- */
@@ -519,7 +541,7 @@ function beginPaint(row, on) {
 /** Set one pad (one edit); a pad already at `on` sends nothing. */
 function paintPad(row, childId, step, on) {
     const child = row._lane.children.find(c => c.id === childId);
-    if (!child || child.gates[step] === on) return;
+    if (!child || !stepAt(row, step) || child.gates[step] === on) return;
     commit(row, p => { p.gates[childId][step] = on; });
 }
 
@@ -714,7 +736,7 @@ function candidatesOf(lane, i) {
 function openNextPopover(row, trigger, i) {
     if (closePopoverOf(trigger)) return;
     const lane = row._lane;
-    if (!lane || !lane.editable) return;
+    if (!lane || !lane.editable || !stepAt(row, i)) return;
     const pop = el('div', 'seq-next-pop mono');
     pop.dataset.step = String(i);
     const label = j => lane.steps[j].name || String(j + 1);
@@ -725,7 +747,7 @@ function openNextPopover(row, trigger, i) {
         const n = row._lane.steps.length;
         // The program lost a step while the popover was open: its lines
         // name steps by index, so none of them can be trusted.
-        if (n !== lane.steps.length) { closePopover(); return; }
+        if (n !== lane.steps.length || !stepAt(row, i)) { closePopover(); return; }
         const canonical = list.length === 1 && list[0].to === (i + 1) % n &&
                           list[0].w === 1;
         commit(row, p => {
@@ -795,7 +817,7 @@ function openNextPopover(row, trigger, i) {
 function openFadePopover(row, trigger, i) {
     if (closePopoverOf(trigger)) return;
     const lane = row._lane;
-    if (!lane || !lane.editable) return;
+    if (!lane || !lane.editable || !stepAt(row, i)) return;
     const pop = el('div', 'seq-fade-pop mono');
     pop.dataset.step = String(i);
     const s = lane.steps[i];
@@ -810,6 +832,7 @@ function openFadePopover(row, trigger, i) {
         wireField(input, () => input.blur());
         input.addEventListener('change', () => {
             if (pop._carried) return;  // rebuild() carries the field on
+            if (!stepAt(row, i)) { closePopover(); return; }
             const q = Math.max(0, Number(input.value) || 0);
             commit(row, p => {
                 const samples = Math.round(q * row._quantum);

@@ -262,8 +262,10 @@ function reconcileCards(row, body, chain) {
         cardOfSlot(body, entry.slot) ||
         body.querySelector(`.fx-card[data-fx="${entry.type}"]`);
     const want = known.map(e => e.slot).join();
+    // A built-in's card is always built; one whose slot this chain lacks (a
+    // session saved without it) has no place in the order.
     const have = [...body.querySelectorAll('.fx-card')]
-        .map(c => c.dataset.slot).join();
+        .map(c => c.dataset.slot).filter(slot => chainSlots.has(slot)).join();
     if (want === have) return;
     const add = body.querySelector('.fx-add');
     known.forEach(entry => {

@@ -253,19 +253,24 @@ bool readClipWav(const juce::File& file, juce::AudioBuffer<float>& out) {
   std::unique_ptr<juce::AudioFormatReader> reader(
       fmt.createReaderFor(stream.release(), true));
   if (!reader) return false;
-  // A header can claim any length; a take is never longer than this.
-  if (reader->lengthInSamples > ClipNode::kMaxTakeSamples) {
+  // A header can claim any length, and the buffer is sized from it: never
+  // more than a take can hold, nor than the file has bytes for.
+  if (reader->lengthInSamples >
+      std::min<juce::int64>(ClipNode::kMaxTakeSamples, file.getSize())) {
     juce::Logger::writeToLog("session_io: " + file.getFullPathName() +
                              " claims " +
                              juce::String(reader->lengthInSamples) +
-                             " samples, more than a take can hold - not read");
+                             " samples, more than it can hold - not read");
     return false;
   }
   const int len = (int)std::max<juce::int64>(0, reader->lengthInSamples);
-  const int chans = std::max(1, (int)reader->numChannels);
+  // A take is mono or stereo, whatever the header says.
+  const int chans = std::clamp((int)reader->numChannels, 1, 2);
   out.setSize(chans, len);
-  reader->read(&out, 0, len, 0, /*useReaderLeftChan=*/true,
-               /*useReaderRightChan=*/chans >= 2);
+  if (!reader->read(&out, 0, len, 0, /*useReaderLeftChan=*/true,
+                    /*useReaderRightChan=*/chans >= 2)) {
+    return false;
+  }
   for (int c = 0; c < chans; ++c)
     dsp::silenceFaults(out.getWritePointer(c), len);
   return true;
@@ -682,10 +687,16 @@ void applyNodeFacts(AudioNode& node, const juce::var& record, int64_t q,
     node.setPocket((bool)po.getProperty("auto", false),
                    (int)po.getProperty("length", 0));
   }
-  node.pan.store((float)(double)o->getProperty("pan"));
+  // Held to what the engine's own verbs accept (setNodePan, setNodeGain): a
+  // gain no float holds is infinite, and infinity times silence is a NaN
+  // in the mix every sibling shares.
+  const double pan = (double)o->getProperty("pan");
+  node.pan.store(std::isfinite(pan) ? (float)std::clamp(pan, -1.0, 1.0) : 0.0f);
   // An absent key reads as 0.0, which would load the node silent: unity.
-  node.gain.store(
-      o->hasProperty("gain") ? (float)(double)o->getProperty("gain") : 1.0f);
+  const double gain =
+      o->hasProperty("gain") ? (double)o->getProperty("gain") : 1.0;
+  node.gain.store(std::isfinite(gain) ? (float)std::clamp(gain, 0.0, 1.0)
+                                      : 1.0f);
   node.period_from_context_.store(o->getProperty("periodSource").toString() ==
                                   "context");
   node.setLoopPoints(readPosition(record, "windowStart", q),

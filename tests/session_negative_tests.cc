@@ -285,6 +285,8 @@ class SessionNegativeTests : public juce::UnitTest {
         clip.setProperty("originQ", ratio(9.0e15, 1.0));
         clip.setProperty("windowEndQ", ratio(1.0, 1.0e300));
         clip.setProperty("align", 1.0e300);
+        clip.setProperty("gain", 1.0e39);
+        clip.setProperty("pan", -1.0e39);
       });
       expect(huge.ok && huge.children.size() == 1, "it loads");
       expectEquals(huge.zero, (int64_t)0, "no zero");
@@ -294,6 +296,29 @@ class SessionNegativeTests : public juce::UnitTest {
       expectEquals(clip.origin_samples.load(), (int64_t)0, "no origin");
       expectEquals(clip.getLoopEnd(), (int64_t)0, "no window");
       expectEquals(clip.align(), (int64_t)0, "no alignment");
+      expectEquals(clip.gain.load(), 1.0f, "a gain past unity is unity");
+      expectEquals(clip.pan.load(), -1.0f, "a pan past the edge is the edge");
+
+      // A WAV header is a claim too. Bytes 22-23 are its channel count, and
+      // the data chunk's length follows its "data" tag.
+      const auto wav = dir.getChildFile("audio").getChildFile(
+          (*good["root"]["nodes"].getArray())[0]["id"].toString() + ".wav");
+      juce::MemoryBlock whole;
+      expect(wav.loadFileAsData(whole), "the take's file");
+      json_file.replaceWithText(juce::JSON::toString(good));
+      const auto loadedChannels = [&](const juce::MemoryBlock& bytes) {
+        wav.replaceWithData(bytes.getData(), bytes.getSize());
+        const auto loaded = session_io::load(dir, (double)Q);
+        const auto& take = static_cast<const ClipNode&>(*loaded.children[0]);
+        return std::pair{take.takeBuffer(0)->getNumChannels(),
+                         (int64_t)take.contentCapacity()};
+      };
+      const auto intact = loadedChannels(whole);
+      expect(intact.first == 1 && intact.second >= 2 * Q, "the intact take");
+      juce::MemoryBlock crowd = whole;
+      crowd[22] = crowd[23] = (char)0xff;  // 65535 channels
+      expectLessOrEqual(loadedChannels(crowd).first, 2,
+                        "a crowd of channels takes no memory");
     }
 
     beginTest(
