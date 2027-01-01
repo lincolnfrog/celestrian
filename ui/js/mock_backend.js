@@ -26,6 +26,7 @@
  *   transport.js    the simulated clock, the seek, the published cursor
  *   publish.js      getState
  *   effects.js      the effect chain
+ *   synth.js        the built-in synth's slot
  *   plugins.js      the plugin registry and its scan
  *   devices.js      audio devices, inputs, latency calibration
  *   midi.js         the MIDI note readout
@@ -73,6 +74,10 @@ import {
     addPluginToChain, removeChainSlot, openPluginEditor,
     setMidiArmed, getMidiInputs,
 } from './mock/effects.js';
+import {
+    addSynthToChain, loadSynthMaterial, selectSynthVariation, mutateSynth,
+    stepSynthHistory, setSynthRecipe, getSynthRecipe,
+} from './mock/synth.js';
 import { getKnownPlugins, scanPlugins, getPluginScanStatus } from './mock/plugins.js';
 import {
     saveSession, loadSession, getProjectInfo, renameProject, saveProjectNow,
@@ -161,6 +166,13 @@ export const handlers = {
     addPluginToChain,
     removeChainSlot,
     openPluginEditor,
+    addSynthToChain,
+    loadSynthMaterial,
+    selectSynthVariation,
+    mutateSynth,
+    stepSynthHistory,
+    setSynthRecipe,
+    getSynthRecipe,
     setMidiArmed,
     getMidiInputs,
     setEffectScope,

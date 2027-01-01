@@ -190,6 +190,7 @@ Edit AudioEngine::applyAddSlot(Edit e) {
   // A slot the log held was out of the device-start sweep's reach: it
   // follows the device's rate before any chain holds it again.
   e.slot->followRate(currentSampleRateOrFallback());
+  e.slot->switchedOn();
   slots.insert(slots.begin() + to, e.slot);
   installSlots(*node, std::move(slots));
   return inv;

@@ -249,6 +249,22 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         call('addPluginToChain', [id, pluginUid, -1], `${name} added (⌘Z to undo)`,
             `${name} not added — it could not be loaded (rescan in Plugins)`);
 
+    const onAddSynth = id =>
+        call('addSynthToChain', [id], 'Synth added — play it from the keys (⌘Z to undo)',
+            'Synth not added — it needs an empty track or a MIDI take, ' +
+            'with no other instrument');
+
+    /** A recipe verb of the synth (docs/synth.md §9.3). They are knobs
+     * the panel shows the outcome of, so only the notable ones speak. */
+    const SYNTH_LINES = {
+        mutateSynth: ['Mutated — ↶ in the synth goes back', 'Synth not changed'],
+    };
+    const onSynth = (name, id, slotUuid, ...args) => {
+        const lines = SYNTH_LINES[name];
+        return lines ? call(name, [id, slotUuid, ...args], ...lines)
+            : callNative(name, id, slotUuid, ...args);
+    };
+
     const onRemoveChainSlot = (id, slotUuid, name) =>
         call('removeChainSlot', [id, slotUuid],
             `${name || 'plugin'} removed (⌘Z to undo)`,
@@ -394,7 +410,7 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         onSetSequence, onToggleSequenceBypass, onAuditionStep, onEscapeAudition,
         onSetSequenceRecord, onPressPad, onPlaySequence,
         onSetInput, onSetInputRight, onMonitor,
-        onSetSlotEnabled, onAddPlugin, onRemoveChainSlot, onOpenPluginEditor,
+        onSetSlotEnabled, onAddPlugin, onAddSynth, onSynth, onRemoveChainSlot, onOpenPluginEditor,
         onToggleWindow,
         onAlignMics, onSetAlign, onToggleAlign, onResetAlign,
         onSetPocket, onPocketPick,

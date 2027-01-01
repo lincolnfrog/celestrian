@@ -31,6 +31,7 @@
 
 #include "dsp/fx_chain.h"
 #include "midi_input_queue.h"
+#include "midi_sequence.h"
 #include "seq_locked.h"
 #include "timing.h"
 
@@ -595,19 +596,37 @@ class AudioNode {
    * with the Q-V1 stereo promotion. `stereo_in` says whether (l, r)
    * already carry two live channels; `r` may be null on a pure-mono
    * path (promotion then folds back internally). Returns whether the
-   * caller's buffers now hold stereo. `quantum` is the loop's length
-   * (the context's), for the slots that lock to it. */
+   * caller's buffers now hold stereo. `clock` is the island's
+   * (clockOf), for the slots that lock to it. */
   bool fxProcess(float* l, float* r, int n, bool stereo_in,
                  const juce::MidiBuffer* live_midi = nullptr,
-                 int64_t quantum = 0) const {
+                 const dsp::BlockClock& clock = {}) const {
     fx_scope_.capture(l, stereo_in ? r : nullptr, n);
-    return chain_.load()->run(l, r, n, stereo_in, live_midi, quantum);
+    return chain_.load()->run(l, r, n, stereo_in, live_midi, clock);
+  }
+  /** The context's clock, as the chain's slots take it. */
+  static dsp::BlockClock clockOf(const ProcessContext& context) {
+    return {context.quantum, context.island_pos, context.island_zero,
+            context.is_playing};
   }
 
   /** This block's live MIDI for THIS node's fx pass: the context's
-   * events iff the node is the armed play-through target. */
+   * events iff the node is the armed play-through target. THE HANDOVER:
+   * the keys still down when another node takes the MIDI go up there, not
+   * here, so the first block after it is their note-offs — or the
+   * instrument would hold them for ever. Call once per rendered block. */
   const juce::MidiBuffer* liveMidiFor(const ProcessContext& context) const {
-    return midi_armed.load() ? context.live_midi : nullptr;
+    if (midi_armed.load()) {
+      if (context.live_midi != nullptr) {
+        for (const auto event : *context.live_midi)
+          live_held_.track(event.data, event.numBytes);
+      }
+      return context.live_midi;
+    }
+    if (!live_held_.any()) return nullptr;
+    handover_midi_.clear();
+    live_held_.releaseInto(handover_midi_, 0);
+    return &handover_midi_;
   }
 
   /** The node's OWN period by the period law (period_law::ownPeriodOf,
@@ -709,6 +728,14 @@ class AudioNode {
   // reaches this node's chain. Single-armed (AudioEngine::setMidiArmed
   // clears every other node); not undoable, not persisted.
   std::atomic<bool> midi_armed{false};
+  // The live keys this node's instrument has down, and the buffer their
+  // releases go in (liveMidiFor). Sized once: a note-off for every key.
+  mutable HeldNotes live_held_;
+  mutable juce::MidiBuffer handover_midi_{[] {
+    juce::MidiBuffer sized;
+    sized.ensureSize((size_t)HeldNotes::kMaxHeld * kMidiBufferEventBytes);
+    return sized;
+  }()};
   // SOLO (Q16): island-wide, additive, fractal — while any node in the
   // island is soloed, a leaf sounds only if it or an ancestor is. A
   // per-node flag the audio thread resolves per callback from the

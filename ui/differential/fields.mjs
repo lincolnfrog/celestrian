@@ -89,6 +89,13 @@ function sequenceRows(on) {
     ];
 }
 
+/** What the synth says of its recipe — not its `voices` and `step`,
+ * which are telemetry of the audio. */
+const synthFacts = synth => (!synth ? [] : [
+    `labels=${synth.labels}`, `defaults=${synth.defaults.map(f32)}`,
+    `variations=${synth.variations}`, `back=${synth.back}`,
+    `forward=${synth.forward}`, `mutated=${synth.mutated}`, `mono=${synth.mono}`]);
+
 /** The chain's shape, two rows: the slot kinds in order, and each
  * slot's switch and parameter values — everything but the slot uuids.
  * `on` is 'root' or 'node'. */
@@ -105,14 +112,14 @@ function chainRows(on) {
                   const nth = (seen[slot.type] = (seen[slot.type] || 0) + 1);
                   const facts = Object.entries(slot)
                       .filter(([k]) => k !== 'slot' && k !== 'type' &&
-                          k !== 'enabled' && k !== 'meter')
+                          k !== 'enabled' && k !== 'meter' && k !== 'synth')
                       .map(([k, v]) => `${k}=${typeof v === 'number' ? f32(v) : v}`);
                   out[`effects.${slot.type}${nth > 1 ? `#${nth}` : ''}`] =
-                      [slot.enabled ? 'on' : 'off', ...facts].join(' ');
+                      [slot.enabled ? 'on' : 'off', ...facts, ...synthFacts(slot.synth)].join(' ');
               }
               return out;
           },
-          note: 'each slot: its switch and every parameter (float32); slot uuids left out, and Finish\'s `meter` (live readouts of the audio: telemetry)' },
+          note: 'each slot: its switch and every parameter (float32); slot uuids left out, and Finish\'s `meter` and the synth\'s `voices` and `step` (live readouts of the audio: telemetry)' },
     ];
 }
 

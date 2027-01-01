@@ -3,6 +3,7 @@
 #include <cmath>
 #include <vector>
 
+#include "dsp/synth_slot.h"
 #include "dsp/vst3_slot.h"
 #include "master_report.h"
 #include "timing.h"
@@ -35,6 +36,28 @@ juce::var trackTemplatesVar(
     arr.add(juce::var(o));
   }
   return juce::var(arr);
+}
+
+/** setSynthRecipe's answer: {ok, error, warnings}. A recipe that does not
+ * compile changes nothing. */
+juce::var setSynthRecipe(AudioEngine& engine, const juce::String& uuid,
+                         const juce::String& slot, const juce::var& recipe) {
+  auto read = recipe.isString() ? dsp::synth::compileRecipe(recipe.toString())
+                                : dsp::synth::compileRecipe(recipe);
+  if (read.ok && !engine.editSynth(uuid, slot, [&read](dsp::SynthSlot& s) {
+        s.loadBank(std::move(read.bank));
+        return true;
+      })) {
+    read.ok = false;
+    read.error = "there is no synth here";
+  }
+  juce::Array<juce::var> warnings;
+  for (const auto& w : read.warnings) warnings.add(w);
+  auto* o = new juce::DynamicObject();
+  o->setProperty("ok", read.ok);
+  o->setProperty("error", read.error);
+  o->setProperty("warnings", warnings);
+  return juce::var(o);
 }
 
 /** A registered plugin, instantiated, becomes the engine's undoable
@@ -517,6 +540,49 @@ std::vector<Method> engineMethods(Services s) {
                    return e->removeChainSlot(args[0].toString(),
                                              args[1].toString());
                  }),
+      // The synth (docs/synth.md §9)
+      boolMethod("addSynthToChain", 1,
+                 [e](const auto& args) {
+                   return e->addSynthToChain(args[0].toString());
+                 }),
+      boolMethod("loadSynthMaterial", 3,
+                 [e](const auto& args) {
+                   return e->editSynth(
+                       args[0].toString(), args[1].toString(),
+                       [&](auto& s) { return s.loadMaterial((int)args[2]); });
+                 }),
+      boolMethod("selectSynthVariation", 3,
+                 [e](const auto& args) {
+                   return e->editSynth(args[0].toString(), args[1].toString(),
+                                       [&](auto& s) {
+                                         return s.selectVariation((int)args[2]);
+                                       });
+                 }),
+      boolMethod("mutateSynth", 2,
+                 [e](const auto& args) {
+                   return e->editSynth(args[0].toString(), args[1].toString(),
+                                       [](auto& s) {
+                                         s.mutate();
+                                         return true;
+                                       });
+                 }),
+      boolMethod("stepSynthHistory", 3,
+                 [e](const auto& args) {
+                   return e->editSynth(
+                       args[0].toString(), args[1].toString(),
+                       [&](auto& s) { return s.stepHistory((int)args[2]); });
+                 }),
+      valueMethod("setSynthRecipe", 3,
+                  [e](const auto& args) {
+                    return setSynthRecipe(*e, args[0].toString(),
+                                          args[1].toString(), args[2]);
+                  }),
+      valueMethod("getSynthRecipe", 2,
+                  [e](const auto& args) {
+                    auto* s =
+                        e->synthSlotFor(args[0].toString(), args[1].toString());
+                    return s == nullptr ? juce::var() : s->recipeOut();
+                  }),
       voidMethod("setEffectScope", 2,
                  [e](const auto& args) {
                    e->setEffectScope(args[0].toString(), (bool)args[1]);

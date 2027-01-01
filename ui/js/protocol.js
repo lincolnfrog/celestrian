@@ -245,13 +245,25 @@ export const BRIDGE_METHODS = [
     // remove are undoable structure edits. An add answers once the
     // plugin has loaded: true with its slot in the chain, false when it
     // is not in the registry, could not be loaded, or its node is gone.
-    // Only plugin slots can be removed.
+    // Only a plugin or the synth can be removed.
     { name: 'setSlotEnabled', params: ['uuid', 'slotUuid', 'enabled'], returns: 'bool — the slot is switched as asked' },
     { name: 'setSlotParam', params: ['uuid', 'slotUuid', 'key', 'value'] },
     { name: 'moveChainSlot', params: ['uuid', 'slotUuid', 'newIndex'], returns: 'bool — the slot moved' },
     { name: 'addPluginToChain', params: ['uuid', 'pluginUid', 'index?'], returns: "bool — the plugin's slot is in the chain" },
     { name: 'removeChainSlot', params: ['uuid', 'slotUuid'], returns: 'bool — the slot was removed' },
     { name: 'openPluginEditor', params: ['uuid', 'slotUuid'], returns: "bool — the plugin's editor is on screen" },
+    // The built-in synth (docs/synth.md §9): added like a plugin, one
+    // instrument to a track; the add is undoable. Its dials are slot
+    // params. Its recipe is a knob too, not undoable: the slot keeps the
+    // last sixteen, and stepSynthHistory walks them. Variation −1 is the
+    // recipe itself. A recipe that does not compile changes nothing.
+    { name: 'addSynthToChain', params: ['uuid'], returns: 'bool — the synth is in the chain' },
+    { name: 'loadSynthMaterial', params: ['uuid', 'slotUuid', 'index'], returns: 'bool — the sound is on' },
+    { name: 'selectSynthVariation', params: ['uuid', 'slotUuid', 'index'], returns: 'bool — another variation is on' },
+    { name: 'mutateSynth', params: ['uuid', 'slotUuid'], returns: 'bool — a neighbour of the sound is on' },
+    { name: 'stepSynthHistory', params: ['uuid', 'slotUuid', 'delta'], returns: 'bool — an earlier or later sound is on' },
+    { name: 'setSynthRecipe', params: ['uuid', 'slotUuid', 'recipe'], returns: '{ ok, error, warnings: [string] } — recipe: JSON text or the object' },
+    { name: 'getSynthRecipe', params: ['uuid', 'slotUuid'], read: true, returns: 'the recipe on, as an object (null: no synth there)' },
     // Live MIDI (docs/vst3.md §8): arming a node clears every other.
     // getMidiInputs is a diagnostics readout no panel shows.
     { name: 'setMidiArmed', params: ['uuid', 'on'] },

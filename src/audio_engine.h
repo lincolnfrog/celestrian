@@ -12,11 +12,12 @@
 #include "audio_node.h"
 #include "clip_node.h"
 #include "dsp/car_check.h"
+#include "dsp/synth_slot.h"
 #include "dsp/vst3_slot.h"
 #include "edit.h"
-#include "midi_input_queue.h"
 #include "graph_snapshot.h"
 #include "heard_index.h"
+#include "midi_input_queue.h"
 #include "session_io.h"
 #include "stack_node.h"
 
@@ -635,8 +636,20 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   bool addPluginSlotToChain(const juce::String& uuid,
                             std::shared_ptr<celestrian::dsp::FxSlot> slot,
                             int index);
-  /** Removes a PLUGIN slot (the built-in effects are the panel's fixed
-   * cards). Undoable: the log keeps the slot, and its plugin instance,
+  /** Puts the built-in synth (docs/synth.md) at the head of the node's
+   * chain, switched on. Undoable. False for anything but a track that is
+   * empty or holds MIDI, and one that has an instrument already. */
+  bool addSynthToChain(const juce::String& uuid);
+  /** Runs `edit` on the synth in (node, slot): the recipe verbs, which are
+   * knobs and not undoable (SynthSlot has its own history). Answers what
+   * `edit` answers; false when there is no synth there. */
+  bool editSynth(const juce::String& uuid, const juce::String& slot_uuid,
+                 const std::function<bool(celestrian::dsp::SynthSlot&)>& edit);
+  /** The synth in (node, slot), or null. */
+  celestrian::dsp::SynthSlot* synthSlotFor(const juce::String& uuid,
+                                           const juce::String& slot_uuid);
+  /** Removes a plugin or the synth (the built-in effects are the panel's
+   * fixed cards). Undoable: the log keeps the slot, and its plugin instance,
    * until history drops it. False for anything else. */
   bool removeChainSlot(const juce::String& uuid,
                        const juce::String& slot_uuid);
