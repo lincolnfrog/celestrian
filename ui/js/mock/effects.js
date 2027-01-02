@@ -17,14 +17,10 @@ let slotCounter = 0;
 /** A fresh slot uuid. */
 export const nextSlotId = type => `slot-${type}-${++slotCounter}`;
 
-/** The built-ins' initial values (engine: the dsp:: classes'). */
-const BUILT_IN_DEFAULTS = [
-    ['eq', { lowcut: 0, low: 0, mid: 0, freq: 0.5, high: 0 }],
-    ['compressor', { amount: 0.5, character: 1, gain: 0 }],
-    ['echo', { time: 0.35, sync: 0, feedback: 0.35, tone: 0.5, pingpong: 0, mix: 0.35 }],
-    ['reverb', { size: 0.5, tone: 0.5, mix: 0.3 }],
-    ['finish', { amount: 0.5, target: -14 }],
-];
+/** The built-ins' initial values (engine: the dsp:: classes'): where
+ * the schema says each control starts. */
+const BUILT_IN_DEFAULTS = EFFECT_SCHEMA.map(fx =>
+    [fx.type, Object.fromEntries(fx.params.map(p => [p.key, p.start]))]);
 
 /** Engine FxChain::makeDefault: the built-ins, all off. */
 function defaultEffects() {

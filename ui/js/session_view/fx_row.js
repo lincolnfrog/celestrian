@@ -2,25 +2,35 @@
  * The effects panel (docs/session_view.md effects bar; docs/vst3.md): a
  * synthetic row under the lane. One card per built-in CHAIN SLOT
  * (EFFECT_SCHEMA; the last is Finish, docs/master_bus.md, whose card
- * shows its own published `meter`) — a power switch, a visualization and sliders — one
+ * shows its own published `meter`) — a power switch, a visualization
+ * and one row of controls — one
  * chip per VST3 slot, a card for the built-in synth (docs/synth.md; its
- * panel is synth_drawer.js), and a "+" chip whose picker adds either.
+ * panel is synth_drawer.js), and in the rail, beside the row's name, a
+ * "+" whose picker adds either.
  *
  * The cards are built once; their values PATCH in place, and the DOM
  * keeps them in CHAIN order. Bridge edits are keyed by the published
- * slot uuid (`card.dataset.slot`, refreshed each patch). A slider is a
+ * slot uuid (`card.dataset.slot`, refreshed each patch). A dial is a
  * held control (context.js): while `_hot` the patch leaves it, and its
  * value label, alone.
+ *
+ * ONE SET OF CONTROLS: the dials, pills and switches here are the synth
+ * drawer's own (synth_drawer.js buildDial / buildPills, the .synth-*
+ * rules of session.css §15), so a card and the drawer read as one
+ * instrument. An amount is a dial; one of a few named choices is a
+ * stack of pills; an on / off is a lit switch.
  */
 
 import { ctx } from './context.js';
-import { el, setText, setTitle, holdControl, MAX_INDENT_DEPTH }
+import { el, setText, setTitle, MAX_INDENT_DEPTH }
     from './sv_util.js';
 import { openPopover, closePopover, closePopoverOf } from './popover.js';
 import { EFFECT_SCHEMA, compThresholdDb } from '../effect_schema.js';
-import { SYNTH_NAME } from '../synth_schema.js';
-import { drawerShows, openSynthDrawer, patchSteps, toggleSynthDrawer }
-    from './synth_drawer.js';
+import { SYNTH_NAME, ARP_DIVISIONS, ARP_PATTERNS } from '../synth_schema.js';
+import {
+    buildDial, paintDial, buildPills, light,
+    drawerShows, openSynthDrawer, patchSteps, toggleSynthDrawer,
+} from './synth_drawer.js';
 import {
     drawEqViz, drawCompViz, drawEchoViz, drawReverbViz, drawFinishViz,
     echoTaps, echoTimeIsSynced, reverbTailSeconds, holdSpectrum, finishReadout, finishSummary,
@@ -36,12 +46,13 @@ const UNSUPPORTED_TITLE = 'This plugin would not run in stereo, so it is ' +
     'bypassed: the chain plays on without it';
 
 /** Build the fx row once: rail label, one card per EFFECT_SCHEMA entry
- * (power, title, viz canvas, one range slider per param), the "+". */
+ * (power, title, viz canvas, a control per param), the "+". */
 export function buildFxRow(row, lane) {
     row.classList.add('lane-fx');
     row.dataset.depth = String(Math.min(lane.depth, MAX_INDENT_DEPTH));
 
-    const rail = el('div', 'fx-rail mono', { textContent: 'EFFECTS' });
+    const rail = el('div', 'fx-rail');
+    rail.appendChild(el('span', 'fx-rail-label mono', { textContent: 'EFFECTS' }));
 
     const body = el('div', 'fx-body');
     EFFECT_SCHEMA.forEach(fx => {
@@ -76,27 +87,44 @@ export function buildFxRow(row, lane) {
         // compressor envelope+threshold+GR, echo taps, reverb tail
         card.appendChild(el('canvas', 'fx-viz'));
 
+        // The controls (card._controls, by param key), in one row: the
+        // dials, and a stack of pills where a param is a named choice.
+        // A switch goes up in the head.
+        const send = (key, v) => {
+            if (!card.dataset.slot) return;
+            ctx.cb.onSetSlotParam(row._lane.ownerId, card.dataset.slot, key, v);
+        };
+        const knobs = el('div', 'fx-knobs');
+        card._controls = {};
         fx.params.forEach(p => {
-            const line = el('label', 'fx-param');
-            const name = el('span', 'fx-param-name mono',
-                { textContent: p.label });
-            const input = el('input', '', { type: 'range' });
-            input.min = String(p.min);
-            input.max = String(p.max);
-            input.step = String(p.step);
-            input.dataset.key = p.key;
-            // The range tracks the pointer itself: the hold only marks it.
-            holdControl(input, { capture: false });
-            const value = el('span', 'fx-param-value mono');
-            input.addEventListener('input', () => {
-                if (!card.dataset.slot) return;
-                ctx.cb.onSetSlotParam(row._lane.ownerId, card.dataset.slot,
-                    p.key, parseFloat(input.value));
-                setText(value, p.fmt(parseFloat(input.value)));
-            });
-            line.append(name, input, value);
-            card.appendChild(line);
+            if (p.kind === 'toggle') {
+                const toggle = el('button', 'synth-toggle fx-param fx-toggle',
+                    { textContent: p.label, title: p.hint });
+                toggle.dataset.key = p.key;
+                toggle.addEventListener('click', () =>
+                    send(p.key, toggle.classList.contains('on') ? 0 : 1));
+                head.appendChild(toggle);
+                card._controls[p.key] = { toggle };
+            } else if (p.kind === 'pills') {
+                const group = buildPills('fx-param fx-choice', p.choices,
+                    i => send(p.key, i), i => p.hints[i]);
+                group.root.dataset.key = p.key;
+                group.root.setAttribute('role', 'group');
+                group.root.setAttribute('aria-label', p.label);
+                knobs.appendChild(group.root);
+                card._controls[p.key] = { pills: group.pills };
+            } else {
+                const dial = buildDial({ ...p, rest: p.start, send });
+                dial.root.classList.add('fx-param');
+                dial.value.classList.add('fx-param-value');
+                dial.root.title = p.hint;
+                dial.knob.setAttribute('aria-label', fx.label + ' ' + p.label);
+                setText(dial.label, p.label);
+                knobs.appendChild(dial.root);
+                card._controls[p.key] = { dial };
+            }
         });
+        card.appendChild(knobs);
         body.appendChild(card);
     });
 
@@ -108,7 +136,9 @@ export function buildFxRow(row, lane) {
         e.stopPropagation();
         togglePluginPicker(row, add);
     });
-    body.appendChild(add);
+    // Beside the row's name, not at the cards' end: the cards keep the
+    // whole row, and the ＋ never wraps to a line of its own.
+    rail.appendChild(add);
 
     row.append(rail, body);
     return row;
@@ -134,18 +164,12 @@ async function togglePluginPicker(row, add) {
         });
         menu.appendChild(synth);
     }
-    // Under its "+", wherever the wrapping row has put that.
-    const body = add.parentElement;
+    // Under its "+", in the rail: its left edge at the button's, and as
+    // wide as its longest name wants, out over the cards.
+    const rail = add.parentElement;
     menu.style.top = add.offsetTop + add.offsetHeight + 4 + 'px';
-    openPopover({ menu, trigger: add, mount: body });
-    // Its right edge at the button's, moved right where that would push
-    // it past the row's left edge.
-    const place = () => {
-        const right = body.clientWidth - add.offsetLeft - add.offsetWidth;
-        menu.style.right =
-            Math.min(right, body.clientWidth - menu.offsetWidth) + 'px';
-    };
-    place();
+    menu.style.left = add.offsetLeft + 'px';
+    openPopover({ menu, trigger: add, mount: rail });
     let plugins = [];
     try {
         plugins = ctx.cb.getKnownPlugins
@@ -167,12 +191,13 @@ async function togglePluginPicker(row, add) {
         });
         menu.appendChild(item);
     });
-    place();  // a long plugin name widens it
 }
 
-/** Build one VST3 chip: power, name (click = open the native editor),
- * state/latency badge (patchVst3Chip), remove. Its values patch in
- * place like a card's. */
+/** Build one VST3 chip — a card like the others: power, name and remove
+ * in the head; where an effect draws, what the slot is and its
+ * state/latency badge (patchVst3Chip); and the way into the plugin's own
+ * window (the name opens it too). Its values patch in place like a
+ * card's. */
 function buildVst3Chip(row, body, entry) {
     const chip = el('div', 'fx-card fx-vst3');
     chip.dataset.fx = 'vst3';
@@ -188,21 +213,28 @@ function buildVst3Chip(row, body, entry) {
         textContent: entry.name || 'plugin',
         title: 'Open the plugin editor',
     });
-    title.addEventListener('click', () => {
+    const openEditor = () => {
         const cur = chainEntry(row._lane, chip.dataset.slot);
         if (cur && !cur.missing)
             ctx.cb.onOpenPluginEditor(row._lane.ownerId, cur.slot);
-    });
+    };
+    title.addEventListener('click', openEditor);
     const badge = el('span', 'fx-vst3-badge mono');
     const remove = el('button', 'fx-remove', { textContent: '✕', title: 'Remove plugin' });
     remove.addEventListener('click', () => {
         ctx.cb.onRemoveChainSlot(row._lane.ownerId, chip.dataset.slot,
             entry.name);
     });
-    head.append(power, title, badge, remove);
-    chip.appendChild(head);
-    // Before the "+" chip, which stays last.
-    body.insertBefore(chip, body.querySelector('.fx-add'));
+    head.append(power, title, remove);
+    const well = el('div', 'fx-well');
+    well.append(el('span', 'fx-vst3-kind mono', { textContent: 'VST3 PLUGIN' }), badge);
+    const foot = el('div', 'fx-knobs fx-vst3-foot');
+    const edit = el('button', 'synth-tool fx-vst3-edit',
+        { textContent: 'Edit', title: 'Open the plugin editor' });
+    edit.addEventListener('click', openEditor);
+    foot.appendChild(edit);
+    chip.append(head, well, foot);
+    body.appendChild(chip);
     return chip;
 }
 
@@ -233,7 +265,11 @@ function buildSynthCard(row, body, entry) {
         ctx.cb.onRemoveChainSlot(row._lane.ownerId, card.dataset.slot, 'synth'));
     head.append(power, title, remove);
 
-    const foot = el('div', 'fx-synth-foot');
+    // Where an effect draws, the synth shows its arp: what it plays and
+    // the bar's steps going by.
+    const well = el('div', 'fx-well');
+    well.append(el('div', 'fx-synth-arp-says mono'), el('div', 'synth-steps'));
+    const foot = el('div', 'fx-knobs fx-synth-foot');
     const arp = el('button', 'synth-toggle fx-synth-arp',
         { textContent: 'ARP', title: 'The arpeggiator, on or off' });
     arp.addEventListener('click', () => {
@@ -243,9 +279,9 @@ function buildSynthCard(row, body, entry) {
     const expand = el('button', 'synth-tool fx-synth-expand',
         { textContent: 'Edit', title: 'Open the synth\'s panel' });
     expand.addEventListener('click', openDrawer);
-    foot.append(arp, el('div', 'synth-steps'), expand);
-    card.append(head, foot);
-    body.insertBefore(card, body.querySelector('.fx-add'));
+    foot.append(arp, expand);
+    card.append(head, well, foot);
+    body.appendChild(card);
     return card;
 }
 
@@ -255,8 +291,15 @@ function patchSynthCard(row, card, entry) {
     setText(card.querySelector('.fx-synth-name'), '🎹 ' + (entry.name || SYNTH_NAME));
     const arp = entry.arp_on >= 0.5;
     card.querySelector('.fx-synth-arp').classList.toggle('on', arp);
+    card.querySelector('.fx-synth-arp').setAttribute('aria-pressed', String(arp));
     const steps = card.querySelector('.synth-steps');
     steps.classList.toggle('off', !arp);
+    const says = card.querySelector('.fx-synth-arp-says');
+    says.classList.toggle('off', !arp);
+    setText(says, arp
+        ? 'Q/' + (ARP_DIVISIONS[Math.round(entry.arp_div)] || '') + ' · ' +
+            (ARP_PATTERNS[Math.round(entry.arp_pat)] || '')
+        : 'arp off');
     patchSteps(steps, entry);
     card.querySelector('.fx-synth-expand').classList.toggle('on',
         drawerShows({ id: row._lane.ownerId, effects: row._lane.effects }));
@@ -269,7 +312,7 @@ function chainEntry(lane, slotUuid) {
 }
 
 /** Patch the fx row in place: the cards' order and slot bindings follow
- * the published CHAIN; then each card's power state, slider values and
+ * the published CHAIN; then each card's power state, control values and
  * labels, and its visualization — redrawn every poll from the published
  * scope (spectrum / peak / GR) and the card's own parameters. */
 export function patchFxRow(row, lane, vm) {
@@ -304,21 +347,24 @@ export function patchFxRow(row, lane, vm) {
         card.classList.toggle('off', !entry.enabled);
         card.querySelector('.fx-power').classList.toggle('on', !!entry.enabled);
         fx.params.forEach(p => {
-            const input = card.querySelector(`input[data-key="${p.key}"]`);
+            const { dial, pills, toggle } = card._controls[p.key];
             const v = entry[p.key];
-            if (typeof v !== 'number' || input._hot) return;
-            if (parseFloat(input.value) !== v) input.value = String(v);
-            setText(input.parentElement.querySelector('.fx-param-value'), p.fmt(v));
+            if (typeof v !== 'number') return;
+            if (dial) {
+                if (!dial.knob._hot) paintDial(dial, v);
+            } else if (pills) {
+                light(pills, Math.round(v));
+            } else {
+                toggle.classList.toggle('on', v >= 0.5);
+                toggle.setAttribute('aria-pressed', String(v >= 0.5));
+            }
         });
         if (fx.type === 'echo') {
             // Synced to a loop that exists: the free time is not what
-            // plays, so its row dims (it stays draggable, for when sync
-            // is switched off).
-            const time = card.querySelector('input[data-key="time"]');
-            if (time) {
-                time.parentElement.classList.toggle('inactive',
-                    echoTimeIsSynced(entry, loopSeconds));
-            }
+            // plays, so its dial dims (it still turns, for when sync is
+            // switched off).
+            card._controls.time.dial.root.classList.toggle('inactive',
+                echoTimeIsSynced(entry, loopSeconds));
         }
         drawCardViz(card, fx.type, entry, scope, sampleRate, loopSeconds);
     });
@@ -327,7 +373,7 @@ export function patchFxRow(row, lane, vm) {
 /** Keep the chips and cards in step with `chain`: a chip per VST3 slot and
  * a card for the synth (made for a new one, dropped with a stale one), and the DOM in chain
  * order. Nodes MOVE only when the order changed — re-appending every
- * poll would disturb a slider being dragged. Built-in cards bind to
+ * poll would disturb a dial being dragged. Built-in cards bind to
  * their slot by type; chips are keyed by slot uuid from creation. */
 function reconcileCards(row, body, chain) {
     const chainSlots = new Set(chain.map(e => e.slot));
@@ -348,10 +394,9 @@ function reconcileCards(row, body, chain) {
     const have = [...body.querySelectorAll('.fx-card')]
         .map(c => c.dataset.slot).join();
     if (want === have) return;
-    const add = body.querySelector('.fx-add');
     known.forEach(entry => {
         const card = cardFor(entry);
-        if (card) body.insertBefore(card, add || null);
+        if (card) body.appendChild(card);
     });
 }
 
@@ -371,6 +416,7 @@ function patchVst3Chip(chip, entry) {
             : unsupported ? 'no stereo'
             : entry.latency > 0 ? entry.latency + ' smp' : '');
     setTitle(badge, unsupported ? UNSUPPORTED_TITLE : '');
+    chip.querySelector('.fx-vst3-edit').disabled = !!entry.missing;
     chip.classList.toggle('missing', !!entry.missing);
     chip.classList.toggle('unsupported', unsupported);
 }

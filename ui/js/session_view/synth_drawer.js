@@ -87,8 +87,10 @@ const verb = (name, ...args) =>
 /** A rotary dial over `spec` { key, min, max, step, fmt, rest }: drag up
  * for more, ⇧ for finer, ↑ / ↓ with it focused, double-click for where
  * the sound rests. `spec` is read live: a macro's label and rest change
- * with the recipe. */
-function buildDial(spec) {
+ * with the recipe. It sends to the drawer's synth, or through
+ * `spec.send(key, v)`: the effects' cards (fx_row.js) are built from the
+ * same dial, so the rack and the drawer are one set of controls. */
+export function buildDial(spec) {
     const root = el('div', 'synth-dial');
     root.dataset.key = spec.key;
     const knob = el('div', 'synth-knob');
@@ -106,11 +108,15 @@ function buildDial(spec) {
         const held = Math.max(spec.min, Math.min(spec.max, v));
         return spec.step >= 0.5 ? Math.round(held / spec.step) * spec.step : held;
     };
+    // (A fine step lands on its step too, with no float dust on it:
+    // 0.41, not 0.41000000000000003.)
+    const tidy = v => (spec.step > 0 && spec.step < 0.5
+        ? Number((Math.round(v / spec.step) * spec.step).toFixed(6)) : v);
     const turnTo = v => {
-        const next = snap(v);
+        const next = tidy(snap(v));
         if (next === dial.now) return;
         paintDial(dial, next);
-        send(spec.key, next);
+        (spec.send || send)(spec.key, next);
     };
     let from = 0, at = 0;
     holdControl(knob, {
@@ -131,28 +137,32 @@ function buildDial(spec) {
     });
     knob.addEventListener('dblclick', () => turnTo(spec.rest));
     knob.addEventListener('keydown', ev => {
-        const dir = ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowDown' ? -1 : 0;
-        if (!dir) return;
+        // A slider's keys, all of them, and none left for the page: ← / →
+        // on the page nudge the selected track's loop region (keys.js).
+        const dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key] || 0;
+        const end = { Home: spec.min, End: spec.max }[ev.key];
+        if (!dir && end === undefined) return;
         ev.preventDefault();
         ev.stopPropagation();
-        turnTo(dial.now + dir * (spec.step || KEY_STEP));
+        turnTo(end !== undefined ? end : dial.now + dir * (spec.step || KEY_STEP));
     });
     return dial;
 }
 
-function paintDial(dial, v) {
+export function paintDial(dial, v) {
     if (typeof v !== 'number' || dial.now === v) return;
     dial.now = v;
     const { min, max, fmt } = dial.spec;
     dial.knob.style.setProperty('--turn', ((v - min) / (max - min)).toFixed(4));
     dial.knob.setAttribute('aria-valuenow', String(v));
+    dial.knob.setAttribute('aria-valuetext', fmt(v));
     setText(dial.value, fmt(v));
 }
 
 const percent = v => String(Math.round(v * 100));
 
 /** One row of buttons of which one is lit. `onPick(i)`. */
-function buildPills(className, labels, onPick, title = () => '') {
+export function buildPills(className, labels, onPick, title = () => '') {
     const root = el('div', 'synth-pills ' + className);
     const pills = labels.map((text, i) => {
         const pill = el('button', 'synth-pill', { textContent: text, title: title(i) });
@@ -162,8 +172,11 @@ function buildPills(className, labels, onPick, title = () => '') {
     });
     return { root, pills };
 }
-const light = (pills, at) =>
-    pills.forEach((p, i) => p.classList.toggle('on', i === at));
+export const light = (pills, at) =>
+    pills.forEach((p, i) => {
+        p.classList.toggle('on', i === at);
+        p.setAttribute('aria-pressed', String(i === at));
+    });
 
 const button = (className, textContent, title, onClick) => {
     const b = el('button', className, { textContent, title });
@@ -220,6 +233,7 @@ function buildPanel() {
         const p = synthParam(key);
         const d = buildDial({ ...p, rest: p.start });
         setText(d.label, p.label);
+        d.knob.setAttribute('aria-label', p.label);
         d.root.title = p.hint;
         return d;
     };
@@ -403,6 +417,9 @@ export function patchSynthDrawer(vm) {
 
     panel.macros.forEach((dial, i) => {
         setText(dial.label, facts.labels[i] || '');
+        // (Named by its label, whatever the recipe calls it.)
+        if (dial.knob.getAttribute('aria-label') !== dial.label.textContent)
+            dial.knob.setAttribute('aria-label', dial.label.textContent);
         dial.spec.rest = facts.defaults[i];
         if (!dial.knob._hot) paintDial(dial, entry[dial.spec.key]);
     });
@@ -411,7 +428,9 @@ export function patchSynthDrawer(vm) {
     });
     panel.arp.classList.toggle('off', !(entry.arp_on >= 0.5));
     panel.on.classList.toggle('on', entry.arp_on >= 0.5);
+    panel.on.setAttribute('aria-pressed', String(entry.arp_on >= 0.5));
     panel.latch.classList.toggle('on', entry.arp_latch >= 0.5);
+    panel.latch.setAttribute('aria-pressed', String(entry.arp_latch >= 0.5));
     light(panel.patterns.pills, Math.round(entry.arp_pat));
     light(panel.divisions.pills, Math.round(entry.arp_div));
     setTitle(panel.steps, 'The bar\'s steps: bright ones play');
