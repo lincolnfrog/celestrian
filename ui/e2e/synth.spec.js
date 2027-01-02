@@ -166,6 +166,63 @@ test.describe('The synth', () => {
         await expect(drawer(page)).toBeVisible();
     });
 
+    test('Learn binds what is clicked to the control moved next', async ({ page }) => {
+        const id = await withSynth(page);
+        const before = await synth(page, id);
+        const move = (label, place) => page.evaluate(async ([l, p]) =>
+            (await import('/js/mock/synth.js')).moveMockControl(l, p), [label, place]);
+        const m0 = dial(page, 'm0');
+        const tape = drawer(page).getByRole('button', { name: 'Tape Pad' });
+        await drawer(page).locator('.synth-learn').click();
+        await expect(m0).toHaveAttribute('data-bound', 'CC 74');
+        await m0.locator('.synth-knob').click();
+        await expect(m0).toHaveClass(/learn-now/);
+        await move('CC 20', 0.1);
+        await expect(m0).toHaveAttribute('data-bound', 'CC 20');
+        await expect(m0).not.toHaveClass(/learn-now/);
+        // Here a click binds: nothing it was on was turned or loaded.
+        await tape.click();
+        await expect(tape).toHaveClass(/learn-now/);
+        await move('Pad 50', 1);
+        await expect(tape).toHaveAttribute('data-bound', 'Pad 50');
+        // A second click unbinds.
+        await tape.click();
+        await tape.click();
+        await expect(tape).toHaveAttribute('data-bound', '—');
+        const after = await synth(page, id);
+        expect([after.m0, after.name]).toEqual([before.m0, before.name]);
+        await drawer(page).locator('.synth-learn-reset').click();
+        await expect(m0).toHaveAttribute('data-bound', 'CC 74');
+
+        // From the keyboard: ↵ picks a knob, its arrows do not turn it, and
+        // Escape leaves learning and not the drawer.
+        await m0.locator('.synth-knob').focus();
+        await page.keyboard.press('Enter');
+        await expect(m0).toHaveClass(/learn-now/);
+        await page.keyboard.press('ArrowUp');
+        expect((await synth(page, id)).m0).toBe(before.m0);
+        await page.keyboard.press('Escape');
+        await expect(drawer(page)).not.toHaveClass(/learning/);
+        await expect(drawer(page)).toBeVisible();
+        // The recipe's text makes way for the dials.
+        await drawer(page).locator('.synth-recipe-btn').click();
+        await drawer(page).locator('.synth-learn').click();
+        await expect(m0).toBeVisible();
+        await drawer(page).locator('.synth-learn-done').click();
+        await expect(drawer(page)).not.toHaveClass(/learning/);
+        await tape.click();
+        await expect.poll(async () => (await synth(page, id)).name).toBe('Tape Pad');
+
+        // A knob that does not hold its dial shows where it stands.
+        const ghost = m0.locator('.synth-knob-ghost');
+        await expect(ghost).toBeHidden();
+        await move('CC 74', 0.9);
+        await expect(ghost).toBeVisible();
+
+        await drawer(page).locator('.synth-mono').click();
+        await expect(drawer(page).locator('.synth-mono')).toHaveText('Mono');
+    });
+
     test('everything in the drawer fits at 1280 wide', async ({ page }) => {
         await withSynth(page);
         const spills = await drawer(page).evaluate(root => {

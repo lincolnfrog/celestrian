@@ -227,6 +227,12 @@ MainComponent::MainComponent() {
 
   setSize(800, 600);
 
+  audio_engine.setControlMapFile(
+      juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+          .getChildFile("Celestrian")
+          .getChildFile("synth_controls.json"));
+  controls_timer_.startTimerHz(60);
+
   // Project heartbeat (docs/projects.md): birth + mirror every 3 s.
   startTimer(3000);
 

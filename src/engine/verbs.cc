@@ -207,11 +207,13 @@ bool AudioEngine::setMonitor(const juce::String& uuid, bool on) {
 }
 
 void AudioEngine::setMidiArmed(const juce::String& uuid, bool on) {
+  pumpControls();  // what the hands did so far was for the track before
   // Single-armed: every flag clears first, then the target's sets.
   celestrian::engine_internal::forEachNode(
       *root_node,
       [](celestrian::AudioNode& node) { node.midi_armed.store(false); });
   if (!on) {
+    noteControlsLive();
     markSessionDirty();
     return;
   }
@@ -222,6 +224,7 @@ void AudioEngine::setMidiArmed(const juce::String& uuid, bool on) {
     node->midi_armed.store(true);
     markSessionDirty();
   }
+  noteControlsLive();
 }
 
 // --- The fx rack ------------------------------------------------------

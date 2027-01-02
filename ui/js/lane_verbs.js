@@ -240,6 +240,9 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
             : callNative(name, id, slotUuid, ...args);
     };
 
+    /** The keyboard's map onto the synth: learn, clear, reset. */
+    const onSynthControls = (name, ...args) => callNative(name, ...args);
+
     const onRemoveChainSlot = (id, slotUuid, name) =>
         call('removeChainSlot', [id, slotUuid],
             `${name || 'plugin'} removed (⌘Z to undo)`,
@@ -384,7 +387,8 @@ export function createLaneVerbs({ io, dropStaleEdits }) {
         onSelectTake, onDeleteTake, onSetComp,
         onSetSequence, onToggleSequenceBypass, onAuditionStep, onEscapeAudition,
         onSetInput, onSetInputRight, onMonitor,
-        onSetSlotEnabled, onAddPlugin, onAddSynth, onSynth, onRemoveChainSlot, onOpenPluginEditor,
+        onSetSlotEnabled, onAddPlugin, onAddSynth, onSynth, onSynthControls,
+        onRemoveChainSlot, onOpenPluginEditor,
         onToggleWindow,
         onAlignMics, onSetAlign, onToggleAlign, onResetAlign,
         onSetPocket, onPocketPick,

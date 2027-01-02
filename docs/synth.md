@@ -1,10 +1,10 @@
 # Celestrian Synth — Built-In Tactile Synthesizer & Q-Arpeggiator
 
-> Status: **phases 1–3 built (2026-12-29): the synth plays, records, saves and
-> has its panel. Phases 4 (KeyLab map, MIDI Learn) and 5 (watched recipe
-> files, groove context) are still design.** §12 is what was built and where
-> it departs from the sections before it; where the two differ, §12 and the
-> code are right.
+> Status: **phases 1–4 built (2026-12-30): the synth plays, records, saves, has
+> its panel, and answers to the keyboard's knobs, faders and pads. Phase 5
+> (watched recipe files, groove context) is still design.** §12 is what was
+> built and where it departs from the sections before it; where the two
+> differ, §12 and the code are right.
 > Target aesthetic: **warm / analog / funk / lo-fi** (instrumental trip-hop).
 > Primary physical controller: **Arturia KeyLab 88 MKII** (88 weighted keys,
 > 9 rotary encoders, 9 faders, 16 pads, pitch/mod wheels, aftertouch, sustain).
@@ -30,7 +30,7 @@ be extracted later into a standalone VST3/AU plugin if desired.
 9. [Celestrian integration (slot, clock, persistence, bridge, UI)](#9-celestrian-integration)
 10. [Phased implementation & verification plan](#10-phased-implementation--verification-plan)
 11. [Open rulings & design decisions](#11-open-rulings--design-decisions)
-12. [As built (phases 1–3)](#12-as-built-phases-13)
+12. [As built (phases 1–4)](#12-as-built-phases-14)
 
 ---
 
@@ -789,27 +789,31 @@ house style):
 | **Q-SY4** | **KeyLab 88 MKII default mode:** Target Arturia's out-of-the-box **User 1** CC map or **Analog Lab** mode out of the box? | Ship a **KeyLab 88 MKII User-mode default** (standard continuous CCs, no SysEx handshake required) + **1-click MIDI Learn** so any mode works in 30 seconds. |
 | **Q-SY5** | **First-clip Q establishment with Q-Arp:** When recording the *very first* clip of an empty session with the Arp ON (so `Q == 0`), should the Arp's 90 BPM fallback grid be adopted as the clip's natural tempo, or stay purely free until the take commits `Q`? | Purely free fallback (`90 BPM` default, adjustable when `Q == 0`); committing the take sets `Q` via Celestrian's normal first-take rule (`docs/recording.md`), and the arp immediately locks to that committed `Q`. |
 
-Q-SY1, Q-SY3 and Q-SY5 are built as proposed; Q-SY2 and Q-SY4 come with
-phase 4.
+Q-SY1, Q-SY2, Q-SY3 and Q-SY5 are built as proposed. Q-SY4: the map is the
+KeyLab's *factory* one, what it sends before anything is set up (§12.2).
 
 ---
 
-## 12. As built (phases 1–3)
+## 12. As built (phases 1–4)
 
 ### 12.1 What there is
 
-- The core, `src/dsp/synth/`: as §2 lists it, without `cc_map`, plus
+- The core, `src/dsp/synth/`: as §2 lists it, plus
   `recipe_mailbox.h` (a recipe's way to the audio thread), `synth_math.h` and
   `calibrate.h/.cc` (levelling).
 - `src/dsp/synth_slot.h/.cc`, the slot; `AudioEngine::addSynthToChain` and
-  `editSynth`; the bridge verbs of §9.3 but `watchSynthRecipe` and
-  `setSynthMidiLearn`, plus `getSynthRecipe`, which reads the recipe back.
+  `editSynth`; the bridge verbs of §9.3 but `watchSynthRecipe`, plus
+  `getSynthRecipe`, which reads the recipe back, and `setSynthMono`.
+- `src/engine/synth_controls.cc`, the keyboard's controls onto the armed
+  track's synth: `setSynthLearn` (the design's `setSynthMidiLearn`),
+  `clearSynthControl`, `resetSynthControls`, and `synthControls` in the
+  published state.
 - `ui/js/synth_schema.js` (names and ranges, held to the C++ tables by
   `synth_contract.test.mjs`), `ui/js/session_view/synth_drawer.js`, the card in
   `fx_row.js`, and the mock's `ui/js/mock/synth.js`, held to the engine by the
   differential journey `fx/synth`.
 - Tests: `tests/synth_dsp_tests.cc`, `tests/synth_arp_tests.cc`,
-  `tests/synth_slot_tests.cc` (category `Synth`), `ui/e2e/synth.spec.js`.
+  `tests/synth_slot_tests.cc`, `tests/synth_cc_tests.cc` (category `Synth`), `ui/e2e/synth.spec.js`.
 
 ### 12.2 Where it departs from the design
 
@@ -878,6 +882,42 @@ shows is the recipe on *and* the arp as its dials stand, so what is copied out
 loads back whole; a session keeps the arp as the slot's own parameters.
 `"mutated": true` marks a sound that Mutate moved: it keeps its name, lights no
 Material, and the drawer says so.
+
+**Where a control is taken (§7).** Not inside `SynthEngine`: by then a take has
+heard it. The audio callback takes a mapped control out of the live MIDI as it
+arrives, and hands it to the message thread, which turns the dials sixty times
+a second, the way the page does. So a take, a hosted instrument and the voices
+never see one, a pad can load a sound (no job for the audio thread), and the
+session knows it changed. With the keys on anything but a synth nothing is
+taken: the CCs go to the hosted instrument.
+
+**The map** is the KeyLab mkII's factory one, whose knobs and faders are also
+the MIDI standard's sound controllers, so many other keyboards fit it as they
+are. Several published maps of the keyboard agree on the numbers; Arturia's
+manual does not print them, and it has not been tried on the instrument.
+
+| | Sends | Turns |
+|---|---|---|
+| Knobs 1–8 | CC 74 71 76 77 93 18 19 16 | the eight sound dials |
+| Knob 9 | CC 17 | arp rotate |
+| Faders 1–6 | CC 73 75 79 72 80 81 | arp division, gate, density, swing, octaves, stray |
+| Faders 7–8 | CC 82 83 | arp phrase length and pattern |
+| Fader 9 | CC 85 | level |
+| Pads 1–8 | notes 36–43, channel 10 | the sounds, or the recipe's variations |
+| Pads 9–14 | notes 44–49, channel 10 | arp, latch, re-seed, mutate, back, mono |
+
+Faders 7–8 were to be chorus and tape wow. Those are the recipe's and have no
+dial of their own; *alive* and *grit* reach them.
+
+**Encoders** are not configured. An endless one is found out: it sends one
+value twice running, which a control with a place does not. (One that has shown
+itself to be a fader has to repeat itself six times, for a fader can be heard
+twice.) All three of Arturia's relative modes are read.
+
+**Learn** binds a control to one target and a target to one control, for the
+machine and not the session: `synth_controls.json`, beside the audio device's
+settings. The mod wheel, the pedal and the channel mode messages cannot be
+bound. A dial takes a CC; a button takes a CC or a pad's note.
 
 **Before phase 5:** a file with eight variations and no `trim_db` renders nine
 levelling passes on the message thread, a stall a paste can bear and a watched

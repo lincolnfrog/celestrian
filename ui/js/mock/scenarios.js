@@ -62,6 +62,7 @@ export function loadScenario(name) {
     state.mockAlignLags = null;
     state.mockPocket = null;
     clearPocketVerdicts();
+    state.synthControls = null;
     state.carCheck = false;
     state.reportPicks = null;
     state.nextId = 1;

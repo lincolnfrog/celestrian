@@ -64,13 +64,22 @@ class MidiInputQueue {
    * an event stamped a fraction f of the way through that interval
    * lands at offset f·num_samples (clamped). The first drain (no
    * interval yet) and unstamped events land at 0.
+   * An event `taken(bytes, size)` answers true for goes no further: it is
+   * the caller's (a control of the synth's, docs/synth.md §7).
    */
   void drainTo(juce::MidiBuffer& out, int num_samples, double now_seconds) {
+    drainTo(out, num_samples, now_seconds,
+            [](const juce::uint8*, int) { return false; });
+  }
+  template <typename Taken>
+  void drainTo(juce::MidiBuffer& out, int num_samples, double now_seconds,
+               Taken&& taken) {
     const double elapsed = last_drain_time_ > 0.0 ? now_seconds - last_drain_time_
                                                   : 0.0;
     const double start = now_seconds - elapsed;
     last_drain_time_ = now_seconds;
     const auto place = [&](const Event& e) {
+      if (taken(e.bytes, e.size)) return;
       int offset = 0;
       if (elapsed > 0.0 && num_samples > 0 && e.time > 0.0) {
         const double frac = (e.time - start) / elapsed;
@@ -100,6 +109,35 @@ class MidiInputQueue {
   std::array<Event, kCapacity> events_{};
   std::atomic<int> dropped_{0};
   double last_drain_time_ = 0.0;  // audio-thread only
+};
+
+/**
+ * The control events the audio thread took out of the live MIDI, on their
+ * way to the message thread that turns the dials (docs/synth.md §7): the
+ * queue above, the other way round. One pusher, one drainer, no lock. A
+ * full queue drops the newest: 512 messages are seconds of a fast hand,
+ * and it is drained sixty times a second.
+ */
+class ControlQueue {
+ public:
+  /** Audio thread. */
+  void push(const juce::uint8* bytes, int size) {
+    if (size != 3) return;
+    const auto scope = fifo_.write(1);
+    if (scope.blockSize1 + scope.blockSize2 < 1) return;
+    memcpy(events_[(size_t)scope.startIndex1].data(), bytes, 3);
+  }
+  /** Message thread: `each(bytes, size)` for everything pushed, in order. */
+  template <typename Each>
+  void drain(Each&& each) {
+    const auto scope = fifo_.read(fifo_.getNumReady());
+    scope.forEach([&](int i) { each(events_[(size_t)i].data(), 3); });
+  }
+
+ private:
+  static constexpr int kCapacity = 512;
+  juce::AbstractFifo fifo_{kCapacity};
+  std::array<std::array<juce::uint8, 3>, kCapacity> events_{};
 };
 
 /**

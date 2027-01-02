@@ -21,7 +21,7 @@ import { receivedAt, ownInnerAt, effectiveMap } from './heard.js';
 import { canUndo, canRedo } from './undo.js';
 import { advanceTransport, viewMasterPos } from './transport.js';
 import { ensureEffects } from './effects.js';
-import { synthReadouts } from './synth.js';
+import { synthControls, synthReadouts } from './synth.js';
 import { COMP_RATIOS, compThresholdDb } from '../effect_schema.js';
 import { getCalibrationSamples } from './devices.js';
 import { getSampleRate, toSeconds } from './rate.js';
@@ -245,6 +245,7 @@ export function readState() {
         masterVuL: mockMasterVu(0),
         masterVuR: mockMasterVu(1.3),
         carCheck: !!state.carCheck,
+        synthControls: synthControls(),
         islandPos: state.masterPos - state.islandZero,
         islandZero: state.islandZero,
         definerId: definer ? definer.id : '',

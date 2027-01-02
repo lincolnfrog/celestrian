@@ -11,7 +11,8 @@
 
 import { findNode, isLive, state } from './state.js';
 import { ensureEffects, chainOf, instrumentsFirst, nextSlotId } from './effects.js';
-import { ARP_DIVISIONS, ARP_PATTERNS, MACRO_COUNT, MATERIALS, SYNTH_PARAMS,
+import { ARP_DIVISIONS, ARP_PATTERNS, CONTROL_BUTTONS, CONTROL_DIALS,
+         FACTORY_CONTROLS, MACRO_COUNT, MATERIALS, SYNTH_PARAMS,
          macroKey, synthParam } from '../synth_schema.js';
 
 /* Engine: SynthSlot::kHistory, kRecipeSchema, kMaxVariations. */
@@ -231,6 +232,57 @@ export function getSynthRecipe(id, slotUuid) {
     ['gate', 'density', 'swing', 'rotate', 'octaves', 'mutate', 'seed']
         .forEach(key => { arp[key] = entry['arp_' + key]; });
     return { ...structuredClone(h.entries[h.at].recipe), arp };
+}
+
+/** Engine SynthSlot::setMono: the recipe on, in its place. */
+export function setSynthMono(id, slotUuid, mono) {
+    const entry = synthAt(id, slotUuid);
+    if (!entry) return false;
+    const h = historyOf(entry);
+    h.entries[h.at].recipe.voice_mode = mono ? 'mono' : 'poly';
+    apply(entry, h, false);
+    return true;
+}
+
+/* ---------- the keyboard's controls (docs/synth.md §7) ---------- */
+
+const controls = () => state.synthControls ||
+    (state.synthControls = { learning: '', bindings: { ...FACTORY_CONTROLS }, waiting: {} });
+
+/** `synthControls` of the published state. */
+export const synthControls = () => structuredClone(controls());
+
+export function setSynthLearn(target) {
+    const known = [...CONTROL_DIALS, ...CONTROL_BUTTONS].includes(target);
+    controls().learning = known ? target : '';
+    return known || !target;
+}
+
+export function clearSynthControl(target) {
+    const { bindings, waiting } = controls();
+    if (!(target in bindings)) return false;
+    delete bindings[target];
+    delete waiting[target];
+    return true;
+}
+
+export function resetSynthControls() {
+    state.synthControls = null;
+}
+
+/** For tests: the control `label` ("CC 20") is moved to `place`, 0 … 1.
+ * The mock has no keyboard: it learns, or stands where it was put. */
+export function moveMockControl(label, place) {
+    const c = controls();
+    if (c.learning) {
+        Object.keys(c.bindings).filter(t => c.bindings[t] === label)
+            .forEach(clearSynthControl);
+        c.bindings[c.learning] = label;
+        c.learning = '';
+        return;
+    }
+    const target = CONTROL_DIALS.find(t => c.bindings[t] === label);
+    if (target) c.waiting[target] = place;
 }
 
 /** Engine SynthSlot::setParam. */

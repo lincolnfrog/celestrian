@@ -199,6 +199,8 @@ export function deriveViewModel(state, opts = {}) {
         // The Car check (docs/mastering.md §2a): the speakers are
         // playing the car's version of the master, not the master.
         carCheck: !!state.carCheck,
+        // The keyboard's map onto the synth (docs/synth.md §7).
+        synthControls: state.synthControls || { learning: '', bindings: {}, waiting: {} },
         // Software input monitoring (Q20): the calibrated round trip in
         // ms at the device rate; null until one has been measured.
         monitorLatencyMs: perf.calibrated

@@ -420,6 +420,7 @@ function initApp() {
         onAddPlugin: lane.onAddPlugin,
         onAddSynth: lane.onAddSynth,
         onSynth: lane.onSynth,
+        onSynthControls: lane.onSynthControls,
         onRemoveChainSlot: lane.onRemoveChainSlot,
         onOpenPluginEditor: lane.onOpenPluginEditor,
 

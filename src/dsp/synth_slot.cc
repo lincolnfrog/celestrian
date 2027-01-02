@@ -21,21 +21,22 @@ struct Dial {
   const char* key;
   std::atomic<float> SynthDials::*value;
   float min, max;
+  bool whole = false;  // a name or a count
 };
 constexpr Dial kSynthParams[] = {
     {"level", &SynthDials::level_db, -24.0f, 12.0f},
     {"arp_on", &SynthDials::arp_on, 0.0f, 1.0f},
     {"arp_latch", &SynthDials::arp_latch, 0.0f, 1.0f},
-    {"arp_div", &SynthDials::arp_div, 0.0f, 8.0f},
-    {"arp_pat", &SynthDials::arp_pat, 0.0f, 5.0f},
+    {"arp_div", &SynthDials::arp_div, 0.0f, 8.0f, true},
+    {"arp_pat", &SynthDials::arp_pat, 0.0f, 5.0f, true},
     {"arp_gate", &SynthDials::arp_gate, 0.1f, 1.25f},
     {"arp_density", &SynthDials::arp_density, 0.15f, 1.0f},
     {"arp_swing", &SynthDials::arp_swing, 0.5f, 0.7f},
-    {"arp_rotate", &SynthDials::arp_rotate, 0.0f, 31.0f},
-    {"arp_octaves", &SynthDials::arp_octaves, 1.0f, 3.0f},
+    {"arp_rotate", &SynthDials::arp_rotate, 0.0f, 31.0f, true},
+    {"arp_octaves", &SynthDials::arp_octaves, 1.0f, 3.0f, true},
     {"arp_mutate", &SynthDials::arp_mutate, 0.0f, 1.0f},
-    {"arp_loop", &SynthDials::arp_loop, 0.0f, 2.0f},
-    {"arp_seed", &SynthDials::arp_seed, 0.0f, 65535.0f},
+    {"arp_loop", &SynthDials::arp_loop, 0.0f, 2.0f, true},
+    {"arp_seed", &SynthDials::arp_seed, 0.0f, 65535.0f, true},
 };
 
 /** The macro `key` names (m0 … m7), or −1. */
@@ -134,6 +135,31 @@ void SynthSlot::restorePersistentExtras(const juce::DynamicObject& in) {
   apply();
 }
 
+// ===== The dials by place =====
+
+float SynthSlot::place(const juce::String& key) const {
+  if (const int m = macroOf(key); m >= 0)
+    return engine.dials.macro[(size_t)m].load();
+  for (const auto& p : kSynthParams)
+    if (key == p.key)
+      return ((engine.dials.*p.value).load() - p.min) / (p.max - p.min);
+  return -1.0f;
+}
+
+void SynthSlot::setPlace(const juce::String& key, float place) {
+  float value = juce::jlimit(0.0f, 1.0f, place);
+  for (const auto& p : kSynthParams) {
+    if (key != p.key) continue;
+    value = p.min + value * (p.max - p.min);
+    if (p.whole) value = std::round(value);
+  }
+  setParam(key, value);
+}
+
+void SynthSlot::reseed() {
+  setParam("arp_seed", 1 + juce::Random::getSystemRandom().nextInt(65535));
+}
+
 // ===== The recipe =====
 
 const synth::SynthRecipe& SynthSlot::activeRecipe() const {
@@ -200,6 +226,12 @@ bool SynthSlot::selectVariation(int index) {
   now().variation = index;
   engine.setRecipe(activeRecipe());  // the knobs stay where they are
   return true;
+}
+
+void SynthSlot::setMono(bool mono) {
+  now().bank.recipe.mono = mono;
+  for (auto& v : now().bank.variations) v.recipe.mono = mono;
+  engine.setRecipe(activeRecipe());
 }
 
 void SynthSlot::mutate() {

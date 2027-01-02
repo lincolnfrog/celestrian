@@ -126,6 +126,7 @@ set(CELESTRIAN_SYNTH_SOURCES
     src/dsp/synth/calibrate.cc
     src/dsp/synth/materials.cc
     src/dsp/synth/recipe_compiler.cc
+    src/dsp/synth/cc_map.cc
 )
 
 # The engine: everything the app, the headless server and the unit tests
@@ -145,6 +146,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/engine/edit_facts.cc
     src/engine/take_service.cc
     src/engine/transport.cc
+    src/engine/synth_controls.cc
     src/engine/verbs.cc
     src/engine/map_edits.cc
     src/engine/audio_callback.cc
@@ -387,6 +389,7 @@ target_sources(CelestrianTests PRIVATE
     tests/synth_dsp_tests.cc
     tests/synth_arp_tests.cc
     tests/synth_slot_tests.cc
+    tests/synth_cc_tests.cc
     tests/midi_record_tests.cc
     tests/sequencer_tests.cc
     tests/bounce_tests.cc

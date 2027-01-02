@@ -12,6 +12,7 @@
 #include "audio_node.h"
 #include "clip_node.h"
 #include "dsp/car_check.h"
+#include "dsp/synth/cc_map.h"
 #include "dsp/synth_slot.h"
 #include "dsp/vst3_slot.h"
 #include "edit.h"
@@ -662,6 +663,21 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    * other flag clears first); `on` false disarms. A monitoring gesture:
    * not undoable, not persisted. */
   void setMidiArmed(const juce::String& uuid, bool on);
+  // --- The keyboard's knobs, faders and pads (docs/synth.md §7) ---
+  /** Moves the synth's dials as the hands have moved since the last call.
+   * The app calls it at 60 Hz, and every tick() does. They turn the synth
+   * of the armed track; armed on anything else, no event is theirs. */
+  void pumpControls();
+  /** The next control moved is bound to `target` (ControlTarget::key), or
+   * an empty string: to nothing. False for no such target. */
+  bool setSynthLearn(const juce::String& target);
+  /** Unbinds a target. False when nothing was bound to it. */
+  bool clearSynthControl(const juce::String& target);
+  /** Back to the factory map. */
+  void resetSynthControls();
+  /** Where the map is kept, a machine's and not a session's: read now, if
+   * there is one, and written at every change. */
+  void setControlMapFile(const juce::File& file);
   /** Software input monitoring (Q20): the clip renders its input
    * channels from the pre-record ring through its own rack, gate, gain
    * and pan, whether idle, armed or capturing. Not undoable; persisted
@@ -735,6 +751,16 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void retire(std::function<void()> deleter) override;
 
  private:
+  /** The synth the live keys play, and its track; nulls for none. */
+  std::pair<celestrian::AudioNode*, celestrian::dsp::SynthSlot*> armedSynth()
+      const;
+  void saveControlMap() const;
+  /** Tells the audio thread at once whether the keys are on a synth: for
+   * whatever moves the keys or changes a chain. */
+  void noteControlsLive();
+  /** `synthControls` of the published state. */
+  juce::var synthControlsVar() const;
+
   std::function<void()> on_session_loaded_;
 
   // Live MIDI: the OS-thread → audio-thread mailbox and the per-block
@@ -743,6 +769,11 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // the destructor does not unregister the MIDI callback, so the queue
   // must outlive the inputs that push into it.
   celestrian::MidiInputQueue midi_input_queue_;
+  // Beside it for the same reason: the synth's control map, asked by the
+  // drain of every event, and what it took.
+  celestrian::dsp::synth::ControlMap control_map_;
+  celestrian::ControlQueue control_queue_;
+  juce::File control_map_file_;
   juce::MidiBuffer live_midi_buffer_;
   // One slice's share of it, when a device block is longer than the
   // graph's ceiling (renderBlock); reserved alike.

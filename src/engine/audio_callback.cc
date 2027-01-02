@@ -125,9 +125,18 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
   // queue (engine_internal::kLiveMidiDrainBytes), so addEvent never
   // grows it here. Every event then joins the arrival history that
   // recording clips capture from — the note twin of the ring write.
+  // A knob, fader or pad mapped to the synth (docs/synth.md §7) is a hand
+  // on its dials, not something played: it goes to the message thread, so
+  // no take and no instrument ever hears it.
   live_midi_buffer_.clear();
   midi_input_queue_.drainTo(live_midi_buffer_, num_samples,
-                            juce::Time::getMillisecondCounterHiRes() * 0.001);
+                            juce::Time::getMillisecondCounterHiRes() * 0.001,
+                            [this](const juce::uint8* bytes, int size) {
+                              if (!control_map_.takes(bytes, size))
+                                return false;
+                              control_queue_.push(bytes, size);
+                              return true;
+                            });
   midi_history_.pushBlock(live_midi_buffer_, input_clock_);
 
   // --- The block ---

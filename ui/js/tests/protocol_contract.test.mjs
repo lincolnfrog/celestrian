@@ -225,6 +225,10 @@ const BOOL_CASES = [
                            },
                            args: s => [s.e, synthOf(s.e), -1] },
                          { before: withSynth, args: s => [s.e, synthOf(s.e), 1] }],
+    ['setSynthMono', { before: withSynth, args: s => [s.e, synthOf(s.e), true] },
+                     { args: s => [s.e, 'no-such-slot', true] }],
+    ['setSynthLearn', { args: () => ['m0'] }, { args: () => ['no-such-dial'] }],
+    ['clearSynthControl', { args: () => ['m0'] }, { args: () => ['no-such-dial'] }],
     ['openPluginEditor', { before: s => callNative('addPluginToChain', s.a, 'VST3-aurora-verb'),
                            args: s => [s.a, pluginOf(s.a)] },
                          { args: s => [s.a, eqOf(s.a)] }],
@@ -260,6 +264,7 @@ test('the mock answers true for a verb nothing can refuse, and a uuid for the ve
         setEffectScope: s => [s.a, true],
         setCarCheck: () => [true],
         scanPlugins: () => [],
+        resetSynthControls: () => [],
         nativeLog: () => ['a line'],
         renameProject: () => ['a name'],
     };
