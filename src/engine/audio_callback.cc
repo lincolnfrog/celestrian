@@ -174,6 +174,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
     }
   }
 
+  // THE LAST GUARD: whatever a node or a plugin did, the device and the
+  // meters (whose envelope a NaN would stick in) are handed audio.
+  for (int ch = 0; ch < master_outs; ++ch)
+    celestrian::dsp::silenceFaults(output_channel_data[ch], num_samples);
+
   // --- Master output monitor (transport VU meters) ---
   // The output buffers now hold exactly what reaches the device. A
   // per-sample rectified ENVELOPE FOLLOWER: smoothed RMS buries
@@ -267,11 +272,11 @@ void AudioEngine::renderBlock(const float* const* input_channel_data,
   pc.input_clock = input_clock_;
   const int64_t measured = measured_latency_samples_.load();
   const int out_reported = cached_output_latency_.load();
-  // THE MASTER BUS'S OWN DELAY (docs/master_bus.md §4): an enabled
-  // Finish on the root rack holds everything heard back by its
-  // lookahead, on top of the device — output-side latency, so it joins
-  // both compensations below.
-  const int master_latency = root_node->fxChain()->finishLatencySamples();
+  // THE MASTER BUS'S OWN DELAY (docs/master_bus.md §4): the root rack —
+  // an enabled Finish's lookahead, a master plugin's reported latency —
+  // holds everything heard back, on top of the device — output-side
+  // latency, so it joins both compensations below.
+  const int master_latency = root_node->fxChain()->totalLatencySamples();
   pc.input_latency = master_latency +
                      (int)celestrian::engine_internal::recordingLatency(
                          measured, cached_input_latency_.load(), out_reported);

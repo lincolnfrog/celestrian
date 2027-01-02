@@ -103,6 +103,11 @@ test.describe('Plugin chip states', () => {
         await consoleDrained(page);
         expect(asked.length).toBe(1);
 
+        // A slot id is the session file's word, whatever is in it.
+        await setFacts(page, { unsupported: true, missing: false, slot: 'a"]\\b' });
+        await expect(badge).toHaveText('no stereo');
+        await expect(chip).toHaveCount(1);
+
         // Back to running: the chip is plain again.
         await setFacts(page, { unsupported: false, missing: false });
         await expect(badge).toHaveText('');

@@ -226,6 +226,10 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   // refused (false) while a take is armed or capturing.
   bool saveSession(const juce::String& path);
   bool loadSession(const juce::String& path);
+  /** Why the last loadSession was refused, for the user to act on: the
+   * bundle's takes were recorded at a rate the device is not running at.
+   * Empty for every other outcome. */
+  const juce::String& loadRefusal() const { return load_refusal_; }
   /** Project-model save (docs/projects.md): the options carry the display
    * name, the template strip and the incremental mirror. Refused (false)
    * while a take is armed or capturing so serialization never races with
@@ -347,11 +351,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void scrubIncoherentGeometry(int64_t q, celestrian::Edit& inv);
   /** RE-LANDS every song written in a grid of its own (Sequence::grid —
    * the island had no Q) on the just-established Q: each length and fade
-   * × q / grid; a map over the song (its window domain the song's) lands
-   * with it, bounds and stored top where the song puts them
-   * (Sequence::rescalePosition). The songs and maps as they were ride
-   * `inv` — the entry of the take or import that established Q — as
-   * sequence and window riders, so its undo gives each back exactly. */
+   * × q / grid; a map over the song (its window domain the song's), or
+   * with no map a ↺ on the song in force, lands with it, bounds and
+   * stored top where the song puts them (Sequence::rescalePosition). The songs
+   * and maps as they were ride `inv` — the entry of the take or import that
+   * established Q — as sequence and window riders, so its undo gives each back
+   * exactly. */
   void relandSongs(int64_t q, celestrian::Edit& inv);
   /** Shrink one idle clip's content to an exact heap copy and retire the
    * old buffer with its reserved storage (take_storage.h). */
@@ -1276,11 +1281,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void applySetsIsland(celestrian::Edit& e, celestrian::Edit& inv,
                        uint32_t generation);
   /** Set the island (Q, zero) and keep every sequence musically true:
-   * Q → Q' rescales step lengths; Q → 0 (a delete that empties the
-   * island) keeps every song, written in the Q it leaves (Sequence::grid),
-   * each as it was captured into `inv.seq_riders`, and lets the root's
-   * anchor go. A take's undo sets the bare facts and carries its own
-   * riders (applyTake). */
+   * Q → Q' rescales step lengths, and a map or a ↺ placed on a song lands
+   * with it (as in relandSongs; what it was rides `inv.windows`); Q → 0 (a
+   * delete that empties the island) keeps every song, written in the Q it
+   * leaves (Sequence::grid), each as it was captured into `inv.seq_riders`, and
+   * lets the root's anchor go. A take's undo sets the bare facts and carries
+   * its own riders (applyTake). */
   void setIslandQuantum(int64_t q, int64_t zero, celestrian::Edit& inv,
                         uint32_t generation = 0);
   /** Reinstall the sequences an edit carries (Edit::seq_riders). */
@@ -1306,6 +1312,7 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   void persistCalibration(int64_t samples);
   void restoreCalibrationForCurrentDevice();
 
+  juce::String load_refusal_;        // loadRefusal()
   juce::String current_device_key_;  // empty when no device has started
   juce::File calibration_file_override_;
 

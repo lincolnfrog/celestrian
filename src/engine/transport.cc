@@ -188,7 +188,7 @@ juce::var AudioEngine::makePerfState() const {
   // What a take is placed by: the device's round trip plus the master
   // bus's own delay (audio_callback.cc, docs/master_bus.md §4).
   perf->setProperty("latencyCompensationSamples",
-                    (double)(root_node->fxChain()->finishLatencySamples() +
+                    (double)(root_node->fxChain()->totalLatencySamples() +
                              celestrian::engine_internal::recordingLatency(
                                  measured, cached_input_latency_.load(),
                                  cached_output_latency_.load())));

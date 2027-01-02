@@ -133,6 +133,9 @@
     --rail-w: calc(var(--rail-base) + var(--rail-indent) * var(--rail-depth, 0));
 
     font-size: 16px;
+    /* The browser's own parts — scrollbars, a <select>'s list, a range's
+       track — draw for a dark surface instead of flashing white. */
+    color-scheme: dark;
 }
 
 /* ===== 2. Base elements ===== */
@@ -159,6 +162,42 @@ button {
 button:hover { filter: brightness(1.12); }
 button:active { filter: brightness(0.92); box-shadow: inset 0 2px 4px rgba(0,0,0,.4); }
 button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+/* A disabled button does not answer the pointer: no lift, no press. */
+button:disabled { cursor: default; }
+button:disabled:hover { filter: none; }
+/* FLAT BUTTONS — the ones drawn with no face (a menu's rows, the dashed
+   "add" rows, a card's ✕, the outlined chips): the raised button's top
+   highlight belongs to its face, and on these it shows as a stray
+   hairline along the top edge. Each keeps its own look in its section;
+   only the bevel is dropped here. */
+.rail-btn.ungroup-btn,
+.rail-btn.delete-btn,
+.add-track-row-btn,
+#create-track-btn,
+.region-timing-reset,
+#project-menu .pm-item,
+#project-menu .pm-inline button,
+.creation-item,
+.creation-save-btn,
+.input-item,
+.fx-add,
+.fx-remove,
+.seq-start,
+.align-ref,
+.align-pol { box-shadow: none; }
+/* Keyboard focus wears the button's ring on every other control too
+   (the pickers, the text fields, the sliders, a disclosure's summary). */
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+/* A summary and the timing reset sit flush in boxes that clip or
+   scroll: their ring draws inside the edge, where it cannot be cut. */
+summary:focus-visible,
+.region-timing-reset:focus-visible { outline-offset: -2px; }
+
+::selection { background: rgba(232, 161, 60, 0.35); color: #fff; }
+::placeholder { color: var(--text-dim); opacity: 0.7; }
 
 .mono { font-family: var(--font-mono); }
 
@@ -551,6 +590,17 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     #transport { gap: 10px; }
     #transport .bar-btn { padding: 0 10px; }
     #project-menu-btn { max-width: 11ch; }
+}
+/* 800 CSS px is the window the app OPENS at: there the row was a few
+   pixels over, so the ⚙ hung off the right edge and the readout lost
+   its last digits. The bar closes up (edge padding, gaps, the zoom
+   buttons) and the odometer's own padding gives its digits the room. */
+@media (max-width: 860px) {
+    #transport { gap: 8px; padding: 10px 12px; }
+    #transport .brand { margin-right: 0; }
+    #transport .bar-btn { padding: 0 8px; }
+    #zoom-in-btn, #zoom-out-btn { padding: 0 8px; }
+    #odometer { padding: 6px 10px; }
 }
 @media (max-width: 680px) { #odometer .sub { display: none; } }
 @media (max-width: 560px) { #master-monitor { display: none; } }
@@ -958,7 +1008,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     background: transparent;
     border: 1px solid var(--map-amber-40);
     border-radius: 3px;
-    padding: 1px 5px;
+    padding: 3px 6px;   /* a 17px target: 13px was a sliver to hit */
     cursor: pointer;
     white-space: nowrap;
 }
@@ -1213,6 +1263,28 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     letter-spacing: 0.04em;
     white-space: nowrap;
 }
+/* A GROUP's foot is the fullest (sub · ● M S fx seq·NQ align ◎ ＋): once
+   its sequence names a length the row is some 25px over --rail-base
+   and the ＋ hangs past the rail's edge. It closes up instead — a
+   tighter gap, slimmer text chips, a shorter floor for the Q slot —
+   so the rail keeps its width and the lanes theirs. */
+.lane[data-kind="group"] .rail-foot { gap: 3px; }
+.lane[data-kind="group"] .rail-foot .rail-sub { min-width: 4ch; }
+.lane[data-kind="group"] .rail-foot .rail-btn.fx-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn { min-width: 28px; padding: 0 4px; }
+/* …and past that (a nested group's narrower rail, or "fx·2", "⟲ step 12"
+   and "aligned" all at once) the text chips give way inside the rail
+   rather than push the ＋ out of it: align first, then the sequence,
+   each ellipsized and still named in full by its tooltip. */
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn { flex-shrink: 1; }
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn { flex-shrink: 4; }
 /* Rail button base: the square 28px control voice shared by fold-out
    verbs on the rail (mute/solo/etc.). Specialized variants below
    (arm, delete, ungroup, input, fx, oneshot) override size and chrome. */
@@ -1306,6 +1378,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .lane-rail:hover .rail-btn.ungroup-btn,
 .lane-rail:hover .rail-btn.delete-btn { opacity: 0.7; }
+/* (.lane-rail so a focused glyph on a hovered rail still wins) */
+.lane-rail .rail-btn.ungroup-btn:focus-visible,
+.lane-rail .rail-btn.delete-btn:focus-visible { opacity: 1; }
 .rail-btn.ungroup-btn:hover { opacity: 1; color: var(--tape); }
 .rail-btn.delete-btn:hover { opacity: 1; color: #fff; background: var(--rec); border-radius: 6px; }
 .rail-btn.delete-btn:disabled { opacity: 0.12; background: none; color: var(--text-dim); }
@@ -1401,6 +1476,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     opacity: 1;
     color: var(--tape);
     border-color: var(--tape);
+    /* the quiet accent (LIT, above): .rail-btn.on's solid tape fill
+       would hide the tape-coloured label */
+    background: var(--panel-2);
 }
 
 /* IN-RAIL MENUS: the input picker's menu and the take list (its rows:
@@ -2983,6 +3061,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 #prefs-panel .ap-row button { flex: none; padding: 4px 10px; font-size: 0.75rem; }
+/* The device pickers share one label column, so their left edges line up. */
+#audio-device-host > label.ap-row > span:first-child { flex: 0 0 11ch; white-space: nowrap; }
 /* The calibration verdict: one line, ellipsized past its cap. */
 #prefs-panel #calibration-status {
     flex: 1 1 auto;
@@ -3006,6 +3086,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     text-align: left;
     color: var(--text);
 }
+/* …and the path itself still reads left to right: without the mark, the
+   rtl run moves a leading "/" to the END ("Users/me/Projects/") and a
+   trailing one to the START ("\C:", "— — not set"): a mark at each end. */
+#prefs-panel #projects-root::before,
+#prefs-panel #projects-root::after { content: "\200E"; }
 
 /* ===== 22. Loading overlay ===== */
 /* Boot splash (session.css is a render-blocking <link>, so these
@@ -3441,6 +3526,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     #master-monitor .vu .needle,
     .reps-layer .rep,
     .win-cursor,
+    .region-ov-cursor,
+    .reveal-cursor,
+    .rail-trim,
     #playhead { transition: none; }
     .rail-sub.recording,
     .rail-btn.arm-btn.recording,
@@ -3478,7 +3566,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     transition: opacity 120ms ease;
 }
 .rail-head .rail-btn.align-btn.quiet { opacity: 0; }
-.lane-rail:hover .rail-head .rail-btn.align-btn.quiet { opacity: 0.6; }
+.lane-rail:hover .rail-head .rail-btn.align-btn.quiet,
+.rail-head .rail-btn.align-btn.quiet:focus-visible { opacity: 0.6; }
 .rail-btn.align-btn.on {
     color: var(--cyan); border-color: var(--cyan); background: var(--panel-2);
 }

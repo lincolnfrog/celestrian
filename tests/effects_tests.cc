@@ -1,6 +1,7 @@
 #include <juce_core/juce_core.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../src/clip_node.h"
@@ -818,6 +819,15 @@ class EffectsTests : public juce::UnitTest {
                         "at the device's rate the bin holds the tone");
       expectLessThan(at_prepared_rate, at_device_rate - 0.1,
                      "read at the rate it was prepared at, it did not");
+
+      // What is no number never reaches the picture.
+      std::vector<float> broken(x.size(),
+                                std::numeric_limits<float>::quiet_NaN());
+      scope.capture(broken.data(), nullptr, (int)broken.size());
+      const juce::var dark =
+          scope.metadataVar(0.0f).getProperty("spectrum", {});
+      for (int b = 0; b < dsp::FxScope::kSpectrumBins; ++b)
+        expectEquals((double)dark[b], 0.0, "a faulty rack draws nothing");
 
       // A scope nobody prepared has no ring to read and stays so.
       dsp::FxScope unprepared;

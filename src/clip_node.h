@@ -152,6 +152,14 @@ class ClipNode : public AudioNode {
    * carry it. Any thread; consumed once. */
   void requestMidiSoundOff() { midi_sound_off_pending_.store(true); }
   double getSampleRate() const { return sample_rate; }
+  /** Message thread: an EMPTY clip has no recorded rate of its own and
+   * follows the device's; one with a take keeps the rate it was recorded
+   * at, whatever device runs now. */
+  void followRateWhileEmpty(double device_rate) {
+    if (device_rate > 0.0 && getIntrinsicDuration() <= 0) {
+      sample_rate = device_rate;
+    }
+  }
   /** The island cycle the slot's first take was performed against — the
    * modulus its display mark folds on (Q14); 0 for an island's first
    * take. Persisted. */
@@ -554,8 +562,9 @@ class ClipNode : public AudioNode {
   // it. NOT the transport (ProcessContext::is_playing); render needs
   // both. Down while a take is armed or live and on an empty clip.
   std::atomic<bool> is_playing{false};
-  // Hz, fixed at construction: published as `sampleRate`, and the length
-  // of the empty placeholder.
+  // Hz, the rate the content was recorded at (followRateWhileEmpty):
+  // published as `sampleRate`, written to the take's WAV, and the length
+  // of the empty placeholder. Message thread.
   double sample_rate;
 
   /** An empty clip's audio content: one zeroed second. Never zero-sized:
@@ -795,15 +804,10 @@ class ClipNode : public AudioNode {
   // channel's dry content at the ghost clock, blended into the scratch
   // pair. Sized for the block ceiling at construction, like the pair.
   mutable std::vector<float> fx_ghost_;
-  // The most content and live events renderMidi takes in one block (a
-  // denser block drops the rest), and the most it then hands
-  // render_midi_: those, a note-off for every note the content had
-  // sounding — carried into the block or struck in it — and one
-  // sound-off pair per channel. render_midi_ is reserved for that at
-  // construction, so no block grows it.
-  static constexpr int kMaxBlockEvents = 4096;
-  static constexpr int kMaxRenderMidiEvents =
-      2 * kMaxBlockEvents + HeldNotes::kMaxHeld + 2 * kMidiChannels;
+  // The most content and live events renderMidi takes in one block;
+  // render_midi_ is reserved at construction for all it can then hold
+  // (kMaxRenderMidiEvents, midi_sequence.h).
+  static constexpr int kMaxBlockEvents = kMaxBlockMidiEvents;
   // MIDI render state: the block's events, the notes the content has
   // sounding, whether content ran last block, and the storage position
   // the next run should continue from (−1 = none; a jump is a

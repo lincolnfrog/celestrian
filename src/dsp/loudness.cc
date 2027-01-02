@@ -53,7 +53,7 @@ void setKWeighting(std::array<Biquad, 2>& k, double sr) {
   {
     const double f0 = 1681.974450955533, gain_db = 3.999843853973347;
     const double q = 0.7071752369554196;
-    const double K = std::tan(kPi * f0 / sr);
+    const double K = std::tan(kPi * std::min(f0, 0.45 * sr) / sr);
     const double Vh = std::pow(10.0, gain_db / 20.0);
     const double Vb = std::pow(Vh, 0.4996667741545416);
     k[0].setCoefficients(Vh + Vb * K / q + K * K, 2.0 * (K * K - Vh),
@@ -62,7 +62,7 @@ void setKWeighting(std::array<Biquad, 2>& k, double sr) {
   }
   {
     const double f0 = 38.13547087602444, q = 0.5003270373238773;
-    const double K = std::tan(kPi * f0 / sr);
+    const double K = std::tan(kPi * std::min(f0, 0.45 * sr) / sr);
     const double a0 = 1.0 + K / q + K * K;
     // The standard leaves this numerator unnormalized (1, −2, 1).
     k[1].setCoefficients(a0, -2.0 * a0, a0, a0, 2.0 * (K * K - 1.0),
@@ -227,8 +227,10 @@ void LoudnessMeter::process(const float* l, const float* r, int n) {
   const bool stereo = r != nullptr;
   stereo_seen_ = stereo_seen_ || stereo;
   for (int i = 0; i < n; ++i) {
-    const float xl = l[i];
-    const float xr = stereo ? r[i] : xl;
+    // A float file may hold NaN or ±Inf: read as silence, or one such
+    // sample would be the whole report.
+    const float xl = soundOrSilence(l[i]);
+    const float xr = stereo ? soundOrSilence(r[i]) : xl;
 
     // Loudness: K-weighted power of both channels; a mono piece is the
     // pair it is heard as.

@@ -353,6 +353,14 @@ have landed: one the landing leaves off the new grid (a window 1.5Q
 long lands 1.5 of the take's Q long, which drifts against it) is
 scrubbed, and the take's undo gives it back as drawn.
 
+**What is placed on a song rides it through every move of Q** — the
+first take's, a definer's re-trim, a hand-off: maps as above, and a ↺
+set on a group's song with no map drawn (`relandSongMap`, from both
+`relandSongs` and `setIslandQuantum`). Each rides the edit's inverse as
+a window rider, applied after the grid moves back, so undo restores it
+exactly. The one map that stays is the edit's own: a re-trim has just
+written it, and its period is the new Q.
+
 **A track template's song lands in the song grid** (S14). Its steps
 are Q counts, captured in the Q the song is written in — the island's,
 or on an island with no Q the song's own grid — and an insert lands

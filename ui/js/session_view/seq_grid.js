@@ -232,6 +232,7 @@ function buildStart(row, lane) {
     });
     start.addEventListener('click', () => {
         const l = row._lane;
+        if (!l.editable) return;
         ctx.cb.onSetSequence(l.ownerId, {
             steps: [{ name: 'A',
                       len: Math.round(l.innerCycleQ * row._quantum) }],
@@ -321,8 +322,9 @@ function successorPip(row, s, i) {
 }
 
 /** ⟲ — THE STEP AUDITION (§11.2): the song folds to this step — audition
- * it, or arm a track and record into it. Monitoring, so not undoable. A
- * locked grid can still stop the step that is looping. */
+ * it, or arm a track and record into it. Monitoring, so not undoable. Not
+ * on a locked grid, to stop either: the engine keeps the frame a take is
+ * being played against (AudioEngine::auditionStep). */
 function loopPip(row, lane, i) {
     const looping = lane.auditionStep === i;
     const loop = el('button', 'seq-loop mono', {
@@ -336,8 +338,8 @@ function loopPip(row, lane, i) {
     loop.addEventListener('click', e => {
         e.stopPropagation();
         const l = row._lane;
-        if (!l.editable && l.auditionStep !== i) return;
-        ctx.cb.onAuditionStep(l.ownerId, looping ? -1 : i);
+        if (!l.editable) return;
+        ctx.cb.onAuditionStep(l.ownerId, l.auditionStep === i ? -1 : i);
     });
     return loop;
 }
@@ -396,7 +398,8 @@ function resizeGrip(row, i) {
                 (health.blowup ? ' ⚠' : '') + (health.drift ? ' ↯' : ''));
         },
         onEnd: e => {
-            if (e && liveLenQ !== startLenQ) {
+            // A step deleted under the drag (an undo) has no length to set.
+            if (e && liveLenQ !== startLenQ && row._lane.steps[i]) {
                 commit(row, p => {
                     p.steps[i].len = Math.round(liveLenQ * row._quantum);
                 });
@@ -430,6 +433,7 @@ function renameStep(row, cell, i) {
  * sequence. */
 function deleteStep(row, i) {
     const lane = row._lane;
+    if (!lane.editable || !lane.steps[i]) return;
     if (lane.steps.length <= 1) {
         ctx.cb.onSetSequence(lane.ownerId, null);
         return;
@@ -474,7 +478,11 @@ function buildPadRow(row, child, ci, cols, place) {
         pad.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
             e.preventDefault();
-            beginPaint(row, !child.gates[i]);
+            // The gate as it is NOW: the row this pad was built from is a
+            // poll old, and the press before this one may have flipped it.
+            const now = row._lane.children.find(x => x.id === child.id);
+            if (!now || !row._lane.editable) return;
+            beginPaint(row, !now.gates[i]);
             paintPad(row, child.id, i, row._paint);
         });
         pad.addEventListener('pointerenter', e => {
@@ -623,9 +631,17 @@ function healthBadges(row, lane) {
             textContent: 'snap to ' + fmtQ(targetQ) + 'Q',
             title: 'Resize step ' + (lane.steps[i].name || String(i + 1)) +
                 ' ' + why });
-        fix.addEventListener('click', () => commit(row, p => {
-            p.steps[i].len = Math.round((lane.steps[i].lenQ + delta) * row._quantum);
-        }));
+        fix.addEventListener('click', () => {
+            // Judged again on the song as it is now: an edit since this
+            // was drawn may have moved its length already.
+            const live = row._lane;
+            const by = targetQ - live.totalQ;
+            const at = by !== 0 ? snapStep(live, by) : -1;
+            if (at < 0) return;
+            commit(row, p => {
+                p.steps[at].len = Math.round((live.steps[at].lenQ + by) * row._quantum);
+            });
+        });
         nodes.push(fix);
     };
     if (h.blowup) {
@@ -706,7 +722,10 @@ function openNextPopover(row, trigger, i) {
         textContent: 'after ' + label(i) + ' →' }));
     const current = candidatesOf(lane, i);
     const write = list => {
-        const n = lane.steps.length;
+        const n = row._lane.steps.length;
+        // The program lost a step while the popover was open: its lines
+        // name steps by index, so none of them can be trusted.
+        if (n !== lane.steps.length) { closePopover(); return; }
         const canonical = list.length === 1 && list[0].to === (i + 1) % n &&
                           list[0].w === 1;
         commit(row, p => {

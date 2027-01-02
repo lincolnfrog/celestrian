@@ -287,7 +287,7 @@ test('the mock answers the project and template listings as values', async () =>
     const s = await scene();
     const info = await callNative('getProjectInfo');
     assert.deepEqual(Object.keys(info).sort(),
-        ['born', 'id', 'name', 'projectsRoot', 'trackTemplatesRoot']);
+        ['born', 'id', 'name', 'openRefusal', 'projectsRoot', 'trackTemplatesRoot']);
     await callNative('saveProjectNow');
     await callNative('saveTrackTemplate', s.a, 'Mic');
     for (const [listing, keys] of [

@@ -111,11 +111,13 @@ class FxFinish {
   float trimCeiling() const { return trim_ceiling_.load(); }
 
   // --- The bounce's two passes (master_bus.md §5) ---
-  /** Start measuring: the live adaptive state is set aside and the
-   * integrated loudness / band energies of the input accumulate. */
+  /** Start measuring: the live adaptive state is set aside, everything
+   * that remembers the live input starts over (the file does not depend
+   * on what played before it), and the integrated loudness / band
+   * energies of the input accumulate. */
   void beginMeasure();
-  /** Hold Level and Tone at what the measurement found (what they were,
-   * when it heard nothing over the gate). */
+  /** Hold Level and Tone at what the measurement found (neutral, when it
+   * heard nothing over the gate). */
   void freezeFromMeasure();
   /** Back to the live follower, exactly as beginMeasure found it. */
   void endFreeze();
@@ -160,6 +162,7 @@ class FxFinish {
   Adaptive live_;
   Adaptive set_aside_;
   double gate_ms_ = 0.0;
+  double set_aside_gate_ms_ = 0.0;
   bool heard_ = false;  // the last block counted something over the gate
   std::array<float, kToneBands> tone_applied_db_{};
   bool tone_dirty_ = true;

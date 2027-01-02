@@ -576,20 +576,18 @@ records nothing).
   finds the node in the next state.
 **Engine — open.**
 
-- [ ] **A first take under a map still in use while the island has no
-  Q** — a group's window drawn before any take, or a step audition (the
-  root's included, and one the cued-step auto-target engages): the
-  engine arms the take on the FOLDED clock, the mock on the real one, so
-  the take's origin and the island zero differ by whole map passes.
-  Proposed: with no Q, no map is in use (the root's rule, extended to
-  every map), or arm an island's first take on the unfolded clock.
-  Done: one rule, pinned, the mock in step, a differential journey.
-- [ ] **A designated definer's re-trim that changes Q re-lands the
-  songs, but a window drawn over a song stays in samples.** Done: the
-  window re-lands with its song, as it does at a first take.
-- [ ] **A group's ↺ set at a song position with no window** does not
-  move when its song re-lands. Done: it rides the song like a window
-  drawn over it.
+- [x] **A first take under a map still in use while the island has no
+  Q** — a group's window drawn before any take, or a step audition.
+  BUILT (2026-12-31): an island's first take arms on the unfolded clock,
+  as the mock's does, so its origin is the island zero
+  (`ClipNode::armEvaluate`; `take/first-under-a-group-window`).
+- [x] **A designated definer's re-trim that changes Q re-lands the
+  songs, but a window drawn over a song stays in samples.** BUILT
+  (2026-12-31): the window lands with its song, as at a first take
+  (`relandSongMap` from `setIslandQuantum`).
+- [x] **A group's ↺ set at a song position with no window** does not
+  move when its song re-lands. BUILT (2026-12-31): it rides the song
+  like a window drawn over it.
 
 - [x] **The cancel of an ARMED take can race the block that starts
   it**: both threads checked `Armed` and then stored. BUILT
