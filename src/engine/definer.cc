@@ -95,6 +95,14 @@ bool hasActiveGeometryOutside(const AudioNode& node, const AudioNode* exclude) {
   return false;
 }
 
+/** Does `node` play a song — or gates on air, whose song is being
+ * written (Sequencer Record)? */
+bool carriesSong(const AudioNode& node) {
+  const auto* stack = dynamic_cast<const StackNode*>(&node);
+  return stack != nullptr &&
+         (stack->activeSequence() != nullptr || stack->liveGates() != nullptr);
+}
+
 }  // namespace
 
 StackNode* definerStack(StackNode& root) {
@@ -110,13 +118,12 @@ bool isDefinerTarget(const StackNode& root, const AudioNode& node) {
     if (node.getIntrinsicDuration() <= 0) return false;
   } else {
     const auto* stack = dynamic_cast<const StackNode*>(&node);
-    if (stack == nullptr || stack->activeSequence() != nullptr ||
-        !isOneTakeStack(*stack)) {
+    if (stack == nullptr || carriesSong(*stack) || !isOneTakeStack(*stack)) {
       return false;
     }
   }
   const auto remaps_time = [](const AudioNode& ancestor) {
-    return ancestor.isLoopWindowActive() || ancestor.activeSequenceLen() > 0 ||
+    return ancestor.isLoopWindowActive() || carriesSong(ancestor) ||
            ancestor.periodFromContext();
   };
   return nearestAncestor(node, remaps_time, &root) == nullptr;
@@ -151,13 +158,12 @@ Graft graftOf(StackNode& root, const std::vector<ClipNode*>& targets) {
   auto* group = sole != nullptr ? dynamic_cast<StackNode*>(sole->getParent())
                                 : dynamic_cast<StackNode*>(d);
   if (group == nullptr || group == &root) return {};
-  if (group->activeSequence() != nullptr || group->periodFromContext()) return {};
+  if (carriesSong(*group) || group->periodFromContext()) return {};
   for (const auto& child : group->ownedChildren()) {
     if (child->periodFromContext()) return {};
   }
   const auto remaps_time = [](const AudioNode& a) {
-    return a.isLoopWindowActive() || a.activeSequenceLen() > 0 ||
-           a.periodFromContext();
+    return a.isLoopWindowActive() || carriesSong(a) || a.periodFromContext();
   };
   if (nearestAncestor(*group, remaps_time) != nullptr) return {};
   for (const ClipNode* target : targets) {

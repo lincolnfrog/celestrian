@@ -167,6 +167,12 @@ inline Received receivedAt(const AudioNode& node, int64_t t,
         child.frame_top = O;
       }
     }
+    // A one-shot of a song being written has no cycle to come round on
+    // (StackNode::soundsOnce).
+    const AudioNode& next = i > 0 ? *chain[i - 1] : node;
+    if (stack->liveGates() != nullptr && StackNode::soundsOnce(next, O)) {
+      child.context_cycle = kOpenEndedCycle;
+    }
     r.clock = clock;
     r.scope = child;
   }

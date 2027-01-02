@@ -35,7 +35,7 @@
 
 import { singleSegment, mapActive, mapOffset } from '../time_map.js';
 import { lcm, posMod } from '../math_utils.js';
-import { activeSeqLen, auditionMapOf } from './seq_query.js';
+import { activeSeqLen, auditionMapOf, isOnAir } from './seq_query.js';
 
 export const ROOT_ID = 'mock-root';
 
@@ -295,16 +295,19 @@ function geometryInUseOutside(node, exclude) {
     return (node.nodes || []).some(c => geometryInUseOutside(c, exclude));
 }
 
+/** Engine definer.cc carriesSong: a song plays here, or is being written. */
+export const carriesSong = n => activeSeqLen(n) > 0 || isOnAir(n);
+
 /** Engine isDefinerTarget: may Q be handed to `node`? */
 export function isDefinerTarget(node) {
     if (node === state.root || node.periodSource === 'context' || takeLive(node)) return false;
     if (node.type === 'clip') {
         if (!(takeLength(node) > 0)) return false;
-    } else if (activeSeqLen(node) > 0 || !isOneTakeStack(node)) {
+    } else if (carriesSong(node) || !isOneTakeStack(node)) {
         return false;
     }
     return !ancestorsOf(node).some(a => a !== state.root &&
-        (activeMapOf(a) || activeSeqLen(a) > 0 || a.periodSource === 'context'));
+        (activeMapOf(a) || carriesSong(a) || a.periodSource === 'context'));
 }
 
 /** Engine holdsAllCommittedContent. */

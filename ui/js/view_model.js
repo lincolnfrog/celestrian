@@ -23,6 +23,7 @@ import { resolveFrame, rootSongTop } from './vm/frame.js';
 import { buildSeqRow, rootSeqChip, attachSeqDims, attachFrameHealth }
     from './vm/sequence_rows.js';
 import { fxRow } from './vm/lane_common.js';
+import { livePhaseOf, keepsQ } from './sequence_program.js';
 import { pushLane } from './vm/lanes.js';
 
 export { findNodeInTree, committedClip, subtreeHasCommitted }
@@ -87,6 +88,7 @@ export function deriveViewModel(state, opts = {}) {
     const { qEstablished, frameZero } = frame;
 
     const lanes = [];
+    const qLocked = facts.anyTakeActive || keepsQ(state);
     /** @type {LaneContext} (vm/lane_common.js) */
     const ctx = Object.freeze({
         lanes,
@@ -105,7 +107,7 @@ export function deriveViewModel(state, opts = {}) {
         defSelEndQ: definer.defSelEndQ,
         definerIds: definer.definerIds,
         trimCompany: definer.trimCompany,
-        definerIdle: qEstablished && !facts.anyTakeActive,
+        definerIdle: qEstablished && !qLocked,
         mapEditsLocked: facts.anyTakeActive,
         maxDepth: opts.maxDepth ?? 8,
         fxOpen: opts.fxOpen || null,
@@ -130,7 +132,8 @@ export function deriveViewModel(state, opts = {}) {
         ? (rootSongTop(state) - frameZero) / quantum : 0;
     const song = publishedSequence(state);
     if (song && !song.bypassed) {
-        attachSeqDims(lanes, 0, lanes.length, nodes, song, quantum, rootAnchorQ);
+        attachSeqDims(lanes, 0, lanes.length, nodes, song, quantum, rootAnchorQ,
+                      frame.cycleQ);
     }
     // The root has no rail: its grid is the FIRST row, over the
     // top-level tracks, and the master rack's fx row sits above that
@@ -145,6 +148,7 @@ export function deriveViewModel(state, opts = {}) {
             qEstablished,
             innerCycleQ: frame.intrinsicCycleQ,
             editable: !facts.anyRecording,
+            taking: facts.anyTakeActive,
             anchorQ: rootAnchorQ,
             songGrid,
         }));
@@ -212,10 +216,12 @@ export function deriveViewModel(state, opts = {}) {
         // count, the song's chip facts (rootSeqChip) and its audition
         // brackets — the root has no lane to carry them.
         rootId,
+        qLocked,                            // no edit may change Q now
         rootGain: typeof state.gain === 'number' ? state.gain : 1,
         rootFxCount: state.effects && Array.isArray(state.effects.chain)
             ? state.effects.chain.filter(s => s.enabled).length : 0,
         rootSeq: rootSeqChip(state, nodes, quantum),
+        rootSongWaiting: livePhaseOf(state) === 'waiting',
         rootWindow: frame.rootWindow,
     };
 }

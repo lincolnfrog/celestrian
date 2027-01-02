@@ -36,6 +36,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
   // The reclaimer's epoch (retire()), and who runs the blocks
   // (blocksRunElsewhere).
   callback_count_.fetch_add(1);
+  if (num_samples > largest_block_samples_.load(std::memory_order_relaxed)) {
+    largest_block_samples_.store(num_samples, std::memory_order_relaxed);
+  }
   callback_thread_.store(juce::Thread::getCurrentThreadId(),
                          std::memory_order_relaxed);
 

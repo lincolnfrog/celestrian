@@ -1386,6 +1386,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .rail-btn.seq-btn.bypassed { color: var(--text-dim); }
 .rail-btn.seq-btn.bypassed,
 #root-seq-btn.bypassed { text-decoration: line-through; }
+.rail-btn.seq-btn.writing,
+#root-seq-btn.writing { color: var(--record-hi); border-color: var(--record-hi); }
 .rail-btn.seq-btn.looping,
 #root-seq-btn.looping { color: var(--cyan); border-color: var(--cyan); }
 .rail-btn.seq-btn.drift::after,
@@ -3116,6 +3118,31 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--map-amber);
 }
 .lane-seq.bypassed .seq-rail-label { color: var(--text-dim); }
+/* SEQUENCER RECORD (§17): the switch beside the label, in the record
+   red the arm buttons light in; the live column wears the same red. */
+.seq-rail-label { gap: 10px; }
+.seq-record {
+    width: auto;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--text-dim);
+}
+.seq-record:hover:not(:disabled) { color: var(--record-hi); border-color: var(--record-hi); }
+.seq-record.on {
+    color: #fff;
+    background: var(--record);
+    border-color: var(--record-hi);
+}
+.seq-waiting {
+    margin-left: 10px;
+    padding: 6px 12px;
+    font-size: 0.7rem;
+    color: var(--record-hi);
+}
 .seq-body {
     background: var(--panel);
     border-radius: 12px;
@@ -3125,7 +3152,12 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     display: flex;
     flex-direction: column;
     gap: 4px;
+    --seq-gap: 4px;  /* between columns */
 }
+/* A long song: hairline gaps, and cells as narrow as their time. */
+.seq-body.dense { --seq-gap: 1px; }
+.seq-body.dense .seq-hcell:not(.live) { padding-left: 0; padding-right: 0; }
+.seq-body.dense .seq-pad { padding: 0; min-width: 0; border-radius: 2px; }
 .lane-seq.locked .seq-body { opacity: 0.55; pointer-events: none; }
 /* Rows position their cells ABSOLUTELY by time percent (the pct()
    idiom) — flex would skew step boundaries by per-cell padding. */
@@ -3207,6 +3239,18 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     display: flex;
 }
 .seq-col.playing .seq-pad { outline: 1px solid var(--map-amber-40); }
+/* While the song is written: the steps behind are the record of it, the
+   live column is what is played. */
+.lane-seq.writing .seq-hcell:not(.live),
+.lane-seq.writing .seq-col:not(.live) { opacity: 0.55; pointer-events: none; }
+.seq-hcell.live {
+    border-color: var(--record-hi);
+    box-shadow: inset 0 -12px 16px -14px var(--record-hi);
+}
+.seq-hcell.live .seq-hname,
+.seq-hcell.live .seq-hlen { color: var(--record-hi); cursor: default; text-decoration: none; }
+.seq-col.live .seq-pad { cursor: pointer; }
+.seq-col.live .seq-pad:hover { border-color: var(--record-hi); }
 .seq-pad {
     flex: 1;
     height: 24px;
@@ -3223,6 +3267,12 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
                 inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .lane-seq.bypassed .seq-pad.on { filter: saturate(0.25) brightness(0.8); }
+/* Pressed, and landing on the next bar line. */
+.seq-pad.landing { animation: pad-landing 0.5s ease-in-out infinite alternate; }
+@keyframes pad-landing {
+    from { outline: 2px solid transparent; }
+    to { outline: 2px solid var(--record-hi); }
+}
 .seq-foot {
     display: flex;
     align-items: center;
@@ -3239,8 +3289,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .seq-total { color: var(--amber-bright); }
 .seq-lock { color: var(--record-hi); }
-/* The footer's two verbs: append a step, bypass the sequence. */
+.seq-held { color: var(--map-amber); }
+/* The footer's verbs: play from the top, append a step, bypass the
+   sequence. */
 .seq-addstep,
+.seq-from-top,
 .seq-bypass {
     width: auto;
     padding: 1px 8px;
@@ -3250,6 +3303,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .seq-addstep { color: var(--text-dim); }
 .seq-addstep:hover { color: var(--map-amber); border-color: var(--map-amber); }
 .seq-bypass { color: var(--cyan); }
+.seq-from-top { color: var(--map-amber); }
 .seq-start {
     width: auto;
     align-self: flex-start;
@@ -3451,6 +3505,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     .win-dim,
     .teleport-flash,
     .seq-dim { animation: none; }
+    .seq-pad.landing { animation: none; outline: 2px solid var(--record-hi); }
 }
 
 /* ---------------------------------------------------------------------

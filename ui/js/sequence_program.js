@@ -13,8 +13,8 @@
  * and a return to step 0, the program is that loop. Otherwise the
  * sequence is a RADIO — no period, root only (S12) — unrolled to
  * MAX_VISITS, after which it repeats. A periodic walk plays each step
- * at most once, and a sequence holds at most 64 steps
- * (Sequence::kMaxSteps), so it closes long before that horizon.
+ * at most once, and a sequence holds at most as many steps as that
+ * (Sequence::kMaxSteps), so it closes within that horizon.
  *
  * The second half reads a PUBLISHED sequence (a node's or the root
  * state's `sequence` metadata); it has no C++ twin and no golden.
@@ -174,11 +174,34 @@ export function sequenceTotalSamples(s) {
 }
 
 /** The ACTIVE sequence length of a holder in samples — the period law's
- * `seqLen` (docs/sequencer.md §2). 0 with no sequence, or a bypassed
- * one. */
+ * `seqLen` (docs/sequencer.md §2). 0 with no sequence, a bypassed one,
+ * or one on air (§17): its stack plays the jam. */
 export function activeSequenceSamples(holder) {
     const s = publishedSequence(holder);
-    return s && !s.bypassed ? sequenceTotalSamples(s) : 0;
+    return s && !s.bypassed && !s.live ? sequenceTotalSamples(s) : 0;
+}
+
+/** Where a holder stands with SEQUENCER RECORD (§17): 'waiting' for its
+ * first take, 'writing' its song, 'holding' the last step now that Record
+ * is off — or '' when the song plays (or there is none). */
+export function livePhaseOf(holder) {
+    if (holder && holder.songWaiting) return 'waiting';
+    return (holder && holder.sequence && holder.sequence.live) || '';
+}
+
+/** Is a song being written — or waited for — on `holder` or a stack
+ * beneath it? Its own song, and every one above it, then takes no edit. */
+export function songWrittenUnder(holder) {
+    const live = livePhaseOf(holder);
+    return live === 'waiting' || live === 'writing' ||
+        ((holder && holder.nodes) || []).some(songWrittenUnder);
+}
+
+/** Is a song of `holder`'s tree being written? Q then stands: the song's
+ * lines and lengths are measured in it (engine yieldToNewQ). */
+export function keepsQ(holder) {
+    return livePhaseOf(holder) === 'writing' ||
+        ((holder && holder.nodes) || []).some(keepsQ);
 }
 
 /** The step a published sequence auditions (§11.2), or −1. */
@@ -194,5 +217,5 @@ export function auditionStepOf(s) {
  */
 export function isAuditionWindow(holder) {
     const s = holder && holder.sequence;
-    return !!s && !s.bypassed && auditionStepOf(s) >= 0;
+    return !!s && !s.bypassed && !s.live && auditionStepOf(s) >= 0;
 }

@@ -12,6 +12,7 @@ import {
 import { effectiveCycle } from './cycles.js';
 import { recView, growRecordingClips } from './recording.js';
 import { reframeHistory } from './undo.js';
+import { endHeldSong, endPerformance } from './song_record.js';
 
 export { transport, DEFAULT_SAMPLES_PER_TICK };
 
@@ -23,6 +24,7 @@ export const SIMULATED_SAMPLES_PER_SECOND =
     DEFAULT_SAMPLES_PER_TICK * (1000 / POLL_INTERVAL_MS);
 
 export function togglePlayback() {
+    if (state.isPlaying) endPerformance();
     state.isPlaying = !state.isPlaying;
     transport.running = state.isPlaying;
     return true;
@@ -69,6 +71,7 @@ export function advanceBy(samples) {
  * and when. The history is re-framed with the island. */
 export function seekTransport(deltaSamples, atClock) {
     if (recView.active || takeLive()) return false;
+    if (!endHeldSong()) return false;
     let phase = Math.round(Number(deltaSamples) || 0);
     if (Number.isFinite(atClock)) phase -= state.masterPos - Math.round(atClock);
     if (phase !== 0) {

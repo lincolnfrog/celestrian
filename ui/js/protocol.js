@@ -188,6 +188,15 @@ export const BRIDGE_METHODS = [
     { name: 'setSequence', params: ['uuid', 'sequence', 'zero?'], returns: 'bool — the song changed' },
     { name: 'toggleSequence', params: ['uuid'], returns: "bool — the song's bypass flipped" },
     { name: 'auditionStep', params: ['uuid', 'step'], returns: 'bool — the step loops (−1: the loop is released)' },
+    // SEQUENCER RECORD (docs/sequencer.md §17): while it is on, a pad
+    // pressed lands on the next bar line and writes a step there, and a
+    // take opens one. The published sequence then carries `live`
+    // ('writing', or 'holding' once Record is off and the last step goes
+    // on sounding) and `landing`, the children about to switch; a stack
+    // still waiting for its first take publishes `songWaiting`.
+    { name: 'setSequenceRecord', params: ['uuid', 'on', 'zero?'], returns: 'bool — Record switched' },
+    { name: 'pressPad', params: ['uuid', 'childUuid', 'on'], returns: 'bool — the pad lands on the next bar line' },
+    { name: 'playSequence', params: ['uuid'], returns: 'bool — the song plays from its top' },
 
     // Inputs. getInputList answers only the ACTIVE input channels, in
     // callback order: the index handed to setNodeInput IS the audio

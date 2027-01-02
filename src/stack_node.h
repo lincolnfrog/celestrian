@@ -8,6 +8,7 @@
 
 #include "audio_node.h"
 #include "dsp/source_trim.h"
+#include "live_song.h"
 #include "sequence.h"
 
 namespace celestrian {
@@ -229,8 +230,10 @@ class StackNode : public AudioNode {
   }
   bool isSequenceBypassed() const { return sequence_bypassed_.load(); }
   void setSequenceBypassed(bool b) { sequence_bypassed_.store(b); }
-  /** The sequence iff it is ACTIVE: present, non-empty, not bypassed. */
+  /** The sequence iff it is ACTIVE: present, non-empty, not bypassed, and
+   * not on air (the stack then plays its live gates, liveGates). */
   const Sequence* activeSequence() const {
+    if (live_gates_.load() != nullptr) return nullptr;
     if (sequence_bypassed_.load()) return nullptr;
     const Sequence* s = sequence_.load();
     return (s != nullptr && s->total > 0) ? s : nullptr;
@@ -238,6 +241,32 @@ class StackNode : public AudioNode {
   int64_t activeSequenceLen() const override {
     const Sequence* s = activeSequence();
     return s != nullptr ? s->total : 0;
+  }
+
+  // --- SEQUENCER RECORD (sequencer.md §17) ---
+  // While the gates are on air the stack is the jam to everything that
+  // asks for its period, its map or its song: the song being written has
+  // no end yet. The state is the message thread's; the audio thread reads
+  // the gates alone. Neither is saved.
+  SongRecord songRecord() const { return song_record_; }
+  void setSongRecord(SongRecord state) { song_record_ = state; }
+  /** The gates on air; null = none. Either thread. */
+  const LiveGates* liveGates() const { return live_gates_.load(); }
+  /** Swap in `fresh` (heap-owned, or null); returns the OLD pointer, which
+   * the caller must retire. */
+  const LiveGates* exchangeLiveGates(const LiveGates* fresh) {
+    return live_gates_.exchange(fresh);
+  }
+  /** Does `child`, a direct child, sound ONCE under gates on air? A
+   * one-shot placed at or after the song's top `origin` is a part of the
+   * song being written, which has no end to come round at; an older one
+   * goes on repeating with the jam. Either thread. */
+  static bool soundsOnce(const AudioNode& child, int64_t origin) {
+    const bool committed = child.getNodeType() == NodeType::Stack
+                               ? child.isAnchored()
+                               : child.getIntrinsicDuration() > 0;
+    return committed && child.periodFromContext() &&
+           child.origin_samples.load() >= origin;
   }
 
   // --- THE STEP AUDITION (sequencer.md §11.2) ---
@@ -349,6 +378,7 @@ class StackNode : public AudioNode {
   struct ScopeFacts {
     timing::TimeMap map;            // the active map (none = no window)
     const Sequence* seq = nullptr;  // the active sequence
+    const LiveGates* live = nullptr;  // the gates on air (then no seq)
     int64_t origin = 0;             // the frame origin O (frameOrigin)
     timing::StackFold fold;         // how the child clock folds
     int64_t child_cycle = 0;        // the scope cycle the children receive
@@ -391,6 +421,14 @@ class StackNode : public AudioNode {
   ChildView childView(const ProcessContext& context) const {
     jassert(context.snap != nullptr);  // the audio thread's only traversal
     return {context.snap, context.self};
+  }
+
+  /** The cycle `child` receives: this stack's scope cycle, or for a
+   * one-shot of the song being written one that does not come round. */
+  static int64_t childCycle(const AudioNode& child, const ScopeFacts& facts) {
+    return facts.live != nullptr && soundsOnce(child, facts.origin)
+               ? kOpenEndedCycle
+               : facts.child_cycle;
   }
 
   // The per-run phase bodies: each receives a context whose
@@ -457,6 +495,8 @@ class StackNode : public AudioNode {
 
   std::atomic<const Sequence*> sequence_{nullptr};
   std::atomic<bool> sequence_bypassed_{false};
+  std::atomic<const LiveGates*> live_gates_{nullptr};
+  SongRecord song_record_ = SongRecord::OFF;  // message thread only
   std::atomic<int> audition_step_{-1};  // −1 = none
   std::atomic<int> window_domain_{0};   // a WindowDomain
   std::atomic<bool> align_bypassed_{false};

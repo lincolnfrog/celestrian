@@ -10,6 +10,7 @@ import {
 } from './state.js';
 import { setIslandQuantum } from './sequence.js';
 import { reopenCollapsed } from './definer.js';
+import { yieldLiveSong } from './song_record.js';
 import { ensureEffects } from './effects.js';
 
 /** A fresh node as the engine creates one: empty, idle, its rack
@@ -158,6 +159,7 @@ export function setPeriodSource(id, source) {
     const node = findNode(id);
     const next = source === 'context' ? 'context' : 'own';
     if (!node || (node.periodSource || 'own') === next) return;
+    if (!yieldLiveSong(node)) return;
     const inside = committedClipCount(node);
     if (next === 'context' && inside > 0 && inside === committedClipCount()) return;
     node.periodSource = next;

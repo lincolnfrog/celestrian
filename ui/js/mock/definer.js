@@ -15,6 +15,7 @@ import {
 } from './state.js';
 import { setIslandQuantum } from './sequence.js';
 import { rawPeriodOfNode, mapDomainOfNode } from './cycles.js';
+import { yieldToNewQ } from './song_record.js';
 
 /** The leaves a lock-collapse acts on: a clip is its own; a stack's are
  * its committed direct clip members. */
@@ -144,7 +145,7 @@ export function setDefiner(id) {
     const node = findNode(id);
     if (!node || !isDefinerTarget(node)) return;
     const own = rawPeriodOfNode(node);
-    if (!(own > 0) || islandDefiner() === node) return;
+    if (!(own > 0) || islandDefiner() === node || !yieldToNewQ()) return;
     const map = activeMapOf(node);
     const zero = (node.origin || 0) + (map ? mapOffset(map, 0) : 0);
     reopenCollapsed(node);

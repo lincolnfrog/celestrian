@@ -217,14 +217,13 @@ Nothing in Tier D is required for 1.0.
 - [ ] **ZUI navigation** — dive/exit, transitions, multi-select →
   combine.
 - [ ] **The Station** — was "Corpus & radio" (docs/station.md; ruled
-  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; nothing
+  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; S1
   built):
-  - [ ] **S1 — Sequencer Record** (§3): the live column; a pad lands
-    on the next bar line and writes a step; a take under Record opens
-    a step; a play-once part. Done: a performed song plays back from
-    its top as it was performed. Two walls come first (§10):
-    `Sequence::kMaxSteps` = 64, and the live-take gate refusing a
-    sequence write.
+  - [x] **S1 — Sequencer Record** (§3; sequencer.md §17): the live
+    column; a pad lands on the next bar line and writes a step; a take
+    under Record opens a step; a play-once part; 256 steps. A performed
+    song plays back from its top as it was performed
+    (`tests/song_record_tests.cc`).
   - [ ] **S2 — The radio's frame** (§8): the section that is playing;
     Record over a radio writes plain steps.
   - [ ] **S3 — Islands** (§4): New song, the bed and its fade, the set

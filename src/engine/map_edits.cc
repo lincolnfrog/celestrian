@@ -5,15 +5,15 @@
 // appliers are engine/edit_geometry.cc and edit_facts.cc. Message thread
 // only.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../heard_index.h"
 #include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
+#include "edit_internal.h"
 #include "engine_internal.h"
 
 namespace {
@@ -172,6 +172,7 @@ bool AudioEngine::setSegments(const juce::String& uuid, const TimeMap& map,
 bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
                             bool live, std::optional<int64_t> top,
                             int asked_bars) {
+  if (!yieldLiveSong(&target, "map edit")) return false;
   const int64_t duration = target.getIntrinsicDuration();
   // THE DEFINER's map RE-ESTABLISHES Q (Q13; a designated definer, Q22):
   // every gate is engine_internal::definer's.
@@ -213,6 +214,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
         juce::String(q));
     return false;
   }
+  if (definer && !yieldToNewQ("map edit")) return false;
 
   Edit e(map.n >= 2 ? Edit::Kind::Segments : Edit::Kind::LoopPoints);
   e.uuid = target.getUuid();
@@ -282,6 +284,7 @@ bool AudioEngine::commitMap(AudioNode& target, const TimeMap& requested,
 bool AudioEngine::toggleLoopWindow(const juce::String& uuid) {
   auto* node = findNodeByUuid(uuid);
   if (node == nullptr) return false;
+  if (!yieldLiveSong(node, "toggleLoopWindow")) return false;
   if (isRootOfEmptyIsland(*node)) {
     juce::Logger::writeToLog(
         "AudioEngine::toggleLoopWindow refused - the island is empty: its "
@@ -356,6 +359,13 @@ bool AudioEngine::setSequence(const juce::String& uuid,
   };
   auto* stack = dynamic_cast<StackNode*>(findNodeByUuid(uuid));
   if (stack == nullptr) return refuse("target is not a stack");
+  // Its own song, or one above it whose cues and length it plays under.
+  if (const StackNode* live = performer();
+      live != nullptr &&
+      live->songRecord() != celestrian::SongRecord::HOLDING &&
+      celestrian::edit_internal::isWithin(live, stack)) {
+    return refuse("the song is being written (switch Record off first)");
+  }
   Edit e(Edit::Kind::Sequence);
   e.uuid = uuid;
   juce::String malformed;
@@ -412,6 +422,7 @@ bool AudioEngine::toggleSequence(const juce::String& uuid) {
         "AudioEngine::toggleSequence refused - no song to bypass");
     return false;
   }
+  if (!yieldLiveSong(stack, "toggleSequence")) return false;
   Edit e(Edit::Kind::SequenceBypass);
   e.uuid = uuid;
   e.b1 = !stack->isSequenceBypassed();
@@ -430,6 +441,7 @@ bool AudioEngine::auditionStep(const juce::String& uuid, int step) {
     return false;
   }
   if (refusedUnderLiveTake("auditionStep")) return false;
+  if (!yieldLiveSong(stack, "auditionStep")) return false;
   if (step >= 0) {
     const celestrian::Sequence* sequence = stack->activeSequence();
     if (sequence == nullptr || !sequence->reachableStep(step)) {

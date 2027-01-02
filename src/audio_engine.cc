@@ -169,6 +169,10 @@ bool AudioEngine::loadSession(const juce::String& path) {
                                              global_transport_pos.load());
   if (!loaded.ok) return false;
 
+  // A song on air was the old session's.
+  if (celestrian::StackNode* live = performer()) endLiveSong(*live);
+  performer_uuid_ = {};
+
   // The root's CONTENTS swap in place: its identity never changes, so
   // the audio thread sees no pointer race, only a brief empty root.
   // clearChildren DETACHES; the old nodes stay reachable through the

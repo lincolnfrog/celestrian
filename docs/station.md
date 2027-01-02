@@ -111,7 +111,7 @@ Checked in the code on 2026-11-18. The design leans on each of these.
   A program that does not close on step 0 is a `radio`: root-only,
   unrolled to `kMaxVisits` = 256 visits, after which it repeats. It
   plays only what is already in the song.
-- **Steps.** At most `kMaxSteps` = 64 (a gate row is a 64-bit mask).
+- **Steps.** At most `kMaxSteps` = 256 (a gate row is a `StepMask`).
   Whole Qs by default (S2). A step carries fades (S13). A step can be
   auditioned: it loops alone (S17).
 - **A take recorded into an auditioned step is gated on in that step
@@ -153,14 +153,15 @@ Checked in the code on 2026-11-18. The design leans on each of these.
   projects without a device. There is no Linux build of anything
   (tasks.md Tier D).
 
-**What does not exist:** a Record mode on the sequencer; a second
+**What does not exist:** a second
 island; any index of loops; any key, role or pulse fact; any
 time-stretch or pitch-shift; any feedback that is remembered; a
 server; a website.
 
 ## 3. Record — performing writes the song
 
-Ruled: Q-S1, Q-S2, Q-S3, Q-S4, Q-S19.
+Ruled: Q-S1, Q-S2, Q-S3, Q-S4, Q-S19. **Built** (Phase S1);
+sequencer.md §17 states how it works.
 
 ### 3.1 The mode
 
@@ -811,16 +812,6 @@ is given. Islands are the exception (§4.7).
 
 **Walls the build will meet:**
 
-- **64 steps** (`kMaxSteps`: a gate row is a 64-bit mask). A long
-  performance with a change every few bars passes it. Raising it is
-  part of Phase S1.
-- **A sequence edit is refused under a live take** (S26). Under Record
-  a pad pressed while a take is being recorded must still land on its
-  bar line, so Record's own writes need a way through that gate, or
-  the pad waits for the commit. To be settled in S1 against the reason
-  the gate exists.
-- **A song under Record has no end yet**, so its stack has no period
-  until Record is switched off — the radio's situation (§8).
 - **The bounce silences the output** (§2): every render in this doc
   runs in the worker.
 
