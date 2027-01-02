@@ -18,11 +18,12 @@ inline bool isWithin(const AudioNode* node, const AudioNode* holder) {
   return false;
 }
 
-/** The inverse takes the island's (Q, zero) as they are now. */
+/** The inverse takes the island's (Q, zero) and bar count as they are now. */
 inline void captureIsland(const StackNode& root, Edit& inv) {
   inv.setsIsland = true;
   inv.iq = root.getQuantum();
   inv.izero = root.getZero();
+  inv.ibars = root.loopBars();
 }
 
 /** SWAP ONE FACT of the node an edit names: the inverse is the same kind

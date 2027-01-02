@@ -9,7 +9,7 @@
 
 import {
     mapPeriod, mapOffset, mapActive, keepsTop, reconcileTop,
-    effectiveTop, singleSegment, MAX_SEGMENTS,
+    effectiveTop, singleSegment, fitToBars, MAX_SEGMENTS,
 } from '../time_map.js';
 import { periodDrifts } from '../period_law.js';
 import {
@@ -82,13 +82,17 @@ function makeMembersWhole(stack) {
 }
 
 /** Engine commitMap + its applier: store `map` on `target` with every
- * rider. Identity and coherence are judged on the map as stored. The
+ * rider; `askedBars` as the engine's `bars`. Identity and coherence are judged on the map as stored. The
  * root of an island with no Q has no region to set (hasNoLoopRegion). */
-function commitMap(target, map) {
-    if (mapActive(map) && hasNoLoopRegion(target)) return;
-    if (sameMap(storedMap(target), map)) return;
+function commitMap(target, requested, askedBars = 0) {
     const duration = intrinsicOfNode(target);
     const definer = duration > 0 && islandDefiner() === target;
+    // The definer's trims keep its bar count, in whole samples (Q23).
+    const bars = !definer ? 1 : askedBars || state.loopBars;
+    if (bars > 1 && (mapActive(requested) ? mapPeriod(requested) : duration) < bars) return;
+    const map = fitToBars(requested, duration, bars);
+    if (mapActive(map) && hasNoLoopRegion(target)) return;
+    if (sameMap(storedMap(target), map)) return;
     const q = state.islandQ;
     if (mapActive(map) && !definer && q > 0 && periodDrifts(mapPeriod(map), q)) return;
 
@@ -124,7 +128,7 @@ function commitMap(target, map) {
         shiftOrigins(target, delta);
         if (origin.lift) liftAncestors(target, delta);
     }
-    if (island) setIslandQuantum(island.q, island.zero);
+    if (island) setIslandQuantum(island.q / bars, island.zero, bars);
 }
 
 /** A sample argument as the bridge reads it: a whole number, truncated. */
@@ -141,19 +145,19 @@ function editDomain(node) {
 
 /** Set the single window [loopStart, loopEnd), clamped to its domain; a
  * stack with nothing that loops has no bound. */
-export function setLoopPoints(id, loopStart, loopEnd) {
+export function setLoopPoints(id, loopStart, loopEnd, _live, bars = 0) {
     const target = nodeOrRoot(id);
     if (!target) return;
     const domain = editDomain(target);
     const clamps = target.type === 'clip' || domain > 0;
     const start = Math.max(0, samples(loopStart));
     const end = samples(loopEnd);
-    commitMap(target, singleSegment(start, clamps ? Math.min(end, domain) : end));
+    commitMap(target, singleSegment(start, clamps ? Math.min(end, domain) : end), bars);
 }
 
 /** Install a cell map from the protocol's flat [s0, e0, s1, e1, …]; the
  * bridge reads at most MAX_SEGMENTS pairs. */
-export function setSegments(id, flat) {
+export function setSegments(id, flat, _live, bars = 0) {
     const target = nodeOrRoot(id);
     if (!target) return;
     const segs = [];
@@ -168,8 +172,8 @@ export function setSegments(id, flat) {
         previousEnd = e;
     }
     if (segs.length === 0) return setLoopPoints(id, 0, 0);
-    if (segs.length === 1) return setLoopPoints(id, segs[0][0], segs[0][1]);
-    commitMap(target, { segs });
+    if (segs.length === 1) return setLoopPoints(id, segs[0][0], segs[0][1], false, bars);
+    commitMap(target, { segs }, bars);
 }
 
 /** The re-time: move the node by `shiftSamples` (a group with its

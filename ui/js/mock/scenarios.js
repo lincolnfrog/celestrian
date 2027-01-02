@@ -57,6 +57,7 @@ export function loadScenario(name) {
     state.masterPos = 0;
     state.islandZero = 0;
     state.islandQ = 0;
+    state.loopBars = 1;
     state.definerDesignation = '';
     state.mockAlignLags = null;
     state.mockPocket = null;

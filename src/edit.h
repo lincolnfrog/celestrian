@@ -94,6 +94,9 @@ struct Edit {
                   // designation to store (empty = none), setsIsland = the
                   // grid. With uuid: the node to re-open (b1: to collapse
                   // again), setsTop/itop = a clip's top.
+    LoopBars,     // the bar count (AudioEngine::setLoopBars): the grid
+                  // (setsIsland, ibars) and, when the count does not divide
+                  // the loop, `rescales` + seq_riders. All absolute values.
     Align,        // MIC ALIGNMENT (docs/mic_align.md §5): `aligns` = one rider
                   // per clip, {uuid, align, polarity}, ABSOLUTE values; the
                   // inverse is the same kind holding the old ones. uuid = the
@@ -142,6 +145,10 @@ struct Edit {
   bool setsIsland = false;
   int64_t iq = 0;
   int64_t izero = 0;
+  int ibars = 1;  // the bar count that goes with that Q (Q23)
+  // The stored bar count the edit changed by leaving another loop to set Q
+  // (AudioEngine::settleLoopBars), on its inverse; 0 = it did not.
+  int restores_bars = 0;
   // THE ORIGIN: set the node's origin to iorg, its subtree moving with
   // it. Rides a map edit (a re-anchor keeps the sounding sample
   // sounding), a Timing, and a splice's inverse.
@@ -193,6 +200,19 @@ struct Edit {
     timing::TimeMap tmap{};
   };
   std::vector<AnchorRider> anchors;
+  // RESCALE RIDERS (LoopBars): every time fact of a node, to set as they
+  // stand.
+  struct RescaleRider {
+    juce::String uuid;
+    bool setsOrigin = false;  // false where nothing is committed
+    int64_t origin = 0;
+    timing::TimeMap map{};
+    int64_t top = 0;
+    int64_t retime = 0;
+    int64_t duration = 0;  // a clip's take, and its collapse marker
+    int64_t collapsed_from = 0;
+  };
+  std::vector<RescaleRider> rescales;
   // ALIGN RIDERS (docs/mic_align.md §5): the mic alignment to set on
   // each clip — the content advance in samples and the polarity flip.
   struct AlignRider {

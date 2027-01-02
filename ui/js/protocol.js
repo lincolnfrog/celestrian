@@ -214,6 +214,10 @@ export const BRIDGE_METHODS = [
     // Q-definer. Undoable; published as `definerId`.
     { name: 'setDefiner', params: ['uuid'], returns: 'bool — the node defines Q' },
 
+    // The bar count (Q23): the loop that sets Q holds `bars` Qs, any
+    // whole number. Undoable; published as `loopBars`.
+    { name: 'setLoopBars', params: ['bars'], returns: 'bool — the loop has that many bars now' },
+
     // Audio device (docs/performance.md §4). A rate or buffer of 0
     // means the device's preference; the choice is persisted.
     {

@@ -126,7 +126,7 @@ export function wireWindow(o, lane, vm, body, win) {
             chip.classList.toggle('at-end',
                 bracketQ(anchorQ + t.endQ, laneCycleQ, 'end') >= laneCycleQ);
             setText(chip, lane.isQDefiner
-                ? 'Q = ' + ((t.endQ - t.startQ) * vm.quantum / vm.sampleRate).toFixed(2) + 's'
+                ? 'Q = ' + ((t.endQ - t.startQ) * vm.quantum / (vm.loopBars || 1) / vm.sampleRate).toFixed(2) + 's'
                 : fmtQ(t.endQ - t.startQ) + 'Q window');
         }
         if (dimsLive) {
@@ -197,7 +197,7 @@ export function wireWindow(o, lane, vm, body, win) {
             // rounded maxQ would let the end land up to half a Q past the
             // recorded material).
             if (lane.isQDefiner) {
-                const minLen = Q_DEFINER_MIN_LEN_Q;
+                const minLen = Q_DEFINER_MIN_LEN_Q * (vm.loopBars || 1);
                 const extQ = lane.intrinsicQ || 0;
                 const t = edge === 'start'
                     ? { startQ: Math.min(Math.max(0, rawQ), cur.endQ - minLen), endQ: cur.endQ }

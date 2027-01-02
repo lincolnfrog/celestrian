@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 
@@ -117,6 +118,97 @@ struct TimeMap {
     return 0;  // unreachable
   }
 };
+
+// --- THE BAR COUNT (Q23, design_language.md §5) -----------------------
+// Q is the defining loop's length over its count of bars, and a Q is a
+// whole number of samples: a loop the count does not divide gives up its
+// last few samples (fewer than one per bar). JS twins: ui/js/time_map.js
+// fitToBars / rescaleSpan / rescaleMap; golden: `loop_bars_cases`.
+
+/** The defining loop trimmed to a whole number of samples per bar: `map`,
+ * or with none the whole take of `duration`. The end gives way, never the
+ * top. A map with no room for it comes back empty. */
+inline TimeMap fitToBars(const TimeMap& map, int64_t duration, int64_t bars) {
+  const int64_t length = map.active() ? map.period() : duration;
+  const int64_t rest = bars > 1 ? length % bars : 0;
+  if (rest == 0) return map;
+  if (length < bars) return TimeMap::none();
+  if (!map.active()) return TimeMap::single(0, duration - rest);
+  TimeMap fitted = map;
+  int64_t left = rest;
+  while (left > 0) {
+    TimeMap::Segment& last = fitted.segs[fitted.n - 1];
+    const int64_t cut = std::min(left, last.end - last.start);
+    last.end -= cut;
+    left -= cut;
+    if (last.end == last.start) --fitted.n;
+  }
+  return fitted;
+}
+
+/** `v` samples on a timeline whose loops go from `from` samples to `to`.
+ * Exact on every multiple of `from`; the rest rounds to nearest. */
+inline int64_t rescaleSpan(int64_t v, int64_t to, int64_t from) {
+  const int64_t part = posMod(v, from);
+  const int64_t loops = (v - part) / from;
+  return loops * to + (2 * part * to + from) / (2 * from);
+}
+
+/** `landed`, a map whose bounds were each rounded on their own, made a
+ * map again with the period `want`: a segment the rounding emptied takes
+ * back one sample, or goes where there is none to take; then the ends give
+ * up, or take in, what the period is off by. Inside `domain` (0 = no
+ * bound). */
+inline TimeMap settlePeriod(const TimeMap& landed, int64_t want,
+                            int64_t domain) {
+  const auto room_after = [&](const TimeMap& m, int i) {
+    return i + 1 < m.n  ? m.segs[i + 1].start - m.segs[i].end
+           : domain > 0 ? domain - m.segs[i].end
+                        : std::numeric_limits<int64_t>::max();
+  };
+  TimeMap settled;
+  for (int i = 0; i < landed.n; ++i) {
+    TimeMap::Segment s = landed.segs[i];
+    if (s.end <= s.start) {
+      const int64_t before =
+          settled.n > 0 ? settled.segs[settled.n - 1].end : 0;
+      if (room_after(landed, i) >= 1) {
+        s.end = s.start + 1;
+      } else if (s.start - 1 >= before) {
+        s = {s.start - 1, s.start};
+      } else {
+        continue;
+      }
+    }
+    settled.segs[settled.n++] = s;
+  }
+  int64_t over = settled.period() - want;
+  for (int i = settled.n - 1; i >= 0 && over != 0; --i) {
+    TimeMap::Segment& s = settled.segs[i];
+    const int64_t change =
+        over > 0
+            ? -std::min(over, s.end - s.start - 1)
+            : std::min(-over, std::max<int64_t>(0, room_after(settled, i)));
+    s.end += change;
+    over += change;
+  }
+  if (over < 0 && settled.n > 0) {
+    settled.segs[0].start += std::max(over, -settled.segs[0].start);
+  }
+  return settled;
+}
+
+/** A map on such a timeline: every bound lands where rescaleSpan puts it,
+ * and the period on rescaleSpan(period) exactly (settlePeriod). */
+inline TimeMap rescaleMap(const TimeMap& map, int64_t to, int64_t from,
+                          int64_t domain) {
+  TimeMap landed = map;
+  for (int i = 0; i < map.n; ++i) {
+    landed.segs[i] = {rescaleSpan(map.segs[i].start, to, from),
+                      rescaleSpan(map.segs[i].end, to, from)};
+  }
+  return settlePeriod(landed, rescaleSpan(map.period(), to, from), domain);
+}
 
 // --- THE TOP (↺, loop_selection.md §9) -------------------------------
 // A loop's TOP is where it reads as starting: a RAW inner position T,

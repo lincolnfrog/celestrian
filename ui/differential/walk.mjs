@@ -45,7 +45,7 @@ const OP_WEIGHTS = [
     ['window', 10], ['cells', 5], ['toggleWindow', 4], ['timing', 4],
     ['selectTake', 2], ['deleteTake', 2], ['comp', 2],
     ['combine', 3], ['reorder', 3], ['delete', 4], ['rename', 1], ['mute', 2],
-    ['periodSource', 2], ['definer', 2],
+    ['periodSource', 2], ['definer', 2], ['loopBars', 2],
     ['song', 4], ['toggleSong', 2], ['audition', 2],
     ['seek', 3], ['undo', 6], ['redo', 4], ['knob', 2], ['import', 2], ['pause', 1],
 ];
@@ -272,6 +272,12 @@ async function applyOp(s, op, log) {
             await s.callLive('setDefiner', label);
             break;
         }
+        case 'loopBars': {
+            const bars = [1, 2, 3, 4, 7, 8, 16, 0][at(r[0], 8)];
+            note(`setLoopBars(${bars})`);
+            await s.callLive('setLoopBars', bars);
+            break;
+        }
         case 'song': {
             const holder = r[0] < 0.6 ? '@ROOT' : pickLabel(s, 1, r[1], isStack);
             const gated = pickLabel(s, 1, r[2], isClip);
@@ -347,7 +353,7 @@ function ruleClaims(rule, r, states) {
  * the view can reach, a song before the first take.) */
 const NEEDS_Q = new Set([
     'window', 'cells', 'toggleWindow', 'timing', 'song', 'toggleSong', 'audition',
-    'definer', 'periodSource', 'comp', 'selectTake', 'deleteTake', 'newTake', 'seek',
+    'definer', 'loopBars', 'periodSource', 'comp', 'selectTake', 'deleteTake', 'newTake', 'seek',
 ]);
 
 /**
