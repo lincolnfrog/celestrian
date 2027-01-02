@@ -26,8 +26,9 @@ async function publishSlotFacts(page) {
                 if (!facts || !state) return state;
                 const walk = nodes => (nodes || []).forEach(n => {
                     if (n.effects && Array.isArray(n.effects.chain)) {
-                        n.effects = { ...n.effects, chain: n.effects.chain.map(
-                            s => (s.type === 'vst3' ? { ...s, ...facts } : s)) };
+                        n.effects = { ...n.effects, chain: n.effects.chain
+                            .filter(s => s.type !== facts.without)
+                            .map(s => (s.type === 'vst3' ? { ...s, ...facts } : s)) };
                     }
                     walk(n.nodes);
                 });
@@ -61,6 +62,26 @@ function recordEditorCalls(page) {
 }
 
 test.describe('Plugin chip states', () => {
+
+    test('a rack saved without one of the built-ins: its cards settle, and no poll moves them again', async ({ page }) => {
+        await publishSlotFacts(page);
+        await boot(page, { scenario: 'stack-with-clips' });
+        await setFacts(page, { without: 'echo' });
+        await laneOf(page, 'clip-1').locator('.fx-btn').click();
+        const body = page.locator('.lane-fx .fx-body');
+        await expect(body.locator('.fx-card[data-fx="eq"][data-slot]')).toHaveCount(1);
+        const moved = await body.evaluate(async node => {
+            const wait = ms => new Promise(done => setTimeout(done, ms));
+            await wait(200);
+            let n = 0;
+            const watch = new MutationObserver(list => { n += list.length; });
+            watch.observe(node, { childList: true });
+            await wait(400);
+            watch.disconnect();
+            return n;
+        });
+        expect(moved).toBe(0);
+    });
 
     test('a plugin that would not run in stereo says so; a missing one says that — ' +
          'and only the missing one has no editor to open', async ({ page }) => {
@@ -102,6 +123,11 @@ test.describe('Plugin chip states', () => {
         await name.click({ force: true });
         await consoleDrained(page);
         expect(asked.length).toBe(1);
+
+        // A slot id is the session file's word, whatever is in it.
+        await setFacts(page, { unsupported: true, missing: false, slot: 'a"]\\b' });
+        await expect(badge).toHaveText('no stereo');
+        await expect(chip).toHaveCount(1);
 
         // Back to running: the chip is plain again.
         await setFacts(page, { unsupported: false, missing: false });

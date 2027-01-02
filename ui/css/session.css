@@ -133,6 +133,9 @@
     --rail-w: calc(var(--rail-base) + var(--rail-indent) * var(--rail-depth, 0));
 
     font-size: 16px;
+    /* The browser's own parts — scrollbars, a <select>'s list, a range's
+       track — draw for a dark surface instead of flashing white. */
+    color-scheme: dark;
 }
 
 /* ===== 2. Base elements ===== */
@@ -159,6 +162,43 @@ button {
 button:hover { filter: brightness(1.12); }
 button:active { filter: brightness(0.92); box-shadow: inset 0 2px 4px rgba(0,0,0,.4); }
 button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+/* A disabled button does not answer the pointer: no lift, no press. */
+button:disabled { cursor: default; }
+button:disabled:hover { filter: none; }
+/* FLAT BUTTONS — the ones drawn with no face (a menu's rows, the dashed
+   "add" rows, a card's ✕, the outlined chips): the raised button's top
+   highlight belongs to its face, and on these it shows as a stray
+   hairline along the top edge. Each keeps its own look in its section;
+   only the bevel is dropped here. */
+.rail-btn.ungroup-btn,
+.rail-btn.delete-btn,
+.add-track-row-btn,
+#create-track-btn,
+.region-timing-reset,
+#project-menu .pm-item,
+#project-menu .pm-inline button,
+.creation-item,
+.creation-save-btn,
+.input-item,
+.fx-add,
+.fx-remove,
+.seq-start,
+.align-ref,
+.align-pol,
+#q-info { box-shadow: none; }
+/* Keyboard focus wears the button's ring on every other control too
+   (the pickers, the text fields, the sliders, a disclosure's summary). */
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
+/* A summary and the timing reset sit flush in boxes that clip or
+   scroll: their ring draws inside the edge, where it cannot be cut. */
+summary:focus-visible,
+.region-timing-reset:focus-visible { outline-offset: -2px; }
+
+::selection { background: rgba(232, 161, 60, 0.35); color: #fff; }
+::placeholder { color: var(--text-dim); opacity: 0.7; }
 
 .mono { font-family: var(--font-mono); }
 
@@ -551,6 +591,17 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     #transport { gap: 10px; }
     #transport .bar-btn { padding: 0 10px; }
     #project-menu-btn { max-width: 11ch; }
+}
+/* 800 CSS px is the window the app OPENS at: there the row was a few
+   pixels over, so the ⚙ hung off the right edge and the readout lost
+   its last digits. The bar closes up (edge padding, gaps, the zoom
+   buttons) and the odometer's own padding gives its digits the room. */
+@media (max-width: 860px) {
+    #transport { gap: 8px; padding: 10px 12px; }
+    #transport .brand { margin-right: 0; }
+    #transport .bar-btn { padding: 0 8px; }
+    #zoom-in-btn, #zoom-out-btn { padding: 0 8px; }
+    #odometer { padding: 6px 10px; }
 }
 @media (max-width: 680px) { #odometer .sub { display: none; } }
 @media (max-width: 560px) { #master-monitor { display: none; } }
@@ -958,7 +1009,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     background: transparent;
     border: 1px solid var(--map-amber-40);
     border-radius: 3px;
-    padding: 1px 5px;
+    padding: 3px 6px;   /* a 17px target: 13px was a sliver to hit */
     cursor: pointer;
     white-space: nowrap;
 }
@@ -1213,6 +1264,28 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     letter-spacing: 0.04em;
     white-space: nowrap;
 }
+/* A GROUP's foot is the fullest (sub · ● M S fx seq·NQ align ◎ ＋): once
+   its sequence names a length the row is some 25px over --rail-base
+   and the ＋ hangs past the rail's edge. It closes up instead — a
+   tighter gap, slimmer text chips, a shorter floor for the Q slot —
+   so the rail keeps its width and the lanes theirs. */
+.lane[data-kind="group"] .rail-foot { gap: 3px; }
+.lane[data-kind="group"] .rail-foot .rail-sub { min-width: 4ch; }
+.lane[data-kind="group"] .rail-foot .rail-btn.fx-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn { min-width: 28px; padding: 0 4px; }
+/* …and past that (a nested group's narrower rail, or "fx·2", "⟲ step 12"
+   and "aligned" all at once) the text chips give way inside the rail
+   rather than push the ＋ out of it: align first, then the sequence,
+   each ellipsized and still named in full by its tooltip. */
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn,
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.lane[data-kind="group"] .rail-foot .rail-btn.seq-btn { flex-shrink: 1; }
+.lane[data-kind="group"] .rail-foot .rail-btn.align-btn { flex-shrink: 4; }
 /* Rail button base: the square 28px control voice shared by fold-out
    verbs on the rail (mute/solo/etc.). Specialized variants below
    (arm, delete, ungroup, input, fx, oneshot) override size and chrome. */
@@ -1306,6 +1379,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .lane-rail:hover .rail-btn.ungroup-btn,
 .lane-rail:hover .rail-btn.delete-btn { opacity: 0.7; }
+/* (.lane-rail so a focused glyph on a hovered rail still wins) */
+.lane-rail .rail-btn.ungroup-btn:focus-visible,
+.lane-rail .rail-btn.delete-btn:focus-visible { opacity: 1; }
 .rail-btn.ungroup-btn:hover { opacity: 1; color: var(--tape); }
 .rail-btn.delete-btn:hover { opacity: 1; color: #fff; background: var(--rec); border-radius: 6px; }
 .rail-btn.delete-btn:disabled { opacity: 0.12; background: none; color: var(--text-dim); }
@@ -1386,6 +1462,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .rail-btn.seq-btn.bypassed { color: var(--text-dim); }
 .rail-btn.seq-btn.bypassed,
 #root-seq-btn.bypassed { text-decoration: line-through; }
+.rail-btn.seq-btn.writing,
+#root-seq-btn.writing { color: var(--record-hi); border-color: var(--record-hi); }
 .rail-btn.seq-btn.looping,
 #root-seq-btn.looping { color: var(--cyan); border-color: var(--cyan); }
 .rail-btn.seq-btn.drift::after,
@@ -1401,6 +1479,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     opacity: 1;
     color: var(--tape);
     border-color: var(--tape);
+    /* the quiet accent (LIT, above): .rail-btn.on's solid tape fill
+       would hide the tape-coloured label */
+    background: var(--panel-2);
 }
 
 /* IN-RAIL MENUS: the input picker's menu and the take list (its rows:
@@ -1953,44 +2034,77 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 /* (The fx chip that opens it: the chips, §11.) */
 /* Rack internals: the synthetic `.lane.lane-fx` row (grid template from
    .lane) holds an EFFECTS label rail (.fx-rail) and a wrapping row of
-   .fx-card panels — one per rack slot (EQ/COMP/ECHO/VERB). Each card:
-   .fx-card-head (title + power toggle + gain-reduction readout), an
-   .fx-viz canvas (fx_viz.js draws the curve), then .fx-param rows —
-   name | range slider | value, on a 4ch/1fr/6ch grid. `.off` cards dim
-   their params; an active card's title lights tape-amber. */
+   .fx-card panels — one per rack slot (EQ/COMP/ECHO/VERB/FINISH), the
+   synth's and the VST3 chips.
+
+   ONE CARD, ONE SET OF CONTROLS. Every card is the same four bands, top
+   to bottom, so the row reads as one rack whatever is in it:
+     .fx-card-head  power · TITLE · a readout or a switch
+     .fx-viz        the 54px display (a canvas, fx_viz.js; the synth's
+                    is .fx-well, its arp's lamps)
+     .fx-knobs      the controls, one row
+   and every control is the synth drawer's: a .synth-dial for an amount,
+   .synth-pill for one of a few named choices (stacked, a three-way
+   switch: .fx-choice), .synth-toggle for on / off, .synth-tool for an
+   action. So every card is the same height, and heads, displays and
+   dials line up along the row. A card is as wide as its dials need
+   (--fx-dials) and takes its share of the row from there.
+   `.off` cards dim their controls; an active card's title lights
+   tape-amber. */
 .fx-rail {
+    position: relative; /* anchors .fx-picker */
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    align-self: flex-start;
     justify-content: flex-end;
-    padding: 10px 10px 0 0;
+    gap: 10px;
+    padding: 8px 10px 0 0;
+}
+.fx-rail-label {
     font-size: 0.62rem;
     letter-spacing: 0.14em;
     color: var(--text-dim);
 }
 .fx-body {
-    position: relative; /* anchors .fx-picker */
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
     background: var(--panel);
     border-radius: 12px;
     padding: 8px;
 }
 .fx-card {
-    flex: 1;
-    min-width: 148px;
+    --fx-dials: 3;
+    flex: var(--fx-dials) 1 calc(var(--fx-dials) * 32px + 22px);
+    min-width: calc(var(--fx-dials) * 32px + 22px);
+    max-width: calc(var(--fx-dials) * 64px + 22px);
+    display: flex;
+    flex-direction: column;
     background: var(--lane);
     border: 1px solid var(--lane-line);
     border-radius: 10px;
     padding: 8px 10px;
 }
-.fx-card.off .fx-param { opacity: 0.35; }
+/* (The EQ's readouts are the longest; Finish's head carries its
+   loudness; the compressor's switch is a dial and a half.) */
+.fx-card[data-fx="eq"] { --fx-dials: 6; }
+.fx-card[data-fx="echo"] { --fx-dials: 5; }
+.fx-card[data-fx="finish"] { --fx-dials: 4.75; }
+.fx-card[data-fx="compressor"] { --fx-dials: 4.25; }
+.fx-card[data-fx="reverb"] { --fx-dials: 2.75; }
+.fx-card[data-fx="synth"],
+.fx-card[data-fx="vst3"] { --fx-dials: 4; }
+.fx-card.off .fx-param,
+.fx-card.off .fx-well,
+.fx-card.off .fx-synth-foot { opacity: 0.5; }
 .fx-card-head {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-height: 26px;
     margin-bottom: 6px;
 }
+.fx-card-head .fx-toggle { margin-left: auto; }
 .fx-title {
     font-weight: 700;
     font-size: 0.72rem;
@@ -1999,6 +2113,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .fx-card:not(.off) .fx-title { color: var(--tape); }
 .fx-power {
+    flex: none;
     width: 26px; height: 26px;
     border-radius: 50%;
     padding: 0;
@@ -2006,9 +2121,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 .fx-power.on { color: var(--ground); background: var(--tape); border-color: var(--tape); }
-.fx-viz {
+.fx-viz,
+.fx-well {
     display: block;
     width: 100%;
+    flex: none;
     height: 54px;
     background: var(--ground);
     border-radius: 6px;
@@ -2020,6 +2137,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--rec);
     min-width: 6ch;
     text-align: right;
+    white-space: nowrap;
 }
 /* Finish's head readout: the output's loudness (docs/master_bus.md). */
 .fx-lufs {
@@ -2030,45 +2148,63 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     text-align: right;
     white-space: nowrap;
 }
-.fx-param {
-    display: grid;
-    grid-template-columns: 4ch 1fr 6ch;
-    align-items: center;
-    gap: 6px;
-    margin: 3px 0;
+/* The dials' row and the pills' row. A dial here is the drawer's small
+   one (its arp's), so a card's row and the drawer's are the same size. */
+.fx-knobs {
+    display: flex;
+    justify-content: space-around;
+    align-items: flex-start;
+    min-height: 56px;
 }
+.fx-knobs .synth-dial { flex: 1 1 0; }
+.fx-knobs .synth-knob { width: 28px; height: 28px; }
+.fx-knobs .synth-knob::before { inset: 3px; }
+.fx-knobs .synth-knob-tick { height: 10px; }
+/* (The synth's learn mode marks its own dials, not a card's.) */
+.fx-card .synth-knob-ghost { display: none; }
 .fx-param.inactive { opacity: 0.4; }  /* e.g. the echo's time while synced */
-.fx-param-name { font-size: 0.62rem; color: var(--text-dim); }
-.fx-param-value { font-size: 0.62rem; color: var(--text); text-align: right; white-space: nowrap; }
-.fx-param input[type="range"] {
-    width: 100%;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--tape);
-    background: transparent;
+.fx-param-value { color: var(--text-dim); }
+/* One of a few named choices: a three-way switch, as tall as a dial. */
+.fx-choice {
+    flex: 1.4 1 0;
+    flex-direction: column;
+    align-self: stretch;
+    justify-content: center;
+    gap: 2px;
+}
+.fx-choice .synth-pill {
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 14px;
 }
 /* VST3 chips and the plugin picker (docs/vst3.md): a .fx-vst3 chip is a
-   compact .fx-card — head only (power, name = open the editor, badge,
-   remove); the plugin's real UI lives in its native floating window.
-   The picker is the "+" chip's popover. */
-.fx-card.fx-vst3 {
-    flex: 0 0 auto;
-    min-width: 0;
-    align-self: flex-start;
-}
-.fx-card.fx-vst3 .fx-card-head { margin-bottom: 0; }
+   card like the others — in its display, what it is and its badge; in
+   its control row, the way into the plugin's real UI, which lives in its
+   native floating window. The picker is the "+"'s popover. */
 .fx-vst3-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
     background: none;
     border: none;
+    box-shadow: none;
     cursor: pointer;
     padding: 2px 2px;
 }
+.fx-vst3-kind { font-size: 10px; letter-spacing: 0.14em; color: var(--text-dim); }
+.fx-vst3-foot { align-items: center; justify-content: flex-end; }
 .fx-card.fx-vst3.missing .fx-vst3-name {
     color: var(--rec);
     text-decoration: line-through;
     cursor: default;
 }
-.fx-vst3-badge { font-size: 0.62rem; color: var(--text-dim); }
+.fx-vst3-badge { font-size: 10px; color: var(--amber-bright); min-height: 12px; }
+.fx-card.fx-vst3.missing .fx-vst3-badge { color: var(--rec); }
 /* Loaded but bypassed (it will not run in stereo): the name still opens
    its editor, so only the badge warns and the name dims. */
 .fx-card.fx-vst3.unsupported .fx-vst3-name { color: var(--text-dim); }
@@ -2082,10 +2218,10 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .fx-remove:hover { color: var(--rec); }
 .fx-add {
     flex: 0 0 auto;
-    align-self: flex-start;
-    min-width: 34px; height: 34px;
-    border: 1px dashed var(--lane-line);
-    border-radius: 10px;
+    min-width: 26px; height: 26px;
+    padding: 0;
+    border: 1px dashed var(--line);
+    border-radius: 8px;
     background: none; color: var(--text-dim);
     cursor: pointer;
 }
@@ -2093,6 +2229,10 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .fx-picker {
     position: absolute;
     z-index: 60; /* above the popover tier */
+    /* It hangs from a small button near the rail's edge: wide enough
+       that its empty note reads as a line, never past the window. */
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - var(--rail-w)));
     background: var(--panel);
     border: 1px solid var(--lane-line);
     border-radius: 10px;
@@ -2104,7 +2244,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     overflow-y: auto;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
 }
-.fx-picker-head { font-size: 0.62rem; color: var(--text-dim); padding: 2px 6px; }
+.fx-picker-head { font-size: 0.62rem; letter-spacing: 0.14em; color: var(--text-dim); padding: 4px 8px 2px; }
 .fx-picker-empty { font-size: 0.72rem; color: var(--text-dim); padding: 4px 6px; }
 .fx-picker-item {
     text-align: left;
@@ -2112,14 +2252,20 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     border: none;
     border-radius: 6px;
     color: var(--text);
-    padding: 4px 8px;
+    box-shadow: none;
+    font-size: 0.8rem;   /* the menus' row size (.creation-item, .pm-item) */
+    padding: 6px 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: none;
     cursor: pointer;
 }
-.fx-picker-item:hover { background: var(--lane); }
+.fx-picker-item:hover { background: var(--lane); filter: none; }
 
 /* THE SYNTH (docs/synth.md §9.4): its card in the rack, and its drawer in
    the edit bar (§9), which the bar grows for while drawer mode is on. */
-.fx-card.fx-synth { flex: 0 0 auto; width: 248px; align-self: flex-start; }
+/* (Its card is a card: sized with the others, above.) */
 .fx-synth-name {
     flex: 1 1 auto;
     min-width: 0;
@@ -2133,7 +2279,18 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     box-shadow: none;
     padding: 2px;
 }
-.fx-synth-foot { display: flex; align-items: center; gap: 8px; }
+/* Its display: what the arp plays, over the bar's steps. */
+.fx-well {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 8px;
+}
+.fx-synth-arp-says { font-size: 10px; color: var(--amber-bright); }
+.fx-synth-arp-says.off { color: var(--text-dim); }
+.fx-well .synth-steps { flex: none; }
+.fx-synth-foot { align-items: center; justify-content: space-between; }
 .synth-tool,
 .synth-toggle,
 .synth-pill {
@@ -2275,6 +2432,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     justify-content: space-between;
 }
 .synth-arp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* A narrow window: the pills scroll in their own strip (as the sounds
+   do in the head) rather than running under the next control. */
+.synth-arp-row .synth-pills { flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
 .synth-arp .synth-steps { flex: none; }
 .synth-arp.off > :not(:first-child) { opacity: 0.5; }
 .synth-seed { margin-left: auto; }
@@ -2938,6 +3098,15 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 .audio-panel .ap-note { padding: 6px 8px; color: var(--text-dim); }
+/* A plugin's row: kind · name · maker — the name takes the slack at the
+   left (space-between alone centred it between the other two). */
+.audio-panel .plugin-row > b {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.audio-panel .plugin-row > span:last-child { font-size: 0.75rem; }
 /* The plugin registry can be hundreds of rows; the popover must not
    outgrow the window, so the list scrolls between the head and the
    scan row. (Luke Palmer, PR 1.) */
@@ -2983,6 +3152,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--text-dim);
 }
 #prefs-panel .ap-row button { flex: none; padding: 4px 10px; font-size: 0.75rem; }
+/* The device pickers share one label column, so their left edges line up. */
+#audio-device-host > label.ap-row > span:first-child { flex: 0 0 11ch; white-space: nowrap; }
 /* The calibration verdict: one line, ellipsized past its cap. */
 #prefs-panel #calibration-status {
     flex: 1 1 auto;
@@ -3006,6 +3177,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     text-align: left;
     color: var(--text);
 }
+/* …and the path itself still reads left to right: without the mark, the
+   rtl run moves a leading "/" to the END ("Users/me/Projects/") and a
+   trailing one to the START ("\C:", "— — not set"): a mark at each end. */
+#prefs-panel #projects-root::before,
+#prefs-panel #projects-root::after { content: "\200E"; }
 
 /* ===== 22. Loading overlay ===== */
 /* Boot splash (session.css is a render-blocking <link>, so these
@@ -3116,6 +3292,31 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     color: var(--map-amber);
 }
 .lane-seq.bypassed .seq-rail-label { color: var(--text-dim); }
+/* SEQUENCER RECORD (§17): the switch beside the label, in the record
+   red the arm buttons light in; the live column wears the same red. */
+.seq-rail-label { gap: 10px; }
+.seq-record {
+    width: auto;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--text-dim);
+}
+.seq-record:hover:not(:disabled) { color: var(--record-hi); border-color: var(--record-hi); }
+.seq-record.on {
+    color: #fff;
+    background: var(--record);
+    border-color: var(--record-hi);
+}
+.seq-waiting {
+    margin-left: 10px;
+    padding: 6px 12px;
+    font-size: 0.7rem;
+    color: var(--record-hi);
+}
 .seq-body {
     background: var(--panel);
     border-radius: 12px;
@@ -3125,7 +3326,12 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     display: flex;
     flex-direction: column;
     gap: 4px;
+    --seq-gap: 4px;  /* between columns */
 }
+/* A long song: hairline gaps, and cells as narrow as their time. */
+.seq-body.dense { --seq-gap: 1px; }
+.seq-body.dense .seq-hcell:not(.live) { padding-left: 0; padding-right: 0; }
+.seq-body.dense .seq-pad { padding: 0; min-width: 0; border-radius: 2px; }
 .lane-seq.locked .seq-body { opacity: 0.55; pointer-events: none; }
 /* Rows position their cells ABSOLUTELY by time percent (the pct()
    idiom) — flex would skew step boundaries by per-cell padding. */
@@ -3207,6 +3413,18 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     display: flex;
 }
 .seq-col.playing .seq-pad { outline: 1px solid var(--map-amber-40); }
+/* While the song is written: the steps behind are the record of it, the
+   live column is what is played. */
+.lane-seq.writing .seq-hcell:not(.live),
+.lane-seq.writing .seq-col:not(.live) { opacity: 0.55; pointer-events: none; }
+.seq-hcell.live {
+    border-color: var(--record-hi);
+    box-shadow: inset 0 -12px 16px -14px var(--record-hi);
+}
+.seq-hcell.live .seq-hname,
+.seq-hcell.live .seq-hlen { color: var(--record-hi); cursor: default; text-decoration: none; }
+.seq-col.live .seq-pad { cursor: pointer; }
+.seq-col.live .seq-pad:hover { border-color: var(--record-hi); }
 .seq-pad {
     flex: 1;
     height: 24px;
@@ -3223,6 +3441,12 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
                 inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .lane-seq.bypassed .seq-pad.on { filter: saturate(0.25) brightness(0.8); }
+/* Pressed, and landing on the next bar line. */
+.seq-pad.landing { animation: pad-landing 0.5s ease-in-out infinite alternate; }
+@keyframes pad-landing {
+    from { outline: 2px solid transparent; }
+    to { outline: 2px solid var(--record-hi); }
+}
 .seq-foot {
     display: flex;
     align-items: center;
@@ -3239,8 +3463,11 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 }
 .seq-total { color: var(--amber-bright); }
 .seq-lock { color: var(--record-hi); }
-/* The footer's two verbs: append a step, bypass the sequence. */
+.seq-held { color: var(--map-amber); }
+/* The footer's verbs: play from the top, append a step, bypass the
+   sequence. */
 .seq-addstep,
+.seq-from-top,
 .seq-bypass {
     width: auto;
     padding: 1px 8px;
@@ -3250,6 +3477,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
 .seq-addstep { color: var(--text-dim); }
 .seq-addstep:hover { color: var(--map-amber); border-color: var(--map-amber); }
 .seq-bypass { color: var(--cyan); }
+.seq-from-top { color: var(--map-amber); }
 .seq-start {
     width: auto;
     align-self: flex-start;
@@ -3441,6 +3669,9 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     #master-monitor .vu .needle,
     .reps-layer .rep,
     .win-cursor,
+    .region-ov-cursor,
+    .reveal-cursor,
+    .rail-trim,
     #playhead { transition: none; }
     .rail-sub.recording,
     .rail-btn.arm-btn.recording,
@@ -3451,6 +3682,7 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     .win-dim,
     .teleport-flash,
     .seq-dim { animation: none; }
+    .seq-pad.landing { animation: none; outline: 2px solid var(--record-hi); }
 }
 
 /* ---------------------------------------------------------------------
@@ -3478,7 +3710,8 @@ button:focus-visible { outline: 2px solid var(--tape); outline-offset: 1px; }
     transition: opacity 120ms ease;
 }
 .rail-head .rail-btn.align-btn.quiet { opacity: 0; }
-.lane-rail:hover .rail-head .rail-btn.align-btn.quiet { opacity: 0.6; }
+.lane-rail:hover .rail-head .rail-btn.align-btn.quiet,
+.rail-head .rail-btn.align-btn.quiet:focus-visible { opacity: 0.6; }
 .rail-btn.align-btn.on {
     color: var(--cyan); border-color: var(--cyan); background: var(--panel-2);
 }

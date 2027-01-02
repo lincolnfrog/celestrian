@@ -16,9 +16,9 @@ import {
 } from '../time_map.js';
 import { ownPeriod, scopeCycleOf } from '../period_law.js';
 import { sequenceProgram } from '../sequence_program.js';
-import { state, activeMapOf, isAnchored, ancestorsOf } from './state.js';
+import { state, activeMapOf, isAnchored, isCommittedClip, ancestorsOf } from './state.js';
 import { law, effectiveCycle, mapDomainOfNode } from './cycles.js';
-import { activeSeqLen, anyCue, visitIndexAt, seqBounds, stepCued } from './seq_query.js';
+import { activeSeqLen, anyCue, visitIndexAt, seqBounds, stepCued, isOnAir } from './seq_query.js';
 
 const NO_MAP = { segs: [] };
 
@@ -33,7 +33,16 @@ export function effectiveMap(node, scope) {
         ? ownPeriod(node, law(scope.quantum)) : mapDomainOfNode(node));
 }
 
-function frameOrigin(node, scope) {
+/** Engine kOpenEndedCycle: a song being written has no end to come round
+ * at. */
+const OPEN_ENDED_CYCLE = 2 ** 50;
+
+/** Engine StackNode::soundsOnce: a one-shot of the song being written. */
+const soundsOnce = (child, top) => child.periodSource === 'context' &&
+    (child.type === 'stack' ? !!child.anchored : isCommittedClip(child)) &&
+    (child.origin || 0) >= top;
+
+export function frameOrigin(node, scope) {
     return isAnchored(node) ? (node.origin || 0) : scope.frameTop;
 }
 
@@ -67,7 +76,8 @@ export function songPositionAt(stack, r) {
 /** THE DESCENT: what `node` receives at transport clock `t`. */
 export function receivedAt(node, t, root = rootScope()) {
     const r = { clock: t, scope: root };
-    for (const stack of ancestorsOf(node).reverse()) {
+    const above = ancestorsOf(node).reverse();
+    for (const [i, stack] of above.entries()) {
         const map = activeMapOf(stack);
         const O = frameOrigin(stack, r.scope);
         const child = {
@@ -75,6 +85,9 @@ export function receivedAt(node, t, root = rootScope()) {
             frameTop: map ? O + mapOffset(map, 0) : r.scope.frameTop,
             contextCycle: scopeCycleOf(stack, law(r.scope.quantum), r.scope.contextCycle),
         };
+        if (isOnAir(stack) && soundsOnce(above[i + 1] || node, O)) {
+            child.contextCycle = OPEN_ENDED_CYCLE;
+        }
         let clock = foldedClockAt(stack, r, O, map);
         const total = activeSeqLen(stack);
         if (total > 0 && anyCue(stack.sequence)) {

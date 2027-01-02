@@ -87,7 +87,8 @@ class SessionNegativeTests : public juce::UnitTest {
           expectEquals(seq->steps[0].next[1].weight, 1,
                        "an absent weight is 1");
           expectEquals((int)seq->seed, 9);
-          expectEquals((int)seq->maskFor("kid"), 0b01, "gate bits as a mask");
+          expectEquals((int)seq->maskFor("kid").words[0], 0b01,
+                       "gate bits as a mask");
           expect(seq->visit_count > 0, "finalized");
         }
       }
@@ -188,7 +189,7 @@ class SessionNegativeTests : public juce::UnitTest {
         expectEquals(seq->steps[0].fade_in, (int64_t)0, "an absent fade is none");
         expectEquals((int)seq->steps[0].next.size(), 1,
                      "the successor naming no listed step is left out");
-        expectEquals((int)seq->maskFor("kid"), 0b011);
+        expectEquals((int)seq->maskFor("kid").words[0], 0b011);
       }
       expect(stack.isSequenceBypassed(), "bypassed, as the block says");
 
@@ -244,6 +245,81 @@ class SessionNegativeTests : public juce::UnitTest {
       expectEquals(info.name, juce::String("X"), "name read back");
       expectEquals(info.created, juce::String("2026-01-01"),
                    "created stamp echoed verbatim");
+    }
+
+    beginTest(
+        "numbers no session could hold: the bundle is refused for its Q, "
+        "and otherwise loads with them left out");
+    {
+      StackNode root("Root");
+      root.setQuantum(Q, 0);
+      root.addChild(twoQClip("Take", sine, 0));
+      const auto dir = freshTempDir("neg_numbers");
+      expect(session_io::save(root, (double)Q, dir), "save");
+      const auto json_file = dir.getChildFile("session.json");
+      const juce::var good = juce::JSON::parse(json_file.loadFileAsString());
+      const auto withFacts =
+          [&](const std::function<void(juce::DynamicObject&,
+                                       juce::DynamicObject&)>& damage) {
+            juce::var bad = good.clone();
+            damage(*bad.getDynamicObject(),
+                   *(*bad["root"]["nodes"].getArray())[0].getDynamicObject());
+            json_file.replaceWithText(juce::JSON::toString(bad));
+            return session_io::load(dir, (double)Q);
+          };
+      const auto ratio = [](double num, double den) {
+        auto* o = new juce::DynamicObject();
+        o->setProperty("num", num);
+        o->setProperty("den", den);
+        return juce::var(o);
+      };
+      for (const double q : {-1.0, 1.0e300, 4.0e9}) {
+        expect(!withFacts([&](auto& top, auto&) {
+                  top.setProperty("qSamples", q);
+                }).ok,
+               "no Q of " + juce::String(q));
+      }
+      const auto huge = withFacts([&](auto& top, auto& clip) {
+        top.setProperty("zero", -1.0e300);
+        top.setProperty("sampleRate", -5.0);
+        clip.setProperty("periodQ", ratio(1.0e300, 1.0));
+        clip.setProperty("originQ", ratio(9.0e15, 1.0));
+        clip.setProperty("windowEndQ", ratio(1.0, 1.0e300));
+        clip.setProperty("align", 1.0e300);
+        clip.setProperty("gain", 1.0e39);
+        clip.setProperty("pan", -1.0e39);
+      });
+      expect(huge.ok && huge.children.size() == 1, "it loads");
+      expectEquals(huge.zero, (int64_t)0, "no zero");
+      expectEquals(huge.sample_rate, (double)Q, "the device's rate");
+      const auto& clip = static_cast<const ClipNode&>(*huge.children[0]);
+      expectEquals(clip.duration_samples.load(), (int64_t)0, "no length");
+      expectEquals(clip.origin_samples.load(), (int64_t)0, "no origin");
+      expectEquals(clip.getLoopEnd(), (int64_t)0, "no window");
+      expectEquals(clip.align(), (int64_t)0, "no alignment");
+      expectEquals(clip.gain.load(), 1.0f, "a gain past unity is unity");
+      expectEquals(clip.pan.load(), -1.0f, "a pan past the edge is the edge");
+
+      // A WAV header is a claim too. Bytes 22-23 are its channel count, and
+      // the data chunk's length follows its "data" tag.
+      const auto wav = dir.getChildFile("audio").getChildFile(
+          (*good["root"]["nodes"].getArray())[0]["id"].toString() + ".wav");
+      juce::MemoryBlock whole;
+      expect(wav.loadFileAsData(whole), "the take's file");
+      json_file.replaceWithText(juce::JSON::toString(good));
+      const auto loadedChannels = [&](const juce::MemoryBlock& bytes) {
+        wav.replaceWithData(bytes.getData(), bytes.getSize());
+        const auto loaded = session_io::load(dir, (double)Q);
+        const auto& take = static_cast<const ClipNode&>(*loaded.children[0]);
+        return std::pair{take.takeBuffer(0)->getNumChannels(),
+                         (int64_t)take.contentCapacity()};
+      };
+      const auto intact = loadedChannels(whole);
+      expect(intact.first == 1 && intact.second >= 2 * Q, "the intact take");
+      juce::MemoryBlock crowd = whole;
+      crowd[22] = crowd[23] = (char)0xff;  // 65535 channels
+      expectLessOrEqual(loadedChannels(crowd).first, 2,
+                        "a crowd of channels takes no memory");
     }
 
     beginTest(

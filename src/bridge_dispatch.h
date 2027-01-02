@@ -36,6 +36,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -143,11 +144,34 @@ inline juce::String strArg(const juce::Array<juce::var>& args, int i) {
   return i < args.size() ? args[i].toString() : juce::String();
 }
 
-/** Argument `i` as a sample count; nullopt when absent or void. */
+/** `v` as a finite number; nullopt for anything else — a NaN the page
+ * computed arrives as null, which would otherwise read as 0. */
+inline std::optional<double> numberOf(const juce::var& v) {
+  if (!(v.isDouble() || v.isInt() || v.isInt64())) return std::nullopt;
+  const double d = (double)v;
+  return std::isfinite(d) ? std::optional<double>(d) : std::nullopt;
+}
+
+/** The largest sample count or position the bridge takes: every whole
+ * number up to here is exact in the page's doubles, and sums of a few
+ * of them stay far inside an int64_t. */
+inline constexpr double kMaxBridgeSamples = 9007199254740991.0;  // 2^53 − 1
+
+/** `v` as a sample count, rounded to the nearest; nullopt when it is no
+ * finite number or is past ±kMaxBridgeSamples (converting such a double
+ * to an integer is undefined). */
+inline std::optional<int64_t> samplesOf(const juce::var& v) {
+  const auto d = numberOf(v);
+  if (!d.has_value() || std::abs(*d) > kMaxBridgeSamples) return std::nullopt;
+  return (int64_t)std::llround(*d);
+}
+
+/** Argument `i` as a sample count (samplesOf); nullopt when absent or
+ * void too. */
 inline std::optional<int64_t> optSamples(const juce::Array<juce::var>& args,
                                          int i) {
-  if (i >= args.size() || args[i].isVoid()) return std::nullopt;
-  return (int64_t)(double)args[i];
+  if (i >= args.size()) return std::nullopt;
+  return samplesOf(args[i]);
 }
 
 /** Argument `i` as a flag; false when absent. */

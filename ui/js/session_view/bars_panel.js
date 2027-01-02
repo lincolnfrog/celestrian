@@ -22,8 +22,8 @@ function patchMenu(menu, vm) {
     const input = menu.querySelector('.bars-count');
     if (menu._standing.calls === 0) menu._standing.count = vm.loopBars;
     if (document.activeElement !== input) input.value = shown(vm);
-    input.disabled = vm.mapEditsLocked;
-    menu.querySelector('.bars-halve').disabled = vm.mapEditsLocked ||
+    input.disabled = vm.qLocked;
+    menu.querySelector('.bars-halve').disabled = vm.qLocked ||
         vm.loopBars === null || vm.loopBars * 2 > MAX_LOOP_BARS;
     setText(menu.querySelector('.bars-unit'), vm.loopBars === 1 ? 'bar' : 'bars');
     setText(menu.querySelector('.bars-menu-note'),

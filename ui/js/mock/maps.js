@@ -19,6 +19,7 @@ import {
 } from './state.js';
 import { coalescedThisCall } from './undo.js';
 import { activeSeqLen } from './seq_query.js';
+import { yieldLiveSong, yieldToNewQ } from './song_record.js';
 import { setIslandQuantum } from './sequence.js';
 import { mapDomainOfNode } from './cycles.js';
 import { receivedAt, ownInnerAt, originForHeard, continuityOrigin } from './heard.js';
@@ -85,6 +86,7 @@ function makeMembersWhole(stack) {
  * rider; `askedBars` as the engine's `bars`. Identity and coherence are judged on the map as stored. The
  * root of an island with no Q has no region to set (hasNoLoopRegion). */
 function commitMap(target, requested, askedBars = 0) {
+    if (!yieldLiveSong(target)) return;
     const duration = intrinsicOfNode(target);
     const definer = duration > 0 && islandDefiner() === target;
     // The definer's trims keep its bar count, in whole samples (Q23).
@@ -95,6 +97,7 @@ function commitMap(target, requested, askedBars = 0) {
     if (sameMap(storedMap(target), map)) return;
     const q = state.islandQ;
     if (mapActive(map) && !definer && q > 0 && periodDrifts(mapPeriod(map), q)) return;
+    if (definer && !yieldToNewQ()) return;
 
     let origin = null;   // { to, lift }
     let island = null;   // { q, zero }
@@ -128,7 +131,7 @@ function commitMap(target, requested, askedBars = 0) {
         shiftOrigins(target, delta);
         if (origin.lift) liftAncestors(target, delta);
     }
-    if (island) setIslandQuantum(island.q / bars, island.zero, bars);
+    if (island) setIslandQuantum(island.q / bars, island.zero, bars, target);
 }
 
 /** A sample argument as the bridge reads it: a whole number, truncated. */
@@ -202,5 +205,5 @@ export function setTiming(id, shiftSamples, topSamples = null) {
  * root of an island with no Q has none to bypass. */
 export function toggleLoopWindow(id) {
     const node = nodeOrRoot(id);
-    if (node && !hasNoLoopRegion(node)) node.loopBypassed = !node.loopBypassed;
+    if (node && yieldLiveSong(node) && !hasNoLoopRegion(node)) node.loopBypassed = !node.loopBypassed;
 }

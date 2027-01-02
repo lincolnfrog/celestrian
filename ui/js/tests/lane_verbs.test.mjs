@@ -166,6 +166,17 @@ test('an edit that would change nothing is not sent, and nothing is said', async
     assert.deepEqual(lines, []);
 });
 
+test('a song changed and changed back before the next poll is sent both times', async () => {
+    const { lane, calls } = harness({
+        nodes: [track({}), { id: 'g', type: 'stack', name: 'Drums', sequence: { ...SONG } }],
+    });
+    const other = { ...SONG, seed: 8 };
+    await lane.onSetSequence('g', other);
+    await lane.onSetSequence('g', other);
+    await lane.onSetSequence('g', SONG);
+    assert.deepEqual(calls, [['setSequence', 'g', other], ['setSequence', 'g', SONG]]);
+});
+
 test('sameSong: steps, successors, gates and seed — whatever else the published song carries', () => {
     const published = { ...SONG, bypassed: true, program: [0, 1], radio: false, auditionStep: -1 };
     assert.equal(sameSong(SONG, published), true);

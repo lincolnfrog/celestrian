@@ -160,6 +160,8 @@ class SequencerTests : public juce::UnitTest {
     testSaveLoad();
     testAudition();
     testWindowDomain();
+    testWhatIsPlacedOnASongFollowsQ();
+    testFirstTakeUnderAMap();
     testGroupWindowsOverWhatTheyPlay();
     testSongsOverAnEmptyIsland();
     testKeptOverAnIslandWithNoQ();
@@ -1040,6 +1042,123 @@ class SequencerTests : public juce::UnitTest {
     }
   }
 
+  void testWhatIsPlacedOnASongFollowsQ() {
+    beginTest(
+        "Q -> Q' at a re-trim and at a hand-off: a window over a song "
+        "and a top on one land with it; undo and redo exact");
+    {
+      Island is;
+      const juce::String root = is.rootId();
+      const juce::String a = is.record(4 * kQ);
+      const int64_t Q1 = is.Q();
+      const juce::String k = is.createStack();
+      const juce::String l = is.createStack();
+      is.record(Q1, l);  // a ↺ needs a take under it
+      expect(is.engine.setSequence(k, seqPayload({{2 * Q1}, {Q1}, {2 * Q1}})) &&
+                 is.engine.setSequence(l, seqPayload({{2 * Q1}, {Q1}})),
+             "two songs");
+      expect(is.engine.setLoopPoints(k, 2 * Q1, 3 * Q1),
+             "a window on step two");
+      expect(is.engine.setTiming(l, 0, 2 * Q1), "a top on step two, no window");
+      const auto top = [&](const juce::String& id) {
+        return is.nodePtr(id)->storedTop();
+      };
+      const auto lands = [&](int64_t q, const juce::String& when) {
+        expectEquals(is.Q(), q, "Q" + when);
+        expectEquals(is.iprop(k, "loopStart"), 2 * q,
+                     "the window's start" + when);
+        expectEquals(is.iprop(k, "loopEnd"), 3 * q, "the window's end" + when);
+        expectEquals(top(k), 2 * q, "its top" + when);
+        expectEquals(top(l), 2 * q, "the top on the other song" + when);
+        expect(lensOf(is, l) == juce::Array<int64_t>({2 * q, q}),
+               "its song" + when);
+      };
+      expect(is.engine.setDefiner(a), "the first track defines Q again");
+      lands(Q1, " as authored");
+      const juce::var before = test_utils::graphFacts(is.engine);
+      // 3/4 of the take, less a sample: lengths that do not divide.
+      const int64_t Q2 = 3 * kQ - 1;
+      expect(is.engine.setLoopPoints(a, 0, Q2), "the definer re-trimmed");
+      lands(Q2, " after the re-trim");
+      const juce::var after = test_utils::graphFacts(is.engine);
+      expect(is.engine.undo(), "undo");
+      expectEquals(test_utils::firstDifference(
+                       before, test_utils::graphFacts(is.engine)),
+                   juce::String(), "undo: exactly as authored");
+      expect(is.engine.redo(), "redo");
+      expectEquals(
+          test_utils::firstDifference(after, test_utils::graphFacts(is.engine)),
+          juce::String(), "redo: re-landed");
+
+      const juce::String b = is.record(3 * Q2);
+      const int64_t Q3 = is.dur(b);
+      const juce::var held = test_utils::graphFacts(is.engine);
+      expect(is.engine.setDefiner(b), "Q handed to a longer track");
+      lands(Q3, " after the hand-off");
+      expect(is.engine.undo(), "undo the hand-off");
+      expectEquals(
+          test_utils::firstDifference(held, test_utils::graphFacts(is.engine)),
+          juce::String(), "undo: the hand-off left nothing");
+    }
+
+    beginTest(
+        "a live re-trim is one step: its undo gives a window over a song "
+        "back as the drag found it");
+    {
+      Island is;
+      const juce::String a = is.record(4 * kQ);
+      const int64_t Q1 = is.Q();
+      const juce::String k = is.createStack();
+      expect(is.engine.setSequence(k, seqPayload({{Q1}, {Q1}})), "a song");
+      expect(is.engine.setLoopPoints(k, Q1, 2 * Q1), "a window on it");
+      expect(is.engine.setDefiner(a), "the track defines Q");
+      const juce::var before = test_utils::graphFacts(is.engine);
+      // A drag's first commit opens the step; the rest join it.
+      expect(is.engine.setLoopPoints(a, 0, 3 * kQ + 7),
+             "the drag's first commit");
+      for (const int64_t end : {2 * kQ + 3, 2 * kQ}) {
+        expect(is.engine.setLoopPoints(a, 0, end, /*live=*/true),
+               "a live commit");
+      }
+      expectEquals(is.iprop(k, "loopStart"), is.Q(), "the window lands with Q");
+      expect(is.engine.undo(), "one undo");
+      expectEquals(test_utils::firstDifference(
+                       before, test_utils::graphFacts(is.engine)),
+                   juce::String(), "as the drag found it");
+    }
+  }
+
+  void testFirstTakeUnderAMap() {
+    beginTest(
+        "an island's first take under a map starts at the real clock: "
+        "its origin is the island zero, and holds what was played");
+    for (const bool audition : {false, true}) {
+      const juce::String tag =
+          audition ? " (a step audition)" : " (a group's window)";
+      Island is;
+      const juce::String g = is.createStack();
+      const int64_t G = is.rootProp("songGrid");
+      if (audition) {
+        expect(is.engine.setSequence(g, seqPayload({{G / 4}, {G / 4}})),
+               "a song" + tag);
+        expect(is.engine.auditionStep(g, 1), "step two alone" + tag);
+      } else {
+        expect(is.engine.setLoopPoints(g, 0, 4000), "a window" + tag);
+      }
+      const juce::String c = is.createClip(g);
+      if (!is.engine.isPlaying()) is.engine.togglePlayback();
+      is.drive(3 * G + 700);
+      const int64_t clock = is.engine.transportClock();
+      is.recordInto(c, kQ);
+      expect(is.origin(c) >= clock, "the origin is on the real clock" + tag);
+      expectEquals(is.origin(c), is.zero(), "...and is the island zero" + tag);
+      expectEquals(is.origin(c), is.captured.at(c),
+                   "...where it was played" + tag);
+      expectEquals(is.dur(c), kQ, "as long as played" + tag);
+      expectEquals(is.Q(), kQ, "and it sets Q" + tag);
+    }
+  }
+
   /** Drives both islands `span` samples; answers the samples at which
    * they sound differently (or run on different clocks). */
   static int differences(Island& a, Island& b, int64_t span) {
@@ -1353,9 +1472,10 @@ class SequencerTests : public juce::UnitTest {
         expectEquals(s->steps[1].len, (int64_t)(2 * kLen),
                      "step 2 length back");
         expectEquals(s->steps[0].name, juce::String("one"), "name back");
-        expectEquals((int64_t)s->maskFor(bId), (int64_t)0b01ull,
+        expectEquals((int64_t)s->maskFor(bId).words[0], (int64_t)0b01ull,
                      "gates re-keyed to the child uuid");
-        expect(s->maskFor("unknown") == ~0ull, "absent uuid inherits ON");
+        expect(s->maskFor("unknown") == StepMask::all(),
+               "absent uuid inherits ON");
       }
     }
 
@@ -1386,9 +1506,9 @@ class SequencerTests : public juce::UnitTest {
         // Gates re-keyed onto the FRESH child uuids (index precedent).
         const juce::String newKick = g->getChild(0)->getUuid();
         expect(newKick != kickId, "template stamps fresh uuids");
-        expectEquals((int64_t)s->maskFor(newKick), (int64_t)0b01ull,
+        expectEquals((int64_t)s->maskFor(newKick).words[0], (int64_t)0b01ull,
                      "gate row followed the child across the rebuild");
-        expect(s->maskFor(g->getChild(1)->getUuid()) == ~0ull,
+        expect(s->maskFor(g->getChild(1)->getUuid()) == StepMask::all(),
                "un-gated child still inherits ON");
       }
       // A destination with no Q: the song lands in its song grid, and is
@@ -2128,7 +2248,7 @@ class SequencerTests : public juce::UnitTest {
       expectEquals(s.visit_count, 2, "two visits: 0 -> 1 -> (0)");
       expectEquals(s.total, (int64_t)2000, "the orphan is not in the program");
       expect(!s.any_cue, "any_cue means 'some VISIT is cued': false");
-      expect((s.reachable & (1ull << 2)) == 0, "step 2 unreachable");
+      expect(!s.reachable.test(2), "step 2 unreachable");
 
       const int64_t F = 100;
       // All-on mask over every reachable visit: constant gain, and the

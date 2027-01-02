@@ -65,6 +65,8 @@ std::map<juce::String, celestrian::bridge::Handler> MainComponent::methods() {
         return;
       }
       celestrian::bridge::logCall(name);
+      // A cancelled chooser answers false with no refusal behind it.
+      if (mode == ChooserMode::OPEN) project_manager_.forgetOpenRefusal();
       chooseSessionPath(mode, std::move(completion),
                         [by_path](const juce::File& dir, Completion done) {
                           by_path({dir.getFullPathName()}, std::move(done));

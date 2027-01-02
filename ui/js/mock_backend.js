@@ -18,6 +18,7 @@
  *   maps.js         windows, cell maps, bypass, the re-time
  *   definer.js      the Q hand-off and the lock-collapse
  *   sequence.js     the sequencer's verbs
+ *   song_record.js  Sequencer Record: a song written by performing it
  *   recording.js    arm, stop, commit, settle
  *   takes.js        the take list and the comp
  *   import.js       audio file import
@@ -56,6 +57,9 @@ import { setDefiner } from './mock/definer.js';
 import { setLoopBars, settleLoopBars } from './mock/loop_bars.js';
 import { takeLive, state } from './mock/state.js';
 import { setSequence, toggleSequence, auditionStep } from './mock/sequence.js';
+import {
+    setSequenceRecord, pressPad, playSequence, followLiveSong,
+} from './mock/song_record.js';
 import { startRecordingInNode, stopRecordingInNode, newTake } from './mock/recording.js';
 import { selectTake, deleteTake, setComp, getTakeWaveform } from './mock/takes.js';
 import { togglePlayback, seekTransport } from './mock/transport.js';
@@ -193,6 +197,9 @@ export const handlers = {
     setSequence,
     toggleSequence,
     auditionStep,
+    setSequenceRecord,
+    pressPad,
+    playSequence,
     listTrackTemplates,
     saveTrackTemplate,
     createFromTrackTemplate,
@@ -201,6 +208,9 @@ export const handlers = {
     nativeLog: (msg) => { console.log('[JS]', msg); return true; },
     dumpStateToFile: () => true,
 };
+
+/** The verbs that apply logged edits without logging one of their own. */
+const LOG_VERBS = new Set(['undo', 'redo', 'cancelGesture']);
 
 /** THE LIVE-TAKE GATE (engine AudioEngine::refusedUnderLiveTake): while
  * a take is armed or capturing, every verb that changes what sounds when
@@ -214,7 +224,7 @@ const REFUSED_UNDER_LIVE_TAKE = new Set([
     'setDefiner', 'setLoopBars', 'setSequence', 'toggleSequence',
     'auditionStep', 'selectTake', 'deleteTake', 'setComp', 'importAudio',
     'undo', 'redo', 'togglePlayback', 'seekTransport',
-    'startRecordingInNode', 'newTake',
+    'startRecordingInNode', 'newTake', 'setSequenceRecord', 'playSequence',
 ]);
 
 /**
@@ -250,6 +260,7 @@ export async function callNative(method, ...args) {
     const answer = handler(...args);
     if (isUndoable(method)) settleLoopBars();
     const changed = endCall();
+    if (isUndoable(method) || LOG_VERBS.has(method)) followLiveSong();
     if (VOID_METHODS.has(method)) return true;
     if (BOOL_METHODS.has(method) && isUndoable(method)) return changed;
     return answer;

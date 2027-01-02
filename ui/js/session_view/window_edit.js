@@ -11,7 +11,7 @@
  */
 
 import { ctx } from './context.js';
-import { pct, fmtQ, setText } from './sv_util.js';
+import { fracAcross, pct, fmtQ, setText } from './sv_util.js';
 import { beginGesture, holdUntilSettled } from './gesture.js';
 import { selectOnly } from './selection.js';
 import { buildWindowDims } from './dims.js';
@@ -115,7 +115,7 @@ export function wireWindow(o, lane, vm, body, win) {
     const at = (q, edge) => pct(bracketQ(anchorQ + q, laneCycleQ, edge), laneCycleQ);
     /** The content Q under the pointer, nearest `nearQ`. */
     const pointerQ = (clientX, r, nearQ) => contentQNear(
-        ((clientX - r.left) / r.width) * laneCycleQ - anchorQ, nearQ, laneCycleQ);
+        fracAcross(clientX, r) * laneCycleQ - anchorQ, nearQ, laneCycleQ);
 
     /** Re-render the SNAPPED preview: ghost bracket, dims, chip badge. */
     const previewSnap = (t, edge, ghost) => {

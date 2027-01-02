@@ -176,6 +176,7 @@ bool AudioEngine::setLoopBars(double count) {
   if ((from - to) * 100 > from) return refuse("the loop has no such bar");
   const int64_t new_q = to / bars;
   if (new_q == q && to == from) return refuse("the loop has that many bars");
+  if (!yieldToNewQ("setLoopBars")) return false;
 
   Edit e(Edit::Kind::LoopBars);
   e.setsIsland = true;

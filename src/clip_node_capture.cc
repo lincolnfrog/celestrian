@@ -20,8 +20,9 @@ namespace celestrian {
 void ClipNode::control(const float* const* input_channels,
                        int num_input_channels, const ProcessContext& context) {
   jassert(context.snap != nullptr && context.island != nullptr);
-  // Last block's commit has rendered its one silent block.
-  committed_this_block_.store(false);
+  // Last block's commit has rendered its one silent block. A later run of
+  // a block split at a seam is still the committing block.
+  if (context.block_offset == 0) committed_this_block_.store(false);
   adoptOriginGate(context);
   // A device-stop request becomes this block's edge: render only sends
   // what control decided.
@@ -505,15 +506,20 @@ void ClipNode::armEvaluate(const ProcessContext& context) {
   if (Q <= 0) {
     // THE ISLAND'S FIRST TAKE starts now, and this moment is the island
     // zero: stored provisionally at the root here, with Q at commit. The
-    // clock itself is never reset (kernel.md).
+    // clock itself is never reset (kernel.md). Read on the INVARIANT
+    // island clock: a group's window drawn before any take, or a step
+    // audition, folds the received one, and an origin named in it would
+    // stand whole map passes behind the zero's clock.
     if (!claimCapture()) return;
-    origin_samples.store(compensated_pos);
-    origin_rt_.store(compensated_pos);
-    context.island->establishIsland(0, compensated_pos);
-    beginCapture(context, compensated_pos, compensated_pos);
+    const int64_t start =
+        std::max<int64_t>(0, context.island_pos - context.input_latency);
+    origin_samples.store(start);
+    origin_rt_.store(start);
+    context.island->establishIsland(0, start);
+    beginCapture(context, start, start);
     RtLog::instance().post(
-        "ClipNode: Recording Started at master_pos=%lld (first clip)",
-        (long long)compensated_pos);
+        "ClipNode: Recording Started at island_pos=%lld (first clip)",
+        (long long)start);
     return;
   }
 

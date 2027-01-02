@@ -174,9 +174,15 @@ void ProjectManager::rename(const juce::String& name) {
   if (born() && !engine_.hasActiveTake()) mirror(MirrorMode::INCREMENTAL);
 }
 
+bool ProjectManager::loadInto(const juce::File& dir) {
+  const bool loaded = engine_.loadSession(dir.getFullPathName());
+  open_refusal_ = loaded ? juce::String() : engine_.loadRefusal();
+  return loaded;
+}
+
 bool ProjectManager::openProject(const juce::File& dir) {
   flush();  // the session about to be replaced reaches its folder first
-  if (!engine_.loadSession(dir.getFullPathName())) return false;
+  if (!loadInto(dir)) return false;
   folder_ = dir;
   const auto info = session_io::readBundleInfo(dir);
   display_name_ = info.name.isNotEmpty() ? info.name : dir.getFileName();
@@ -189,7 +195,7 @@ bool ProjectManager::openProject(const juce::File& dir) {
 bool ProjectManager::newFromTemplate(const juce::String& template_id) {
   flush();  // the session about to be replaced reaches its folder first
   const auto dir = templatesRoot().getChildFile(template_id);
-  if (!engine_.loadSession(dir.getFullPathName())) return false;
+  if (!loadInto(dir)) return false;
   // Unborn: the seed take births (and dates) the project.
   forgetIdentity();
   return true;

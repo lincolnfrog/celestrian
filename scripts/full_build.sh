@@ -7,6 +7,8 @@
 #
 #   scripts/full_build.sh            build (Release on first configure)
 #   scripts/full_build.sh Debug      build type for a FRESH configure
+#   scripts/full_build.sh dist       the build to ship: Release, and on macOS
+#                                    both Apple Silicon and Intel
 #   scripts/full_build.sh clean      delete the build folder entirely
 #
 # An existing build/ keeps whatever generator and build type it was
@@ -29,6 +31,11 @@ if [ "$ARG" = "clean" ]; then
     rm -rf build
     echo "Done."
     exit 0
+fi
+DIST=""
+if [ "$ARG" = "dist" ]; then
+    DIST=1
+    ARG=Release
 fi
 BUILD_TYPE="${ARG:-Release}"
 
@@ -152,7 +159,7 @@ if [ "$PLATFORM" = "windows" ]; then
     fi
 
     echo "MSVC $VCVER, Windows SDK $SDKVER"
-    if [ ! -f build/CMakeCache.txt ]; then
+    if [ -n "$DIST" ] || [ ! -f build/CMakeCache.txt ]; then
         echo "Configuring (Ninja, $BUILD_TYPE)..."
         cmake -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
             -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$WEBVIEW2_DIR"
@@ -160,7 +167,13 @@ if [ "$PLATFORM" = "windows" ]; then
     echo "Building..."
     cmake --build build --target Celestrian --parallel
 else
-    if [ ! -f build/CMakeCache.txt ]; then
+    if [ -n "$DIST" ]; then
+        # Always configured: an everyday build/ is one architecture.
+        echo "Configuring (to ship)..."
+        cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+    elif [ ! -f build/CMakeCache.txt ]; then
         echo "Configuring ($BUILD_TYPE)..."
         cmake -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
     fi

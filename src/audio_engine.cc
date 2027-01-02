@@ -158,9 +158,32 @@ bool AudioEngine::saveSession(const juce::String& path) {
 }
 
 bool AudioEngine::loadSession(const juce::String& path) {
+  load_refusal_ = {};  // the last load's reason, never this one's
   // A capture in flight is transient, not saved, and tearing the graph
   // out from under it would corrupt its buffer.
   if (root_node->hasActiveTake()) return false;
+
+  // TAKES RECORDED AT ANOTHER RATE ARE REFUSED (docs/projects.md): the
+  // engine plays a sample per device sample, so they would sound at the
+  // wrong speed and pitch, and what is recorded beside them would be
+  // written at a rate the bundle does not name. Refused before anything
+  // changes. With no device started yet there is no rate to judge by.
+  const double takes_rate =
+      celestrian::session_io::readBundleInfo(juce::File(path)).takes_rate;
+  const double device_rate = cached_sample_rate_.load();
+  if (takes_rate > 0.0 && current_device_key_.isNotEmpty() &&
+      std::abs(takes_rate - device_rate) > 0.5) {
+    const auto khz = [](double rate) {
+      return juce::String(rate / 1000.0) + " kHz";
+    };
+    load_refusal_ = "Recorded at " + khz(takes_rate) +
+                    ", but the audio device runs at " + khz(device_rate) +
+                    ". Set the device to " + khz(takes_rate) +
+                    " in Preferences, then open it again.";
+    juce::Logger::writeToLog("AudioEngine: load of " + path + " refused - " +
+                             load_refusal_);
+    return false;
+  }
 
   // The live clock seats a zero saved by a longer-running earlier run
   // (session_io::load): the island loads at its top, never in the future.
@@ -168,6 +191,10 @@ bool AudioEngine::loadSession(const juce::String& path) {
                                              cached_sample_rate_.load(),
                                              global_transport_pos.load());
   if (!loaded.ok) return false;
+
+  // A song on air was the old session's.
+  if (celestrian::StackNode* live = performer()) endLiveSong(*live);
+  performer_uuid_ = {};
 
   // The root's CONTENTS swap in place: its identity never changes, so
   // the audio thread sees no pointer race, only a brief empty root.

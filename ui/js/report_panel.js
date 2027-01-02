@@ -52,10 +52,15 @@ export function duration(seconds) {
  * silent or too-short one answers a report whose tier is 'unread'.) */
 const isReport = r => !!r && typeof r === 'object' && r.ok === true;
 
+/** What the engine answers for a loudness it could not read (dsp/loudness.h
+ * kSilenceLufs). A clipped file too short to gate is a fault and still
+ * unread, so the tier cannot tell. */
+const SILENCE_LUFS = -120;
+
 /** The card's row of numbers, loudness first. Empty for a report whose
  * loudness was not read. */
 export function reportNumbers(report) {
-    if (!isReport(report) || report.tier === 'unread') return [];
+    if (!isReport(report) || !(report.integrated > SILENCE_LUFS)) return [];
     return [
         { key: 'integrated', text: level(report.integrated, 'LUFS'),
           title: 'Integrated loudness (ITU-R BS.1770)' },
@@ -199,9 +204,20 @@ export function createReportPanel({ io, panel = null }) {
     const { callNative, setLogLine } = io;
     let host = panel;
     let list = null, count = null;
+    // Which reading the panel shows. A newer one takes the panel over, and
+    // the older one stops at its next answer (reportOn).
+    let shown = 0;
 
     const isOpen = () => !!host && host.classList.contains('open');
-    const close = () => { if (host) host.classList.remove('open'); };
+    let reading = false;
+    /** Closing the panel also ends the reading it was for. */
+    const close = () => {
+        if (host) host.classList.remove('open');
+        if (!reading) return;
+        reading = false;
+        shown++;
+        setLogLine('Report stopped');
+    };
 
     /** Build the panel's frame once: the head, the cards' list, the
      * note on what the warnings are judged against. */
@@ -226,12 +242,16 @@ export function createReportPanel({ io, panel = null }) {
         });
     }
 
-    /** Empty the panel and open it, `expected` cards to come. */
+    /** Empty the panel and open it, `expected` cards to come. Answers the
+     * number this reading goes by. */
     function begin(expected) {
-        if (!host || !list) return;
+        const mine = ++shown;
+        reading = false;
+        if (!host || !list) return mine;
         list.textContent = '';
         setText(count, expected > 1 ? `0 / ${expected}` : '');
         host.classList.add('open');
+        return mine;
     }
 
     /** Add one card (the newest last). */
@@ -249,19 +269,27 @@ export function createReportPanel({ io, panel = null }) {
 
     /**
      * Read each of `paths` and show its card as it arrives. Says how
-     * the batch went. A lost call ends the batch (NO_ANSWER).
+     * the batch went. A lost call ends the batch (NO_ANSWER), and so,
+     * silently, does a newer reading: the panel and the line are its.
      */
     async function reportOn(paths) {
-        begin(paths.length);
+        const mine = begin(paths.length);
         const reports = [];
         let unreadable = 0;
+        reading = true;
         for (let i = 0; i < paths.length; i++) {
             setLogLine(`Reading ${i + 1} of ${paths.length}: ${nameOf(paths[i])}`);
             const report = await callNative('getAudioReport', paths[i]);
-            if (report === null) { setLogLine(NO_ANSWER); return reports; }
+            if (shown !== mine) return reports;
+            if (report === null) {
+                reading = false;
+                setLogLine(NO_ANSWER);
+                return reports;
+            }
             if (isReport(report)) reports.push(report); else unreadable++;
             add(report, paths[i], paths.length);
         }
+        reading = false;
         setLogLine(reportsLine(reports, unreadable));
         return reports;
     }

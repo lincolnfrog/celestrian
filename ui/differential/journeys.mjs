@@ -2241,6 +2241,58 @@ journey('song/pre-q-song-follows-q-through-an-undo', async s => {
     await s.call('redo');
 });
 
+// An island with no Q, its clock long past a group's window drawn before
+// any take: the first take under it starts at the real clock, not the
+// folded one, so its origin is the island zero. The same under a step
+// audition.
+journey('take/first-under-a-group-window', async s => {
+    await s.create('@K', 'stack');
+    await s.call('setLoopPoints', '@K', 0, 4000);
+    await s.create('@A', 'clip', '@K');
+    await s.advance(3 * Q + 700);
+    await s.record('@A', Q);
+    await s.advance(Q);
+    await s.call('undo');
+    await s.call('redo');
+});
+
+journey('take/first-under-a-step-audition', async s => {
+    const G = s.rate;
+    await s.create('@K', 'stack');
+    await s.call('setSequence', '@K', { steps: steps(G / 2, G / 2), gates: {} });
+    await s.create('@A', 'clip', '@K');
+    await s.callLive('auditionStep', '@K', 1);
+    await s.advance(3 * G + 700);
+    await s.record('@A', Q);
+    await s.advance(Q);
+});
+
+// Q moves under songs: a window drawn over a group's song and a ↺ set on
+// another's, no window drawn, land with their songs at a definer's
+// re-trim, at a hand-off and at the hand-back; each undo is exact.
+journey('song/what-is-placed-on-a-song-follows-q', async s => {
+    await s.take('@A', 4 * Q);
+    await s.create('@K', 'stack');
+    await s.call('setSequence', '@K', { steps: steps(8 * Q, 4 * Q, 8 * Q), gates: {} });
+    await s.call('setLoopPoints', '@K', 8 * Q, 12 * Q);
+    await s.create('@L', 'stack');
+    await s.take('@C', 4 * Q, '@L');
+    await s.call('setSequence', '@L', { steps: steps(8 * Q, 4 * Q), gates: {} });
+    await s.call('setTiming', '@L', 0, 8 * Q);
+    await s.call('setDefiner', '@A');
+    await s.call('setLoopPoints', '@A', 0, 3 * Q);
+    await s.advance(700);
+    await s.call('undo');
+    await s.call('redo');
+    await s.take('@B', 6 * Q);
+    await s.call('setDefiner', '@B');
+    await s.advance(700);
+    await s.call('setLoopPoints', '@B', 0, 5 * Q);
+    await s.advance(700);
+    await s.call('setDefiner', '@A');
+    await s.advance(700);
+});
+
 journey('session/save-load', async s => {
     await oneAndFour(s);
     await s.call('setLoopPoints', '@B', Q, 3 * Q);
@@ -2256,4 +2308,5 @@ journey('session/save-load', async s => {
 });
 
 journeys.push(...(await import('./journeys_graft.mjs')).graftJourneys(Q));
+journeys.push(...(await import('./journeys_record.mjs')).recordJourneys(Q));
 export const JOURNEYS = journeys;

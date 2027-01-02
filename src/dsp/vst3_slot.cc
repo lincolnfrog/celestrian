@@ -1,5 +1,7 @@
 #include "vst3_slot.h"
 
+#include "../midi_sequence.h"
+
 namespace celestrian::dsp {
 
 Vst3Slot::Vst3Slot(std::unique_ptr<juce::AudioPluginInstance> instance,
@@ -73,9 +75,10 @@ void Vst3Slot::doPrepare(double sample_rate) {
   // Processing shorter blocks than prepared is legal.
   instance_->prepareToPlay(sample_rate, kMaxBlockSize);
   instance_prepared_ = true;
-  // Sized for a dense note-clip block plus live events, so addEvents
+  // Sized for the most a note clip can render in one block, so addEvents
   // never grows the MIDI scratch on the audio thread.
-  midi_scratch_.ensureSize(65536);
+  midi_scratch_.ensureSize((size_t)kMaxRenderMidiEvents *
+                           (size_t)kMidiBufferEventBytes);
 }
 
 void Vst3Slot::process(float* x, int sample_count) {
@@ -94,6 +97,9 @@ void Vst3Slot::processStereo(float* l, float* r, int sample_count) {
   juce::AudioBuffer<float> buffer(channels, kChannels, sample_count);
   midi_scratch_.clear();  // stays empty; clear() never deallocates
   instance_->processBlock(buffer, midi_scratch_);
+  // A plugin's fault must not reach the filters after it.
+  silenceFaults(l, sample_count);
+  silenceFaults(r, sample_count);
 }
 
 void Vst3Slot::processStereoMidi(float* l, float* r, int sample_count,
@@ -108,6 +114,9 @@ void Vst3Slot::processStereoMidi(float* l, float* r, int sample_count,
   midi_scratch_.clear();
   midi_scratch_.addEvents(midi, 0, sample_count, 0);
   instance_->processBlock(buffer, midi_scratch_);
+  // A plugin's fault must not reach the filters after it.
+  silenceFaults(l, sample_count);
+  silenceFaults(r, sample_count);
 }
 
 bool Vst3Slot::setParam(const juce::String& key, double value) {
@@ -147,7 +156,10 @@ void Vst3Slot::restoreState(const juce::MemoryBlock& state) {
 }
 
 int Vst3Slot::latencySamples() const {
-  return instance_ != nullptr ? instance_->getLatencySamples() : 0;
+  // A bypassed plugin (no instance, a refused layout) delays nothing.
+  return instance_ != nullptr && !isUnsupported()
+             ? instance_->getLatencySamples()
+             : 0;
 }
 
 }  // namespace celestrian::dsp

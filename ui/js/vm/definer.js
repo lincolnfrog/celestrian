@@ -4,7 +4,7 @@
  */
 
 import { publishedMap, nodeWindowActive } from '../time_map.js';
-import { activeSequenceSamples } from '../sequence_program.js';
+import { activeSequenceSamples, livePhaseOf } from '../sequence_program.js';
 import { EPS } from './tiling.js';
 import { committedClip, subtreeHasCommitted, findNodeInTree, oneTake,
          intrinsicPeriod } from './published.js';
@@ -176,7 +176,7 @@ export function canDefineNode(node, ctx, underWarp) {
         return false;
     }
     if (node.type === 'clip') return (node.duration || 0) > 0;
-    if (node.type !== 'stack' || activeSequenceSamples(node) > 0) return false;
+    if (node.type !== 'stack' || activeSequenceSamples(node) > 0 || livePhaseOf(node)) return false;
     return isOneTakeGroup(node);
 }
 

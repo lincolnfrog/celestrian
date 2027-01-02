@@ -9,19 +9,32 @@ import { committedClipCount, takeLive, serializeGraph, restoreGraph, settleAncho
     from './state.js';
 import { clearUndoHistory } from './undo.js';
 import { loadScenario } from './scenarios.js';
+import { getSampleRate } from './rate.js';
 
-const savedSessions = new Map();  // path → serialized graph
+const savedSessions = new Map();  // path → { graph, takesRate: Hz, 0 with no take }
 
 export function saveSession(path) {
-    savedSessions.set(String(path), serializeGraph());
+    savedSessions.set(String(path), {
+        graph: serializeGraph(),
+        takesRate: committedClipCount() > 0 ? getSampleRate() : 0,
+    });
     return true;
 }
 
-/** False for a path that holds no session. A load drops the history. */
+const khz = rate => `${rate / 1000} kHz`;
+
+/** False for a path that holds no session, and (engine loadRefusal) for
+ * takes recorded at another rate than the device runs at. A load drops
+ * the history. */
 export function loadSession(path) {
     const saved = savedSessions.get(String(path));
-    if (!saved) return false;
-    restoreGraph(saved);
+    const device = getSampleRate();
+    projects.openRefusal = saved && saved.takesRate > 0 && saved.takesRate !== device
+        ? `Recorded at ${khz(saved.takesRate)}, but the audio device runs at ${khz(device)}. ` +
+          `Set the device to ${khz(saved.takesRate)} in Preferences, then open it again.`
+        : '';
+    if (!saved || projects.openRefusal) return false;
+    restoreGraph(saved.graph);
     settleAnchors();
     clearUndoHistory();
     return true;
@@ -33,6 +46,7 @@ const projects = {
     templates: [{ id: 'My Rig', name: 'My Rig', path: '/templates/My Rig' }],
     serial: 0,
     base: '/Users/mock/Music/Celestrian',
+    openRefusal: '',
 };
 
 /** The folder the dialog verb "picks". */
@@ -59,6 +73,7 @@ export function getProjectInfo() {
         ...projects.current,
         projectsRoot: projects.base + '/Projects',
         trackTemplatesRoot: projects.base + '/TrackTemplates',
+        openRefusal: projects.openRefusal,
     };
 }
 

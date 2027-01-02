@@ -64,9 +64,9 @@ function patchReadout(vm, anyRecording) {
 function patchRootChips(vm) {
     const seqBtn = document.getElementById('root-seq-btn');
     if (seqBtn) {
-        patchSeqChip(seqBtn, vm.rootSeq);
+        patchSeqChip(seqBtn, vm.rootSeq, vm.rootSongWaiting);
         seqBtn.classList.toggle('open', rootRowOpen(vm, 'seq'));
-        const show = vm.lanes.length && vm.qEstablished ? '' : 'none';
+        const show = vm.lanes.length ? '' : 'none';
         if (seqBtn.style.display !== show) seqBtn.style.display = show;
     }
     const fxBtn = document.getElementById('master-fx-btn');

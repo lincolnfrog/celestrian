@@ -173,6 +173,11 @@ Nothing in Tier D is required for 1.0.
   Preferences panel ✅ 2026-09-02: the transport's gear opens the one
   panel — audio device pickers, latency calibration, the projects root
   (`chooseProjectsRoot` / `setProjectsRoot`; ui/js/preferences.js).
+  Release path ✅ 2026-12-31 (release.md): one version line, the app
+  icon, macOS builds for both architectures from macOS 12, a Windows exe
+  that needs no C++ redistributable, third-party notices in the app,
+  signing by Azure or a USB token, and a workflow that builds, installs
+  and launches both packages.
   Still open: the owner's certificates and a first notarized build;
   crash-safe project mirroring verified in the field.
 - [ ] **B9 — Field checklist for 1.0.** One scripted session (the 1.0
@@ -217,14 +222,13 @@ Nothing in Tier D is required for 1.0.
 - [ ] **ZUI navigation** — dive/exit, transitions, multi-select →
   combine.
 - [ ] **The Station** — was "Corpus & radio" (docs/station.md; ruled
-  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; nothing
+  2026-11-18/19, Q-S1–Q-S25; order S1 → S7, each ships alone; S1
   built):
-  - [ ] **S1 — Sequencer Record** (§3): the live column; a pad lands
-    on the next bar line and writes a step; a take under Record opens
-    a step; a play-once part. Done: a performed song plays back from
-    its top as it was performed. Two walls come first (§10):
-    `Sequence::kMaxSteps` = 64, and the live-take gate refusing a
-    sequence write.
+  - [x] **S1 — Sequencer Record** (§3; sequencer.md §17): the live
+    column; a pad lands on the next bar line and writes a step; a take
+    under Record opens a step; a play-once part; 256 steps. A performed
+    song plays back from its top as it was performed
+    (`tests/song_record_tests.cc`).
   - [ ] **S2 — The radio's frame** (§8): the section that is playing;
     Record over a radio writes plain steps.
   - [ ] **S3 — Islands** (§4): New song, the bed and its fade, the set
@@ -576,20 +580,18 @@ records nothing).
   finds the node in the next state.
 **Engine — open.**
 
-- [ ] **A first take under a map still in use while the island has no
-  Q** — a group's window drawn before any take, or a step audition (the
-  root's included, and one the cued-step auto-target engages): the
-  engine arms the take on the FOLDED clock, the mock on the real one, so
-  the take's origin and the island zero differ by whole map passes.
-  Proposed: with no Q, no map is in use (the root's rule, extended to
-  every map), or arm an island's first take on the unfolded clock.
-  Done: one rule, pinned, the mock in step, a differential journey.
-- [ ] **A designated definer's re-trim that changes Q re-lands the
-  songs, but a window drawn over a song stays in samples.** Done: the
-  window re-lands with its song, as it does at a first take.
-- [ ] **A group's ↺ set at a song position with no window** does not
-  move when its song re-lands. Done: it rides the song like a window
-  drawn over it.
+- [x] **A first take under a map still in use while the island has no
+  Q** — a group's window drawn before any take, or a step audition.
+  BUILT (2026-12-31): an island's first take arms on the unfolded clock,
+  as the mock's does, so its origin is the island zero
+  (`ClipNode::armEvaluate`; `take/first-under-a-group-window`).
+- [x] **A designated definer's re-trim that changes Q re-lands the
+  songs, but a window drawn over a song stays in samples.** BUILT
+  (2026-12-31): the window lands with its song, as at a first take
+  (`relandSongMap` from `setIslandQuantum`).
+- [x] **A group's ↺ set at a song position with no window** does not
+  move when its song re-lands. BUILT (2026-12-31): it rides the song
+  like a window drawn over it.
 
 - [x] **The cancel of an ARMED take can race the block that starts
   it**: both threads checked `Armed` and then stored. BUILT
@@ -639,9 +641,8 @@ records nothing).
 
 **UI and shipping.**
 
-- [ ] **The app loads its fonts from Google Fonts** (`ui/index.html`).
-  A shipped app must not need the network to draw text. Done: the two
-  families ship with the app behind a local `@font-face`.
+- [x] **The app loads its fonts from Google Fonts** ✅ 2026-12 (PR 19):
+  the two families ship with the app (`ui/assets/fonts`).
 - [ ] **The ＋ Track row falls below the fold at 1280×720** once a group
   of three and the edit bar are up, so a drag-out needs a scroll first.
   Done: the drop target is reachable without scrolling, or the lanes

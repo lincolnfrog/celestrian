@@ -92,6 +92,9 @@ bool AudioEngine::bounce(const juce::String& uuid,
     juce::Logger::writeToLog("AudioEngine: bounce refused - " + why);
     return false;
   };
+  // The render runs the racks on the message thread, which has not the
+  // audio callback's guard: a decaying tail would crawl through denormals.
+  const juce::ScopedNoDenormals no_denormals;
   // Refused mid-take: the render advances every leaf's control phase on
   // its own clock, which would corrupt a take's placement.
   if (root_node->hasActiveTake() || root_node->isArmedOrRecording()) {
@@ -99,6 +102,16 @@ bool AudioEngine::bounce(const juce::String& uuid,
   }
   celestrian::AudioNode* target = findNodeByUuid(uuid);
   if (target == nullptr) return refuse("no node " + uuid);
+  // The file is of the SONG: gates held on its last step yield to it, and
+  // one still being written has no end to render to.
+  if (celestrian::StackNode* live = performer()) {
+    if (live->songRecord() == celestrian::SongRecord::WRITING) {
+      return refuse("a song is being written (switch Record off first)");
+    }
+    if (live->songRecord() == celestrian::SongRecord::HOLDING) {
+      endLiveSong(*live);
+    }
+  }
 
   // THE SPAN (docs/bounce.md): the root spans one EFFECTIVE island cycle
   // (Q19 — the cycle the transport wraps on); any other node its own
@@ -200,10 +213,10 @@ bool AudioEngine::bounce(const juce::String& uuid,
                   : quiet + kBounceBlock;
     }
   }
-  // THE TARGET'S OWN FINISH DELAY comes off the file's head (§4): the
-  // render runs that much longer and the file starts that much in, so a
-  // bounced loop still starts on its top.
-  const int head = target->fxChain()->finishLatencySamples();
+  // THE TARGET'S OWN RACK DELAY (Finish, a latent plugin) comes off the
+  // file's head (§4): the render runs that much longer and the file
+  // starts that much in, so a bounced loop still starts on its top.
+  const int head = target->fxChain()->totalLatencySamples();
 
   juce::AudioBuffer<float> audio(2, (int)(span + head + tail_cap));
   audio.clear();

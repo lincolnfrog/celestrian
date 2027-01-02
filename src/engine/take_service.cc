@@ -12,17 +12,17 @@
 // loop could straddle an audio block and split the group across two
 // boundaries.
 
-#include "../audio_engine.h"
-
 #include <algorithm>
 #include <atomic>
 
+#include "../audio_engine.h"
 #include "../clip_node.h"
 #include "../dsp/vst3_slot.h"
 #include "../heard_index.h"
 #include "../period_law.h"
 #include "../stack_node.h"
 #include "../timing.h"
+#include "edit_internal.h"
 #include "engine_internal.h"
 
 namespace celestrian::engine_internal {
@@ -502,6 +502,14 @@ bool AudioEngine::startRecordingInNode(const juce::String& uuid) {
       break;
     }
   }
+  // Sequencer Record is on over every member: the take opens a step.
+  if (const celestrian::StackNode* writer = performer();
+      writer != nullptr &&
+      std::all_of(targets.begin(), targets.end(), [writer](const auto* clip) {
+        return celestrian::edit_internal::isWithin(clip, writer);
+      })) {
+    pending.record_stack = writer->getUuid();
+  }
   pending_takes_.push_back(std::move(pending));
   return true;
 }
@@ -740,7 +748,10 @@ void AudioEngine::reconcileTakes() {
       if (!snapped.empty() && snapped.size() == take.clips.size()) {
         auto* parent = dynamic_cast<celestrian::StackNode*>(
             snapped[0].first->parent.load());
+        // (A group being performed on holds no loop region, sequencer.md
+        // §17: there each clip loops.)
         if (parent != nullptr && parent != root_node.get() &&
+            parent->getUuid() != done.record_stack &&
             (snapped.size() > 1 || parent->pocketAuto()) &&
             parent->isAnchored() && parent->storedMap().n == 0 &&
             celestrian::engine_internal::countCommittedClips(*parent) ==
@@ -777,6 +788,9 @@ void AudioEngine::reconcileTakes() {
     if (done.gate_stack.isNotEmpty() && done.gate_step >= 0) {
       applyAutoGate(done.gate_stack, done.gate_step, take.clips);
     }
+    if (done.record_stack.isNotEmpty()) {
+      writeTakeStep(done.record_stack, take.clips);
+    }
     // POCKET (docs/pocket.md §2.3): a lit node this first take is the
     // whole of starts its pick; it lands at a later tick.
     startAutoPocket(take.clips, snap_back_maps);
@@ -801,7 +815,8 @@ void AudioEngine::applyAutoGate(
   bool changed = false;
   for (auto* clip : committed) {
     if (clip->getParent() != stack) continue;
-    const uint64_t mask = 1ull << step;
+    celestrian::StepMask mask;
+    mask.set(step, true);
     bool found = false;
     for (auto& row : fresh->gates) {
       if (row.uuid == clip->getUuid()) {

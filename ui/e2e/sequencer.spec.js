@@ -400,6 +400,39 @@ test.describe('Sequencer (docs/sequencer.md)', () => {
         await pads.nth(1).click();
         await expect(row.locator('.seq-pad.on')).toHaveCount(3);
 
+        // Right after a delete the cells name steps that have moved: a press
+        // on one before the next poll does nothing, and throws nothing.
+        const errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await grid.evaluate(node => {
+            const cells = node.querySelectorAll('.seq-hcell');
+            const menu = () => new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+            cells[2].dispatchEvent(menu());
+            cells[2].dispatchEvent(menu());
+            cells[2].querySelector('.seq-cue').click();
+            cells[2].querySelector('.seq-next').click();
+            cells[2].querySelector('.seq-hlen').click();
+            cells[2].querySelector('.seq-hname').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        });
+        await expect(grid.locator('.seq-hcell')).toHaveCount(2);
+        expect(errors).toEqual([]);
+        await undo(page);
+        await expect(grid.locator('.seq-hcell')).toHaveCount(3);
+
+        // Two presses inside one poll are two toggles: the second reads the
+        // gate the first left, not the one the grid was drawn from.
+        await pads.nth(2).evaluate(pad => {
+            const press = type => pad.dispatchEvent(new PointerEvent(type,
+                { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+            press('pointerdown'); press('pointerup');
+            press('pointerdown'); press('pointerup');
+        });
+        await pads.nth(1).click();
+        await expect(row.locator('.seq-pad.on')).toHaveCount(2);
+        await expect(pads.nth(2)).toHaveClass(/\bon\b/);
+        await pads.nth(1).click();
+        await expect(row.locator('.seq-pad.on')).toHaveCount(3);
+
         // A drag paints: press the first pad (off), sweep to the second.
         const p0 = await at(0), p1 = await at(1), p2 = await at(2);
         await page.mouse.move(p0.x, p0.y);

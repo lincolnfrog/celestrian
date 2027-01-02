@@ -24,7 +24,8 @@ import { CM_PER_MS } from '../vm/lane_common.js';
 
 /* The reference each kit's panel offers, by group id ('' = automatic). */
 const chosenRef = new Map();
-/* The last alignMics report per group: the skipped mics and why. */
+/* The last alignMics report per group: the skipped mics and why. It is
+ * read through skippedMic, which drops what is no longer so. */
 const lastReport = new Map();
 /* How often an open panel re-reads the graph (ms). */
 const REFRESH_MS = 120;
@@ -45,6 +46,22 @@ function groupOf(lane) {
     // take): parentOf answers null for it.
     const parent = parentOf(node);
     return parent && parent.type === 'stack' ? parent : null;
+}
+
+/** The reference in force for `group`: the picked mic while it is one of
+ * the kit's (it may have been deleted, moved out or re-armed since). */
+export function refOf(groupId, mics, chosen = chosenRef) {
+    const ref = chosen.get(groupId) || '';
+    return mics.some(m => m.id === ref) ? ref : '';
+}
+
+/** The last report's entry for mic `m` when it was left alone and nothing
+ * has moved it since: a figure set by hand is its own answer. */
+export function skippedMic(report, m) {
+    const rep = report && report.members.find(x => x.uuid === m.id);
+    return rep && rep.skipped &&
+        Math.round(rep.alignSamples || 0) === Math.round(m.align || 0) &&
+        !!rep.polarity === !!m.polarity ? rep : null;
 }
 
 const nameOf = id => {
@@ -89,9 +106,9 @@ function micRow(group, m, rate, ref, report, rerender) {
         textContent: 'Ø',
         title: m.polarity ? 'Polarity flipped — click to restore it' : 'Flip this mic’s polarity' });
     pol.addEventListener('click', () => ctx.cb.onSetAlign(m.id, Math.round(m.align || 0), !m.polarity));
-    const rep = report && report.members.find(x => x.uuid === m.id);
-    const fig = el('span', 'align-val mono' + (rep && rep.skipped ? ' skipped' : ''), {
-        textContent: rep && rep.skipped ? (rep.why || 'no clear alignment') : alignRowText(m, rate) });
+    const rep = skippedMic(report, m);
+    const fig = el('span', 'align-val mono' + (rep ? ' skipped' : ''), {
+        textContent: rep ? (rep.why || 'no clear alignment') : alignRowText(m, rate) });
     row.append(pick, name, input, unit, pol, fig);
     return row;
 }
@@ -102,7 +119,7 @@ function render(menu, groupId, laneKind) {
     if (!group) return;
     const mics = micsOf(group);
     const rate = (mics[0] && mics[0].sampleRate) || 48000;
-    const ref = chosenRef.get(groupId) || '';
+    const ref = refOf(groupId, mics);
     const report = lastReport.get(groupId) || null;
     const aligned = mics.some(m => Math.round(m.align || 0) !== 0 || m.polarity);
     const bypassed = !!group.alignBypass;
@@ -121,9 +138,12 @@ function render(menu, groupId, laneKind) {
     alignNow.disabled = mics.length < 2;
     alignNow.addEventListener('click', async () => {
         alignNow.disabled = true;
-        const rep = await ctx.cb.onAlignMics(groupId, ref);
-        if (rep && Array.isArray(rep.members)) lastReport.set(groupId, rep);
-        rerender();
+        try {
+            const rep = await ctx.cb.onAlignMics(groupId, ref);
+            if (rep && Array.isArray(rep.members)) lastReport.set(groupId, rep);
+        } finally {
+            if (menu.isConnected) rerender();
+        }
     });
     const hear = el('button', 'align-action align-hear' + (bypassed ? ' on' : ''), {
         textContent: bypassed ? 'Hear aligned' : 'Hear unaligned',
@@ -134,13 +154,16 @@ function render(menu, groupId, laneKind) {
         textContent: 'Reset',
         title: 'Every mic back to as recorded (⌘Z undoes each)' });
     reset.disabled = !aligned;
-    reset.addEventListener('click', () => ctx.cb.onResetAlign(groupId,
-        mics.filter(m => Math.round(m.align || 0) !== 0 || m.polarity).map(m => m.id)));
+    reset.addEventListener('click', () => {
+        lastReport.delete(groupId);  // as recorded: no measurement stands
+        ctx.cb.onResetAlign(groupId,
+            mics.filter(m => Math.round(m.align || 0) !== 0 || m.polarity).map(m => m.id));
+    });
     actions.append(alignNow, hear, reset);
     menu.appendChild(actions);
 
     if (report) {
-        const skipped = report.members.filter(x => x.skipped);
+        const skipped = mics.map(m => skippedMic(report, m)).filter(Boolean);
         if (skipped.length) {
             menu.appendChild(menuNote('align', 'Left alone: ' +
                 skipped.map(x => `${nameOf(x.uuid)} — ${x.why || 'no clear alignment'}`).join(' · ')));
@@ -167,13 +190,19 @@ export function toggleAlignPanel(row, trigger = null) {
     if (!lane) return;
     const group = groupOf(lane);
     if (!group) return;
-    if (lane.kind === 'clip' && !chosenRef.has(group.id)) chosenRef.set(group.id, lane.id);
+    // What is remembered for kits that are gone goes with them.
+    [chosenRef, lastReport].forEach(kept => [...kept.keys()].forEach(id => {
+        if (!lastNodesById.has(id)) kept.delete(id);
+    }));
+    if (lane.kind === 'clip' && !(chosenRef.has(group.id) &&
+            (chosenRef.get(group.id) === '' || refOf(group.id, micsOf(group))))) chosenRef.set(group.id, lane.id);
     const menu = el('div', 'align-menu');
     menu.dataset.group = group.id;
     render(menu, group.id, lane.kind);
     let sig = signatureOf(group.id);
     const timer = setInterval(() => {
-        if (!menu.isConnected) return;
+        // The lane was removed with the panel in it: nobody closes that.
+        if (!menu.isConnected) { clearInterval(timer); return; }
         const focused = document.activeElement;
         if (focused && menu.contains(focused) && focused.tagName === 'INPUT') return;
         const now = signatureOf(group.id);

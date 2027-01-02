@@ -77,13 +77,20 @@ class PluginHostService::ScanThread : public juce::Thread {
         total_ == 0 ? 1.0f : (float)done_ / (float)total_);
   }
 
-  void setCurrent(const juce::String& file) {
+  /** What the status calls `file`: the name its format knows it by (an
+   * Audio Unit's identifier is four-letter codes), else `file` itself. */
+  juce::String nameOf(const juce::String& file) const {
     juce::String name;
     for (auto* format : owner_.format_manager_.getFormats())
       if (format->fileMightContainThisPluginType(file))
         name = format->getNameOfPluginFromIdentifier(file);
+    return name.isNotEmpty() ? name : file;
+  }
+
+  void setCurrent(const juce::String& file) {
+    const juce::String name = nameOf(file);
     const juce::ScopedLock lock(owner_.status_lock_);
-    owner_.current_name_ = name.isNotEmpty() ? name : file;
+    owner_.current_name_ = name;
   }
 
   void setError(const juce::String& message) {
@@ -93,12 +100,16 @@ class PluginHostService::ScanThread : public juce::Thread {
 
   /** A probe that crashed or hung: out of the list for good. */
   void excludeCrashed(const juce::String& file, const juce::String& why) {
+    // juce::File asserts on an Audio Unit's identifier, which is no path.
+    const juce::String name = juce::File::isAbsolutePath(file)
+                                  ? juce::File(file).getFileName()
+                                  : nameOf(file);
     {
       // The blacklist is the registry's one unlocked member: the status
       // poll reads its size under this same lock.
       const juce::ScopedLock lock(owner_.status_lock_);
       owner_.known_plugins_.addToBlacklist(file);
-      owner_.crashed_.add(juce::File(file).getFileName());
+      owner_.crashed_.add(name);
     }
     juce::Logger::writeToLog("plugin scan: " + why + " probing " + file +
                              " - excluded (blacklisted)");
@@ -125,7 +136,9 @@ class PluginHostService::ScanThread : public juce::Thread {
     juce::MemoryBlock block;
     in.readIntoMemoryBlock(block, (std::ptrdiff_t)(size - consumed));
     bytes.append((const char*)block.getData(), block.getSize());
-    consumed = size;
+    // What was READ, not what was there: a short read leaves the rest for
+    // the next poll.
+    consumed += (juce::int64)block.getSize();
   }
 
   /** One worker's tail state. */
@@ -173,7 +186,8 @@ class PluginHostService::ScanThread : public juce::Thread {
       if (newline == std::string::npos) return;
       const auto line = juce::String::fromUTF8(bytes.data(), (int)newline);
       bytes.erase(0, newline + 1);
-      handleLine(line.trimEnd(), session);
+      // Only the line ending: a plugin's path may end in a space.
+      handleLine(line.trimCharactersAtEnd("\r"), session);
     }
   }
 
@@ -244,6 +258,9 @@ class PluginHostService::ScanThread : public juce::Thread {
 
       if (threadShouldExit()) {
         worker.kill();
+        // The wait is also what reaps it: unwaited, it stays a zombie for
+        // as long as the app runs.
+        worker.waitForProcessToFinish(1000);
         return;
       }
       worker.waitForProcessToFinish(2000);
@@ -393,7 +410,12 @@ void PluginHostService::startScan(const juce::String& extra_path,
     }
 #endif
   }
-  if (extra_path.isNotEmpty()) search_path.add(juce::File(extra_path));
+  if (juce::File::isAbsolutePath(extra_path)) {
+    search_path.add(juce::File(extra_path));
+  } else if (extra_path.isNotEmpty()) {
+    juce::Logger::writeToLog("plugin scan: " + extra_path +
+                             " is no full path - not searched");
+  }
 
   data_directory_.createDirectory();  // the work files need a home
   {

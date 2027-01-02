@@ -13,6 +13,10 @@
  * THE LANE the grid draws is the view model's seq row (buildSeqRow,
  * vm/sequence_rows.js) with its health post-pass (attachFrameHealth):
  *   ownerId, editable, bypassed, auditionStep (−1 = none)
+ *   live          Sequencer Record (§17): 'waiting' | 'writing' |
+ *                 'holding' | ''; taking = a take is live;
+ *                 writingBeneath = a song below is being written
+ *   landing       ids of the children whose pad has not landed yet
  *   steps[i]      { name, lenQ, cue, next: [{to, w}], fadeInQ, fadeOutQ }
  *   visits[k]     { step, startQ, lenQ } — the program, in play order
  *   totalQ, radio, seed, reachable[i], phaseQ (the song's anchor)
@@ -42,6 +46,12 @@
  *   _paint       the gate value a pad drag paints; null/undefined = none
  * An open fades popover carries `_carried` (openFadesOf).
  *
+ * WHILE THE SONG IS WRITTEN the grid is an instrument: the last column is
+ * live and its pads are played (pressPad — under a take too), and nothing
+ * else in it is edited (`editable` is false). Its growth, its pads and
+ * what is landing are patched in place (patchLive), so the element under
+ * a finger or the focus stays as the bars go by.
+ *
  * EDITS: each finished gesture is one `commit` — one setSequence, one
  * undo step. The DOM REBUILDS when the lane's signature changes; a patch
  * otherwise moves only the playing-column highlight.
@@ -61,6 +71,8 @@ import { seqRowFacts, seqHealthAt } from '../view_model.js';
 const MIN_STEP_Q = 1;
 /* Step lengths within this of each other are one length (Q). */
 const STEP_EPS_Q = 1e-9;
+/* Past this many columns the cells give up their padding and gaps. */
+const DENSE_COLUMNS = 48;
 /* A step's name is at most this long. */
 const STEP_NAME_MAX = 24;
 /* A successor's weight is a whole number in this range. */
@@ -133,15 +145,29 @@ export function snapStep(lane, deltaQ) {
  * "+ step" clicks add two steps). The DOM does not change here — it
  * follows the next poll's published state, so an edit the engine
  * refuses never shows.
+ *
+ * Answers the engine's answer (a promise), or undefined when nothing was
+ * sent.
  */
 function commit(row, mutate) {
     const lane = row._lane;
     if (!lane || !lane.editable) return;
     const p = payloadOf(lane, row._quantum, mutate);
-    ctx.cb.onSetSequence(lane.ownerId, p);
+    const answer = ctx.cb.onSetSequence(lane.ownerId, p);
     const { gates, ...facts } = seqRowFacts(p, lane.children, row._quantum);
     Object.assign(lane, facts, { quantum: row._quantum });
     lane.children.forEach((c, ci) => { c.gates = gates[ci]; });
+    return answer;
+}
+
+/**
+ * Step i as the grid shows it, or undefined. The cells name steps by
+ * index, and a delete shifts the indices at once while the cells wait for
+ * the next poll: until then they name other steps, so none answers.
+ */
+function stepAt(row, i) {
+    const lane = row._lane;
+    return lane && !lane.stepsMoved ? lane.steps[i] : undefined;
 }
 
 /** Patch: rebuild when the lane's signature changed; then light the
@@ -151,20 +177,24 @@ export function patchSeqGrid(row, lane, vm) {
     row._quantum = lane.writeQuantum || vm.quantum;
     row._sampleRate = vm.sampleRate;
     row.classList.toggle('bypassed', !!lane.bypassed);
-    row.classList.toggle('locked', !lane.editable);
+    const writing = lane.live === 'writing';
+    row.classList.toggle('locked', !lane.editable && !writing && lane.live !== 'waiting');
+    row.classList.toggle('writing', writing);
     row.classList.toggle('radio', !!lane.radio);
     row.classList.toggle('auditioning', lane.auditionStep >= 0);
 
     // Everything the build reads off the lane.
     const sig = JSON.stringify({
-        s: lane.steps, v: lane.visits, b: lane.bypassed, e: lane.editable,
-        c: lane.children.map(c => [c.id, c.name, c.gates]),
+        ...(writing ? writtenSig(lane) : { s: lane.steps, v: lane.visits,
+            c: lane.children.map(c => [c.id, c.name, c.gates]), l: lane.landing }), b: lane.bypassed, e: lane.editable,
         i: lane.innerCycleQ, a: lane.auditionStep, h: lane.health || null,
-        r: lane.radio, d: lane.seed,
+        r: lane.radio, d: lane.seed, w: lane.live, t: lane.taking, u: lane.writingBeneath,
     });
     if (row._seqSig !== sig) {
         row._seqSig = sig;
         rebuild(row, lane);
+    } else if (writing) {
+        patchLive(row, lane);
     }
 
     // The playhead in the Q the song is read in.
@@ -176,6 +206,50 @@ export function patchSeqGrid(row, lane, vm) {
             Number(cell.dataset.col) === playing));
 }
 
+/** The signature of a song being written: everything but what patchLive
+ * keeps current — the live step's length, its gates and its landings. */
+function writtenSig(lane) {
+    const last = lane.steps.length - 1;
+    return {
+        s: lane.steps.map((s, i) => (i === last ? { ...s, lenQ: 0 } : s)),
+        c: lane.children.map(c => [c.id, c.name, c.gates.slice(0, last)]),
+    };
+}
+
+/** The live column as it stands: every column's place (the song has
+ * grown), the live length, the total, and the live pads. */
+function patchLive(row, lane) {
+    const { cols, total } = columnsOf(lane);
+    row.querySelectorAll('.seq-hcell, .seq-col').forEach(cell =>
+        placeCell(cell, cols[Number(cell.dataset.col)], total));
+    const last = lane.steps.length - 1;
+    setText(row.querySelector('.seq-hcell.live .seq-hlen'), fmtQ(lane.steps[last].lenQ) + 'Q');
+    setText(row.querySelector('.seq-total'), totalText(lane));
+    row.querySelectorAll('.seq-col.live .seq-pad').forEach((pad, ci) =>
+        patchPad(pad, lane, lane.children[ci], last));
+}
+
+/** Put a cell at column `c` of a row `total` long. */
+function placeCell(cell, c, total) {
+    cell.style.left = (c.start / total * 100) + '%';
+    cell.style.width = 'max(2px, calc(' + (c.len / total * 100) + '% - var(--seq-gap)))';
+}
+
+/** Which control of the row holds the focus, as a selector that finds it
+ * again after a rebuild; null = none of those a performance uses. */
+function focusedControl(row) {
+    const held = document.activeElement;
+    if (!held || !row.contains(held)) return null;
+    for (const cls of ['seq-record', 'seq-from-top']) {
+        if (held.classList.contains(cls)) return '.' + cls;
+    }
+    if (!held.classList.contains('seq-pad')) return null;
+    const pads = held.closest('.seq-grid-row');
+    const at = held.parentElement.classList.contains('live')
+        ? '.live' : '[data-col="' + held.parentElement.dataset.col + '"]';
+    return '.seq-grid-row[data-child="' + pads.dataset.child + '"] .seq-col' + at + ' .seq-pad';
+}
+
 /** Rebuild the grid's DOM from `lane`. An open popover closes with the
  * cells it hung from — but an open FADES popover is carried across: its
  * own commits are what rebuild the grid, and it has a second field. */
@@ -183,21 +257,28 @@ function rebuild(row, lane) {
     const rail = row.querySelector('.seq-rail');
     const body = row.querySelector('.seq-body');
     const fades = openFadesOf(row);
+    const focused = focusedControl(row);
     if (openPopoverIn(row)) closePopover();
     rail.textContent = '';
     body.textContent = '';
     buildGrid(row, lane, rail, body);
     if (fades) reopenFades(row, fades);
+    const again = focused && row.querySelector(focused);
+    if (again) again.focus({ preventScroll: true });
 }
 
 /** Build the grid into the emptied `rail` and `body`: the creation
  * affordance with no sequence; else the header row, a pad row per child
  * (its name beside it in the rail) and the footer. */
 function buildGrid(row, lane, rail, body) {
-    rail.appendChild(el('div', 'seq-rail-label mono',
-        { textContent: 'SEQUENCER' }));
+    const label = el('div', 'seq-rail-label mono');
+    label.append(recordSwitch(row, lane), el('span', '', { textContent: 'SEQUENCER' }));
+    rail.appendChild(label);
     if (!lane.steps.length) {
-        body.appendChild(buildStart(row, lane));
+        body.appendChild(lane.live === 'waiting'
+            ? el('div', 'seq-waiting mono', { textContent:
+                '● Record is on — your first take starts the song, and each one after it opens a step' })
+            : buildStart(row, lane));
         return;
     }
     // Cells are placed by exact left/width percent (the pct() idiom of
@@ -205,10 +286,10 @@ function buildGrid(row, lane, rail, body) {
     // the cells' constant padding.
     const { cols, total } = columnsOf(lane);
     const place = (node, k) => {
-        node.style.left = (cols[k].start / total * 100) + '%';
-        node.style.width = 'calc(' + (cols[k].len / total * 100) + '% - 4px)';
+        placeCell(node, cols[k], total);
         return node;
     };
+    body.classList.toggle('dense', cols.length > DENSE_COLUMNS);
     const head = el('div', 'seq-grid-row seq-head');
     cols.forEach((c, k) =>
         head.appendChild(place(buildHeaderCell(row, lane, c.step, k), k)));
@@ -219,6 +300,28 @@ function buildGrid(row, lane, rail, body) {
         body.appendChild(pads);
     });
     body.appendChild(buildFooter(row, lane));
+}
+
+/** ● — SEQUENCER RECORD (§17): while it is on, performing writes the
+ * song — a pad of the live column lands on the next bar line, and a take
+ * opens a step. */
+function recordSwitch(row, lane) {
+    const on = lane.live === 'waiting' || lane.live === 'writing';
+    const button = el('button', 'seq-record mono', {
+        textContent: '● Record',
+        title: on
+            ? 'Writing the song: press a pad in the live column and it ' +
+              'lands on the next bar line; a take opens a step. Click to ' +
+              'stop writing (what you hear goes on)'
+            : 'Write the song by playing it: pads land on the next bar ' +
+              'line and each take opens a step. A song there is goes on ' +
+              'from its end' });
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.disabled = !!lane.taking;
+    button.addEventListener('click',
+        () => ctx.cb.onSetSequenceRecord(row._lane.ownerId, !on));
+    return button;
 }
 
 /** No sequence yet: the button that creates one step of one inner cycle
@@ -232,6 +335,7 @@ function buildStart(row, lane) {
     });
     start.addEventListener('click', () => {
         const l = row._lane;
+        if (!l.editable) return;
         ctx.cb.onSetSequence(l.ownerId, {
             steps: [{ name: 'A',
                       len: Math.round(l.innerCycleQ * row._quantum) }],
@@ -249,6 +353,7 @@ function buildStart(row, lane) {
 function buildHeaderCell(row, lane, i, k) {
     const s = lane.steps[i];
     const cell = el('div', 'seq-hcell mono');
+    if (isLiveStep(lane, i)) return liveHeaderCell(cell, s, i, k);
     cell.dataset.col = String(k);
     cell.dataset.step = String(i);
     cell.classList.toggle('cued', !!s.cue);
@@ -263,6 +368,21 @@ function buildHeaderCell(row, lane, i, k) {
         e.preventDefault();
         deleteStep(row, i);
     });
+    return cell;
+}
+
+/** Is step i the one being written? */
+const isLiveStep = (lane, i) =>
+    lane.live === 'writing' && i === lane.steps.length - 1;
+
+/** The live column's header: what is being written, and how long it is. */
+function liveHeaderCell(cell, s, i, k) {
+    cell.dataset.col = String(k);
+    cell.dataset.step = String(i);
+    cell.classList.add('live');
+    cell.append(el('span', 'seq-hname', { textContent: '● ' + (s.name || String(i + 1)) }),
+        el('span', 'seq-hlen', { textContent: fmtQ(s.lenQ) + 'Q' }));
+    cell.title = 'The step you are playing: it grows until a pad lands';
     return cell;
 }
 
@@ -295,6 +415,7 @@ function cuePip(row, s, i) {
     cue.classList.toggle('on', cued);
     cue.addEventListener('click', e => {
         e.stopPropagation();
+        if (!stepAt(row, i)) return;
         commit(row, p => { p.steps[i].cue = !p.steps[i].cue; });
     });
     return cue;
@@ -321,8 +442,9 @@ function successorPip(row, s, i) {
 }
 
 /** ⟲ — THE STEP AUDITION (§11.2): the song folds to this step — audition
- * it, or arm a track and record into it. Monitoring, so not undoable. A
- * locked grid can still stop the step that is looping. */
+ * it, or arm a track and record into it. Monitoring, so not undoable. Not
+ * on a locked grid, to stop either: the engine keeps the frame a take is
+ * being played against (AudioEngine::auditionStep). */
 function loopPip(row, lane, i) {
     const looping = lane.auditionStep === i;
     const loop = el('button', 'seq-loop mono', {
@@ -336,8 +458,8 @@ function loopPip(row, lane, i) {
     loop.addEventListener('click', e => {
         e.stopPropagation();
         const l = row._lane;
-        if (!l.editable && l.auditionStep !== i) return;
-        ctx.cb.onAuditionStep(l.ownerId, looping ? -1 : i);
+        if (!l.editable || !stepAt(row, i)) return;
+        ctx.cb.onAuditionStep(l.ownerId, l.auditionStep === i ? -1 : i);
     });
     return loop;
 }
@@ -365,7 +487,7 @@ function resizeGrip(row, i) {
             e.preventDefault();
             e.stopPropagation();
             lane = row._lane;
-            if (!lane || !lane.editable) return false;
+            if (!lane || !lane.editable || !stepAt(row, i)) return false;
             cell = grip.parentElement;
             const rowW = cell.parentElement.getBoundingClientRect().width;
             qPerPx = shownQOf(lane) / Math.max(1, rowW);
@@ -386,9 +508,7 @@ function resizeGrip(row, i) {
                 const lefts = visitsQ.map(q => { const x = pos; pos += q; return x; });
                 row.querySelectorAll('.seq-hcell, .seq-col').forEach(c => {
                     const k = Number(c.dataset.col);
-                    c.style.left = (lefts[k] / songQ * 100) + '%';
-                    c.style.width =
-                        'calc(' + (visitsQ[k] / songQ * 100) + '% - 4px)';
+                    placeCell(c, { start: lefts[k], len: visitsQ[k] }, songQ);
                 });
             }
             const health = seqHealthAt(lane, songQ);
@@ -396,15 +516,16 @@ function resizeGrip(row, i) {
                 (health.blowup ? ' ⚠' : '') + (health.drift ? ' ↯' : ''));
         },
         onEnd: e => {
-            if (e && liveLenQ !== startLenQ) {
-                commit(row, p => {
+            // A step deleted under the drag (an undo) has no length to set.
+            // With nothing changed, no poll will redraw what the preview
+            // wrote over: rebuild.
+            const redraw = () => { row._seqSig = null; };
+            const sent = e && liveLenQ !== startLenQ && stepAt(row, i)
+                ? commit(row, p => {
                     p.steps[i].len = Math.round(liveLenQ * row._quantum);
-                });
-            } else {
-                // Nothing was sent, so no poll will redraw what the
-                // preview wrote over: rebuild.
-                row._seqSig = null;
-            }
+                }) : undefined;
+            if (sent === undefined) redraw();
+            else Promise.resolve(sent).then(ok => { if (!ok) redraw(); }, redraw);
         },
     });
     return grip;
@@ -413,15 +534,21 @@ function resizeGrip(row, i) {
 /** The inline editor for step i's name (an empty name shows the step's
  * number). */
 function renameStep(row, cell, i) {
-    if (cell._editing) return;
+    const step = stepAt(row, i);
+    if (cell._editing || !step) return;
+    const count = row._lane.steps.length;
     cell._editing = true;
     inlineRename(cell.querySelector('.seq-hname'), {
-        value: row._lane.steps[i].name || '',
+        value: step.name || '',
         maxLength: STEP_NAME_MAX,
         className: 'seq-hname-input',
         allowEmpty: true,
         onDone: () => { cell._editing = false; },
-        onCommit: name => commit(row, p => { p.steps[i].name = name; }),
+        onCommit: name => {
+            // A step deleted while the name was typed: i is another step.
+            if (!stepAt(row, i) || row._lane.steps.length !== count) return;
+            commit(row, p => { p.steps[i].name = name; });
+        },
     });
 }
 
@@ -430,6 +557,7 @@ function renameStep(row, cell, i) {
  * sequence. */
 function deleteStep(row, i) {
     const lane = row._lane;
+    if (!lane.editable || !stepAt(row, i)) return;
     if (lane.steps.length <= 1) {
         ctx.cb.onSetSequence(lane.ownerId, null);
         return;
@@ -443,6 +571,7 @@ function deleteStep(row, i) {
                 .map(n => ({ to: n.to > i ? n.to - 1 : n.to, w: n.w }));
         });
     });
+    lane.stepsMoved = true;  // the next poll brings a fresh lane
 }
 
 /* ---------- the pads ---------- */
@@ -457,25 +586,49 @@ function buildPadRow(row, child, ci, cols, place) {
     name.addEventListener('click', () => {
         const c = row._lane.children[ci];
         if (!c) return;
+        if (row._lane.live === 'writing') return pressLivePad(row, c.id);
         const allOn = c.gates.every(Boolean);
         commit(row, p => { p.gates[c.id] = c.gates.map(() => !allOn); });
     });
 
     const pads = el('div', 'seq-grid-row');
+    pads.dataset.child = String(ci);
     cols.forEach((c, k) => {
         const i = c.step;
-        const on = !!child.gates[i];
         const col = el('div', 'seq-col');
         col.dataset.col = String(k);
         col.dataset.step = String(i);
-        const pad = el('button', 'seq-pad', {
-            title: (on ? 'On' : 'Off') + ' — click to toggle, drag to paint' });
-        pad.classList.toggle('on', on);
+        const live = isLiveStep(row._lane, i);
+        const pad = el('button', 'seq-pad');
+        patchPad(pad, row._lane, child, i);
+        col.classList.toggle('live', live);
         pad.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
             e.preventDefault();
-            beginPaint(row, !child.gates[i]);
+            if (row._lane.live === 'writing') {
+                if (live) pressLivePad(row, child.id);
+                return;
+            }
+            // The gate as it is NOW: the row this pad was built from is a
+            // poll old, and the press before this one may have flipped it.
+            const now = row._lane.children.find(x => x.id === child.id);
+            if (!now || !row._lane.editable) return;
+            beginPaint(row, !now.gates[i]);
             paintPad(row, child.id, i, row._paint);
+        });
+        // Enter or Space on a focused pad presses it, and is no transport
+        // key there.
+        pad.addEventListener('keydown', e => {
+            if (e.code !== 'Space' && e.key !== 'Enter') return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return;
+            if (row._lane.live === 'writing') {
+                if (live) pressLivePad(row, child.id);
+                return;
+            }
+            const now = row._lane.children.find(c => c.id === child.id);
+            if (now) paintPad(row, child.id, i, !now.gates[i]);
         });
         pad.addEventListener('pointerenter', e => {
             if (row._paint === undefined || row._paint === null) return;
@@ -488,6 +641,30 @@ function buildPadRow(row, child, ci, cols, place) {
         pads.appendChild(place(col, k));
     });
     return { name, pads };
+}
+
+/** Child `child`'s pad in step i, as the lane has it. */
+function patchPad(pad, lane, child, i) {
+    const on = !!child.gates[i];
+    const live = isLiveStep(lane, i);
+    const landing = live && lane.landing.includes(child.id);
+    pad.title = (on ? 'On' : 'Off') + (landing ? ' at the next bar line'
+        : live ? ' — press to switch at the next bar line'
+        : ' — click to toggle, drag to paint');
+    pad.classList.toggle('on', on);
+    pad.classList.toggle('landing', landing);
+}
+
+/** A pad of the live column: switch the child at the next bar line. As in
+ * commit, the press is applied to the lane at once, so a second one inside
+ * the same poll takes it back. */
+function pressLivePad(row, childId) {
+    const lane = row._lane;
+    const child = lane.children.find(c => c.id === childId);
+    if (!child) return;
+    const step = lane.steps.length - 1;
+    child.gates[step] = !child.gates[step];
+    ctx.cb.onPressPad(lane.ownerId, childId, child.gates[step]);
 }
 
 /* The grid row a pad drag is painting, and the ONE document listener
@@ -511,11 +688,15 @@ function beginPaint(row, on) {
 /** Set one pad (one edit); a pad already at `on` sends nothing. */
 function paintPad(row, childId, step, on) {
     const child = row._lane.children.find(c => c.id === childId);
-    if (!child || child.gates[step] === on) return;
+    if (!child || !stepAt(row, step) || child.gates[step] === on) return;
     commit(row, p => { p.gates[childId][step] = on; });
 }
 
 /* ---------- the footer ---------- */
+
+/** The song's length, as the footer says it. */
+const totalText = lane => (lane.radio ? 'radio · ' : 'seq · ') +
+    fmtQ(lane.totalQ > 0 ? lane.totalQ : 1) + 'Q';
 
 /** The footer: the song's total and lock notice, the radio's seed, the
  * orphan chips and the health badges on the left; append and bypass in
@@ -523,11 +704,18 @@ function paintPad(row, childId, step, on) {
 function buildFooter(row, lane) {
     const foot = el('div', 'seq-foot mono');
     foot.appendChild(el('span', 'seq-total', {
-        textContent: (lane.radio ? 'radio · ' : 'seq · ') +
-                     fmtQ(lane.totalQ > 0 ? lane.totalQ : 1) + 'Q' }));
-    if (!lane.editable) {
+        textContent: totalText(lane) }));
+    if (lane.live === 'writing') {
+        foot.appendChild(el('span', 'seq-lock', { textContent:
+            '● writing — play the live column’s pads, or record a take' }));
+    } else if (!lane.editable) {
         foot.appendChild(el('span', 'seq-lock',
-            { textContent: '● recording — sequence locked' }));
+            { textContent: lane.writingBeneath
+                ? '● a song inside is being written — sequence locked'
+                : '● recording — sequence locked' }));
+    } else if (lane.live === 'holding') {
+        foot.appendChild(el('span', 'seq-held',
+            { textContent: 'holding the last step' }));
     }
     foot.append(...radioChrome(row, lane), ...orphanChips(row, lane),
         ...healthBadges(row, lane));
@@ -552,7 +740,15 @@ function buildFooter(row, lane) {
                'geometry is kept' });
     bypass.addEventListener('click',
         () => ctx.cb.onToggleSequenceBypass(row._lane.ownerId));
-    right.append(add, bypass);
+    const fromTop = el('button', 'seq-from-top', {
+        textContent: '▶ from the top',
+        title: 'Play the song from its top' });
+    fromTop.disabled = !!lane.bypassed || !!lane.taking;
+    fromTop.addEventListener('click',
+        () => ctx.cb.onPlaySequence(row._lane.ownerId));
+    right.append(fromTop);
+    // While the song is written there is nothing to append or bypass.
+    if (lane.live !== 'writing') right.append(add, bypass);
     foot.appendChild(right);
     return foot;
 }
@@ -623,9 +819,17 @@ function healthBadges(row, lane) {
             textContent: 'snap to ' + fmtQ(targetQ) + 'Q',
             title: 'Resize step ' + (lane.steps[i].name || String(i + 1)) +
                 ' ' + why });
-        fix.addEventListener('click', () => commit(row, p => {
-            p.steps[i].len = Math.round((lane.steps[i].lenQ + delta) * row._quantum);
-        }));
+        fix.addEventListener('click', () => {
+            // Judged again on the song as it is now: an edit since this
+            // was drawn may have moved its length already.
+            const live = row._lane;
+            const by = targetQ - live.totalQ;
+            const at = by !== 0 ? snapStep(live, by) : -1;
+            if (at < 0) return;
+            commit(row, p => {
+                p.steps[at].len = Math.round((live.steps[at].lenQ + by) * row._quantum);
+            });
+        });
         nodes.push(fix);
     };
     if (h.blowup) {
@@ -698,7 +902,7 @@ function candidatesOf(lane, i) {
 function openNextPopover(row, trigger, i) {
     if (closePopoverOf(trigger)) return;
     const lane = row._lane;
-    if (!lane || !lane.editable) return;
+    if (!lane || !lane.editable || !stepAt(row, i)) return;
     const pop = el('div', 'seq-next-pop mono');
     pop.dataset.step = String(i);
     const label = j => lane.steps[j].name || String(j + 1);
@@ -706,7 +910,10 @@ function openNextPopover(row, trigger, i) {
         textContent: 'after ' + label(i) + ' →' }));
     const current = candidatesOf(lane, i);
     const write = list => {
-        const n = lane.steps.length;
+        const n = row._lane.steps.length;
+        // The program lost a step while the popover was open: its lines
+        // name steps by index, so none of them can be trusted.
+        if (n !== lane.steps.length || !stepAt(row, i)) { closePopover(); return; }
         const canonical = list.length === 1 && list[0].to === (i + 1) % n &&
                           list[0].w === 1;
         commit(row, p => {
@@ -776,7 +983,7 @@ function openNextPopover(row, trigger, i) {
 function openFadePopover(row, trigger, i) {
     if (closePopoverOf(trigger)) return;
     const lane = row._lane;
-    if (!lane || !lane.editable) return;
+    if (!lane || !lane.editable || !stepAt(row, i)) return;
     const pop = el('div', 'seq-fade-pop mono');
     pop.dataset.step = String(i);
     const s = lane.steps[i];
@@ -791,6 +998,7 @@ function openFadePopover(row, trigger, i) {
         wireField(input, () => input.blur());
         input.addEventListener('change', () => {
             if (pop._carried) return;  // rebuild() carries the field on
+            if (!stepAt(row, i)) { closePopover(); return; }
             const q = Math.max(0, Number(input.value) || 0);
             commit(row, p => {
                 const samples = Math.round(q * row._quantum);

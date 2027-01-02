@@ -1,6 +1,21 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Celestrian VERSION 0.1.0 LANGUAGES C CXX)
+# The oldest macOS a build runs on (docs/release.md); without it a build
+# asks for the macOS it was built on. Before project(), as CMake requires.
+# FORCE, where none is set: CMake itself leaves an empty entry in the cache,
+# which a plain set() would keep.
+if (NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING
+        "Oldest macOS supported" FORCE)
+endif()
+
+# THE version: the bundle, the installer and the log all read this line.
+project(Celestrian VERSION 1.0.0 LANGUAGES C CXX)
+
+# Windows: the C++ runtime goes inside the exe. Linked as a DLL it is not
+# there on a PC that never had the Visual C++ Redistributable installed,
+# and the app does not start.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -97,8 +112,8 @@ endfunction()
 # Create the GUI app
 juce_add_gui_app(Celestrian
     PRODUCT_NAME "Celestrian"
-    VERSION "0.1.0"
     BUNDLE_ID "com.celestrian.daw"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon-1024.png"
     NEEDS_WEBVIEW2 TRUE # For Windows support
     # Linux: JUCE only adds the gtk/webkit2gtk headers (it dlopens the libs
     # at runtime) and links libcurl when the target asks for them.
@@ -135,6 +150,7 @@ set(CELESTRIAN_ENGINE_SOURCES
     src/audio_engine.cc
     src/engine/island_geometry.cc
     src/engine/loop_bars.cc
+    src/engine/song_record.cc
     src/engine/definer.cc
     src/engine/input_names.cc
     src/engine/edit_log.cc
@@ -182,6 +198,9 @@ target_sources(Celestrian PRIVATE
     src/browser_ui.cc
     ${CELESTRIAN_ENGINE_SOURCES}
 )
+
+set_source_files_properties(src/main.cc PROPERTIES
+    COMPILE_DEFINITIONS CELESTRIAN_VERSION="${PROJECT_VERSION}")
 
 # Link JUCE modules
 target_link_libraries(Celestrian PRIVATE
@@ -389,11 +408,13 @@ target_sources(CelestrianTests PRIVATE
     tests/synth_slot_tests.cc
     tests/midi_record_tests.cc
     tests/sequencer_tests.cc
+    tests/song_record_tests.cc
     tests/bounce_tests.cc
     tests/monitor_tests.cc
     tests/import_tests.cc
     tests/mic_align_tests.cc
     tests/pocket_tests.cc
+    tests/numeric_safety_tests.cc
     tests/pocket_engine_tests.cc
     src/browser_ui.cc
     ${CELESTRIAN_ENGINE_SOURCES}

@@ -7,6 +7,16 @@
 
 import { fmtMs } from '../math_utils.js';
 
+/** A pointer's place across `rect`, 0 at its left edge and 1 at its right;
+ * 0 on one with no width (a lane caught mid-collapse), where a division
+ * would answer NaN and send it into an edit. */
+export const fracAcross = (clientX, rect) =>
+    (rect.width > 0 ? (clientX - rect.left) / rect.width : 0);
+
+/** The pixels one Q takes on an element `width` wide showing `cycleQ`:
+ * never 0, for it divides pointer travel. */
+export const pxPerQOf = (width, cycleQ) => Math.max(1, width) / cycleQ;
+
 export const pct = (q, cycleQ) => (q / cycleQ) * 100 + '%';
 
 /* Lanes indent at most this many levels; deeper ones share the last
