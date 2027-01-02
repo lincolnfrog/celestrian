@@ -66,6 +66,8 @@ Engine (refusal, mirrored in the mock for parity):
   edit *re-establishes* Q rather than fighting it. Since Q22 the
   definer may also be a track Q was HANDED to (`setDefiner`), beside
   other tracks: it is "the Q-defining clip" of the ruling's own words.
+  A bar count (Q23, `setLoopBars`) also re-establishes Q, and is refused
+  when it would leave a coherent loop incoherent.
   One-shots (`periodSource: context`) never contribute a
   period to the LCM in the first place (Q5) and need no exception.
 - Mock parity: `ui/js/mock/maps.js` `setSegments` / `setLoopPoints`

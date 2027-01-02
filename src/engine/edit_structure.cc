@@ -50,7 +50,10 @@ Edit AudioEngine::applyInsert(Edit e) {
   // the content, and the root's anchor with its song. The Remove that
   // redoes it derives the revert again, so the inverse carries no island
   // payload.
-  if (e.setsIsland) setIslandQuantum(e.iq, e.izero, inv);
+  if (e.setsIsland) {
+    setIslandQuantum(e.iq, e.izero, inv);
+    root_node->setLoopBars(e.ibars);
+  }
   reinstallSequenceRiders(e);
   return inv;
 }
@@ -73,6 +76,7 @@ Edit AudioEngine::applyRemove(Edit e) {
   if (islandCommittedClipCount() == 0 && root_node->getQuantum() != 0) {
     captureIsland(*root_node, inv);
     setIslandQuantum(0, 0, inv);
+    root_node->setLoopBars(1);
   }
   // A delete that removed content may leave a lock-collapsed definer as
   // the island's sole content: it re-opens (reopenCollapsed), and the

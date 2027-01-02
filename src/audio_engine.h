@@ -513,6 +513,25 @@ class AudioEngine : public juce::AudioIODeviceCallback,
    */
   bool setDefiner(const juce::String& uuid);
 
+  /**
+   * THE BAR COUNT (Q23): the loop that sets Q holds `bars` Qs, so Q := its
+   * length / `bars` and every arm and stop lands on a bar. That loop is the
+   * definer's (engine_internal::definer); with Q locked, the stretch the
+   * count now divides. One undoable edit, at any time after the first take.
+   * A count that divides the loop changes the grid alone. One that does not
+   * takes the few samples left over (fewer than `bars` a loop) off every
+   * loop alike, around the sounding moment, so all of them still line up.
+   * The definer's later trims keep the count (commitMap).
+   * Refused (false, logged): under a live take, before Q exists, for no
+   * whole number from 1 to StackNode::kMaxLoopBars, when a loop that is
+   * whole on the grid would not be whole on the new one, and for the count
+   * the loop already has.
+   */
+  bool setLoopBars(double bars);
+  /** The count as published: how many Qs the loop the definer plays holds,
+   * 0 when that is no whole number; with no definer, the count as set. */
+  int loopBars() const;
+
   // --- The sequence (docs/sequencer.md) ---
   /**
    * Install, replace or clear a stack's SEQUENCE. `payload` is the
@@ -793,6 +812,12 @@ class AudioEngine : public juce::AudioIODeviceCallback,
   celestrian::Edit applyCollapse(celestrian::Edit e);
   celestrian::Edit applyTiming(celestrian::Edit e);
   celestrian::Edit applyDefiner(celestrian::Edit e);
+  celestrian::Edit applyLoopBars(celestrian::Edit e);
+  /** A count says how many bars the LOOP THAT SETS Q holds: an edit that
+   * leaves another loop setting it (the first loop deleted) makes the
+   * stored count that loop's. Nothing to do at one bar, Q as it always
+   * was, or under a bypass, which the count outlives. */
+  void settleLoopBars();
   // Takes: engine/edit_takes.cc (Take and Untake are one applier).
   celestrian::Edit applyTake(celestrian::Edit e);
   celestrian::Edit applySelectTake(celestrian::Edit e);
@@ -1154,11 +1179,13 @@ class AudioEngine : public juce::AudioIODeviceCallback,
                            const celestrian::timing::TimeMap& new_map);
   /** THE MAP COMMIT behind setLoopPoints and setSegments: replace
    * `target`'s map with `map` (none, one window, or cells) as one
-   * recorded edit. False when it was an identity, incoherent with Q, a
-   * map for the root of an empty island, or refused by the log. */
+   * recorded edit. `bars`: how many bars the map holds on the definer
+   * (Q23), 0 = the count as it stands. False when it was an identity,
+   * incoherent with Q, a map for the root of an empty island, or refused
+   * by the log. */
   bool commitMap(celestrian::AudioNode& target,
                  const celestrian::timing::TimeMap& map, bool live,
-                 std::optional<int64_t> top = std::nullopt);
+                 std::optional<int64_t> top = std::nullopt, int bars = 0);
 
   // --- POCKET (docs/pocket.md; engine/pocket.cc) ---
   struct PocketState;  // a node's measurement and its candidates, cached

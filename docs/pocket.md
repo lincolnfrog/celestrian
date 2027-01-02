@@ -147,7 +147,7 @@ re-establishes the song's Q and zero.
 | | Q | the loop |
 |---|---|---|
 | as the engine stands | 403 776 samples (8.4 s) | 1Q |
-| with Q as a subdivision (tasks.md Tier F, Phase P3) | 100 944 samples (2.1 s) | 4Q |
+| with Q as a bar of the loop (design_language.md Q23) | 100 944 samples (2.1 s) | 4Q |
 
 The second row is what this example needs (Q-P6).
 
@@ -845,9 +845,9 @@ will be Q.
 
 **What Q becomes is open (Q-P6).** As the engine stands Q is the whole
 loop — four bars make a Q of 8.4 s in §1.2, and every arm and stop
-waits for it. The owner has already asked for Q as a subdivision of the
-definer's loop (design_language.md Q22, tasks.md Tier F). This case
-needs it, and gives it its number: the bars Pocket counted.
+waits for it — until the owner says how many bars it is
+(design_language.md Q23). This case gives that count its number: the
+bars Pocket counted.
 
 Playing with no repeat at all — free time — gives no bar. Nothing is
 picked, and the verdict says so.
@@ -992,7 +992,7 @@ Each ships alone.
 | **P0** | The rig: the measurement and the choice, run offline over a project's long takes; the report printed; the candidates written as WAVs. **Built for a take over an existing Q** (2026-11-26): `CelestrianPocketRig`, a console tool of its own — the pure module, a WAV reader and the survey's JSON, no engine | judge picks by ear, and tune §3.8, before anything is in the app | a few real long takes |
 | **P1** | Pocket with Q: the fact, the verbs, picking by itself, the chip, the verdict; **the group's seam fade**. **Built 2026-12-09** | play a long take over a loop and get the pick (§1.1) | P0 |
 | **P2** | The strip, Another, Shorter / Longer, the pocket log | see why, and choose between candidates | P1 |
-| **P3** | Q as a subdivision of the definer's loop (tasks.md Tier F) | arm and stop on bars of a long first loop | its own ruling (Q-P6) |
+| **P3** | Q as a bar of the definer's loop (design_language.md Q23). **Built 2026-12-31** | arm and stop on bars of a long first loop | — |
 | **P4** | Pocket without Q: the bar finder, the first-take pick | start a song from three minutes of drums (§1.2) | P1, P3 |
 | **P5** | Measuring while you play; landing on the Q line; one loop per groove as pads; a loop that ends in a fill | — | Q-P7; station.md S1 for the pads |
 
@@ -1439,7 +1439,7 @@ together, each with its recommendation, and accepted together.
 | # | Question | Recommendation |
 |---|---|---|
 | Q-P5 | Playing it again. *Pocket picked 57–59 + 71. It is fine, the song is on air, and you think you can play it better.* Today ● on the kit is refused under its region (§7). | ● records a fresh long take of any length while the old loop keeps sounding; its pick replaces the old one when it lands, and the old take is kept. This bends takes.md's law that a slot's takes share one period, so it needs its own pass. |
-| Q-P6 | What Q is after a first-take pick. *Pocket finds 2.1 s bars and picks four of them.* | Q is one bar and the loop is 4Q: Pocket sets the count, the Q chip shows it, and ÷2 / ×2 beside it correct a half or double guess. This is tasks.md Tier F's open control, answered from here. |
+| Q-P6 | What Q is after a first-take pick. *Pocket finds 2.1 s bars and picks four of them.* | Q is one bar and the loop is 4Q: Pocket sets the count, the Q line shows it, and typing another or pressing ÷2 corrects it. The control is built and ruled (design_language.md Q23: any whole number, ÷2, no ×2); Pocket setting it is what is left. |
 | Q-P7 | When a pick or Another lands. *You press Another halfway through a bar.* | At once, keeping the beat, in P1 — what a handle drag does today. On the next Q line once an edit can be asked for there (station.md §10). |
 | Q-P8 | The name. | Pocket. |
 | Q-P9 | What a first take keeps on disk. *You play three minutes, the loop is bars 41–44, you record a bass over it, and you reopen the project next week.* Today the file holds bars 41–44 and nothing else (§7). | Keep the whole recording, with where the loop sits stored beside it, so a reopened project can re-open its first loop as an open one can and Pocket's other candidates survive. It costs disk — three minutes of eight mics is about 280 MB — and changes the session format, so it is a ruling for projects.md, not only for Pocket. |

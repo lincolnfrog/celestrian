@@ -350,7 +350,10 @@ bool AudioEngine::applyPocketPick(AudioNode& node, PocketState& state,
   }
   const pocket::Candidate& c = candidates[(size_t)index];
   const celestrian::timing::TimeMap map = mapOf(c);
-  if (!commitMap(node, map, /*live=*/false, c.top)) {
+  // A pick is whole Qs, so on the definer it is that many bars (Q23): Q
+  // stands, and the count is the pick's.
+  const int bars = (int)(map.period() / root_node->getQuantum());
+  if (!commitMap(node, map, /*live=*/false, c.top, bars)) {
     if (sameSegments(node.storedMap(), map)) {
       if (node.isLoopWindowBypassed()) {
         // Re-picking a bypassed candidate turns the loop window back on.

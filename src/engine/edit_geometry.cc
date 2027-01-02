@@ -169,6 +169,7 @@ void AudioEngine::applySetsIsland(Edit& e, Edit& inv, uint32_t generation) {
     captureSequences(*root_node, inv);
   }
   setIslandQuantum(e.iq, e.izero, inv, generation);
+  root_node->setLoopBars(e.ibars);
   reinstallSequenceRiders(e);
 }
 

@@ -11,6 +11,7 @@
 
 import { state, findNode, takeLength, isAnchored, storedMap, eachNode } from './state.js';
 import { getSampleRate } from './rate.js';
+import { mapPeriod } from '../time_map.js';
 import { setLoopPoints, setSegments } from './maps.js';
 
 /** The loop to aim for, in seconds (pocket.md §3.8, Q-P11). */
@@ -194,8 +195,10 @@ function pick(node, index, length) {
         verdictOn(c.verdict);
         return false;
     }
-    if (c.pieces.length === 1) setLoopPoints(node.id, c.pieces[0][0], c.pieces[0][1]);
-    else setSegments(node.id, c.pieces.flat());
+    // On the definer the pick is that many bars: Q stands (Q23).
+    const bars = mapPeriod({ segs: c.pieces }) / state.islandQ;
+    if (c.pieces.length === 1) setLoopPoints(node.id, c.pieces[0][0], c.pieces[0][1], false, bars);
+    else setSegments(node.id, c.pieces.flat(), false, bars);
     if (!plays(storedMap(node), c)) return false;  // refused (coherence)
     node.storedTop = c.top;
     verdictOn(c.verdict);

@@ -202,6 +202,7 @@ bool AudioEngine::loadSession(const juce::String& path) {
   // The island facts are the persisted ones: attaching content never
   // establishes any.
   root_node->setQuantum(loaded.q_samples, loaded.zero);
+  root_node->setLoopBars(loaded.loop_bars);
   // The Q hand-off's designation (Q22), after the graph it names; one
   // naming a missing node falls through (engine_internal::definer).
   root_node->setDefinerDesignation(loaded.definer);

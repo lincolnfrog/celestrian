@@ -53,6 +53,7 @@ import { setLoopPoints, setSegments, setTiming, toggleLoopWindow } from './mock/
 import { alignMics, setAlign, toggleAlign } from './mock/align.js';
 import { setPocket, pocketPick, getPocketReport } from './mock/pocket.js';
 import { setDefiner } from './mock/definer.js';
+import { setLoopBars, settleLoopBars } from './mock/loop_bars.js';
 import { takeLive, state } from './mock/state.js';
 import { setSequence, toggleSequence, auditionStep } from './mock/sequence.js';
 import { startRecordingInNode, stopRecordingInNode, newTake } from './mock/recording.js';
@@ -152,6 +153,7 @@ export const handlers = {
     setNodeGain,
     setPeriodSource,
     setDefiner,
+    setLoopBars,
     getAudioDeviceState,
     setAudioDevice,
     setSlotEnabled,
@@ -209,7 +211,7 @@ const REFUSED_UNDER_LIVE_TAKE = new Set([
     'deleteNode', 'reorderNode', 'combineNodes', 'setLoopPoints',
     'toggleLoopWindow', 'setSegments', 'setTiming', 'setPeriodSource',
     'alignMics', 'setAlign', 'toggleAlign', 'pocketPick',
-    'setDefiner', 'setSequence', 'toggleSequence',
+    'setDefiner', 'setLoopBars', 'setSequence', 'toggleSequence',
     'auditionStep', 'selectTake', 'deleteTake', 'setComp', 'importAudio',
     'undo', 'redo', 'togglePlayback', 'seekTransport',
     'startRecordingInNode', 'newTake',
@@ -246,6 +248,7 @@ export async function callNative(method, ...args) {
     }
     beginCall(method, args);
     const answer = handler(...args);
+    if (isUndoable(method)) settleLoopBars();
     const changed = endCall();
     if (VOID_METHODS.has(method)) return true;
     if (BOOL_METHODS.has(method) && isUndoable(method)) return changed;

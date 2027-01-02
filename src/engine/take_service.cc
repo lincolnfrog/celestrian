@@ -341,6 +341,7 @@ Edit settleCommittedTake(AudioEngine& engine, StackNode& root,
   inv.setsIsland = true;
   inv.iq = take.q_before;
   inv.izero = take.zero_before;
+  inv.ibars = take.q_before > 0 ? root.loopBars() : 1;
   if (!take.new_take) {
     if (take.q_before <= 0 && root.getQuantum() > 0) {
       // The songs land first, a map over a song with its song: the grid

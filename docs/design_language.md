@@ -968,7 +968,8 @@ Once you start recording new tracks, Q becomes locked."* Canon:
 - **QTime interaction (Q12): none — by design.** The Q-definer's
   window bounds are sample-exact physical facts (D-T5); they *define*
   the exchange rate rather than being expressed in it. Its period is
-  exactly 1Q by definition before and after the trim, so a re-trim
+  exactly its bar count in Q (Q23; 1 to begin with) before and after the
+  trim, so a re-trim
   changes `Q_samples` and the zero, never any stored QTime fact.
 
 **Q14. Where does the take tile draw for a mid-cycle take?**
@@ -1189,8 +1190,48 @@ the owner and both ruled the same day:
 This amends Q1 (a) and the 2026-08-09 coherence ruling's carve-out
 ("unless I am modifying the original Q-defining clip" — the handed-to
 track is that clip). The owner's companion ask, a Q that is a
-SUBDIVISION of the definer's loop (a long drum loop as 8 bars of Q, so a
-missed stop never waits 20 seconds), is the next feature (tasks.md).
+SUBDIVISION of the definer's loop, is Q23.
+
+### Sixth review round (2026-12-31)
+
+**Q23. Must Q be the whole first loop?**
+**RESOLVED (2026-12-31) — no: the loop is as many bars as you say, and Q
+is one bar.** A 20 s first loop made Q 20 s, so every arm and every
+missed stop waited up to 20 s. The transport's Q line opens a count,
+"The loop is [N] bars". Owner: *"I agree we should allow typing in a
+whole number. I doubt we ever want to x2, so probably the only shortcut
+that makes sense would be /2."*
+
+- **Any whole number, starting at 1**, which is Q as the whole loop. No
+  time signature: Celestrian has no meter (Q21), and a bar is whatever
+  the count makes it. Seven bars of 5/4 is 7.
+- **One shortcut, ÷2.** It halves Q, so the count doubles. There is no ×2.
+- **At any time** after the first take, before the lock or after it, as
+  one undo step (`setLoopBars`). With no definer the count is over the
+  loop that set Q. A hand-off (Q22) starts over at 1, and so does an
+  emptied island.
+- **Nothing sounds different.** Songs keep their time, not their count
+  of Qs. What follows Q as a unit does change: a loop-synced echo and
+  the synth's arpeggiator are timed in fractions of a Q.
+- **Bars are whole samples.** When the count does not divide the loop,
+  the few samples left over (fewer than one a bar) come off, and every
+  other loop, song and placement shrinks in the same proportion, so what
+  lined up still does. Without that, loops recorded over the first would
+  drift against it.
+- **A trim keeps the count:** the definer trimmed shorter is the same
+  number of shorter bars. Its end gives up the samples that do not fit.
+  A Pocket pick is whole bars already, so on the definer Q stands and the
+  count becomes the pick's.
+- **The count goes with the loop that sets Q.** When an edit leaves
+  another loop setting it (the first loop deleted), the count is how many
+  bars that loop holds; the menu shows none while that is no whole number.
+- **Refused** when a loop that is whole on the grid would not be whole
+  on the new one (a one-bar bass over a two-bar loop cannot become a bar
+  and a half): it would drift. ÷2 always fits whole-bar loops.
+
+Not built: the trim view draws bar lines only when the whole take is a
+whole number of bars, and Pocket does not set the count from a
+first take yet (Q-P6).
 
 ---
 

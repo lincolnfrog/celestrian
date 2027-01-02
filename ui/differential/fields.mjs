@@ -151,6 +151,8 @@ export const FIELDS = [
       note: 'before Q exists: whether the cursor folds on one second. Read while the two absolute clocks still agree (from the reset to the first arm) and stand past one second' },
     { field: 'definerId', on: 'island', read: (st, _s, ctx) => (st.definerId ? ctx.labelOf(st.definerId) || `?${st.definerId}` : ''),
       note: 'the Q-definer, as a node label' },
+    { field: 'loopBars', on: 'island', read: st => int(st.loopBars),
+      note: 'the bar count (Q23): how many Qs the loop that sets Q holds' },
     { field: 'songGrid', on: 'island', read: st => int(st.songGrid),
       note: 'what a song set now is written in: the island Q, or one second of samples with none (the sequencer grid writes its payloads in it)' },
     { field: 'canUndo', on: 'island', read: st => bool(st.canUndo), note: 'the undo log holds a step' },

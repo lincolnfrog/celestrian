@@ -50,6 +50,7 @@ export function initCtx(callbacks) {
     ctx.els = {
         playBtn: document.getElementById('play-btn'),
         readout: document.getElementById('position-readout'),
+        odometer: document.getElementById('odometer'),
         qInfo: document.getElementById('q-info'),
         ruler: document.getElementById('ruler'),
         rulerRow: document.getElementById('ruler-row'),
